@@ -3018,15 +3018,12 @@
     const pc = personCounts();
     const nPeople = S.data.people.filter((p) => pc.get(p.id)).length;
     $('#peopleCount').textContent = nPeople || '';
-    $('#peopleBtn').classList.toggle('on', !!(S.filter && S.filter.type === 'person'));
     const nTags = allTags().length;
     $('#tagsBtn').hidden = !nTags;
     $('#tagCount').textContent = nTags || '';
-    $('#tagsBtn').classList.toggle('on', !!(S.filter && S.filter.type === 'tag'));
     const nUn = S.data.events.filter((e) => !e.start).length;
     $('#unplacedBtn').hidden = !nUn;
     $('#unplacedCount').textContent = nUn || '';
-    renderOtdButton();
 
     // Hidden layers: listed under the timeline, click one to show it again.
     const hid = S.data.layers.filter((l) => l.hidden);
@@ -3037,6 +3034,7 @@
           .map((l) => `<button type="button" data-show="${l.id}" title="Show this layer again" aria-label="Show ${esc(l.name)} again">${layerMark(l, 'lmark sm')}${esc(l.name)}</button>`)
           .join('')}`
       : '';
+    renderLensState();
   }
 
   // Only what a highlight changes (On this day steps through days this way: no recounting).
@@ -6125,6 +6123,14 @@
       .map((x) => `<button type="button" class="ds-rel" data-ds-open="${x.id}" title="${esc(whenText(x))}">${ICON.link}<span dir="auto">${esc(x.title)}</span></button>`)
       .join('')}`;
   }
+  // An imported day's title: its posts, else its photos and videos ("3 posts from Facebook").
+  function sheetDayTitle(ev, plat) {
+    const posts = postsOf(ev);
+    if (posts.length) return `${plural(posts.length, 'post', 'posts')} from ${plat.name}`;
+    const np = (ev.photos || []).length;
+    const nv = (ev.videos || []).length;
+    return `${[np ? plural(np, 'photo', 'photos') : '', nv ? plural(nv, 'video', 'videos') : ''].filter(Boolean).join(' and ') || 'Nothing'} from ${plat.name}`;
+  }
   function sheetHtml(ev) {
     const photoBy = new Map((ev.photos || []).map((p) => [p.id, p]));
     const videoBy = new Map((ev.videos || []).map((v) => [v.id, v]));
@@ -6151,7 +6157,7 @@
       const restP = (ev.photos || []).filter((p) => !usedP.has(p.id));
       const restV = (ev.videos || []).filter((v) => !usedV.has(v.id));
       if (restP.length || restV.length) parts.push(sheetEntry(ev, '', 'Also on this day', `${sheetPhotos(restP)}${sheetVideos(restV)}`));
-      sub = `${plural(posts.length, 'post', 'posts')} from ${plat.name}`;
+      sub = sheetDayTitle(ev, plat);
     } else {
       // A photos day: its pictures in time order, grouped by album; the album's name leads each group.
       const all = [...(ev.photos || []).map((x) => ({ x, video: false })), ...(ev.videos || []).map((x) => ({ x, video: true }))].sort((a, b) => String(a.x.time || '').localeCompare(String(b.x.time || '')));
@@ -6167,9 +6173,7 @@
         const caps = [...g.photos, ...g.videos].map((x) => x.cap);
         parts.push(sheetEntry(ev, g.time, kind, `${sheetPhotos(g.photos)}${sheetVideos(g.videos)}${sheetCaption([...new Set(caps.filter(Boolean))], '')}`));
       }
-      const np = (ev.photos || []).length;
-      const nv = (ev.videos || []).length;
-      sub = `${[np ? plural(np, 'photo', 'photos') : '', nv ? plural(nv, 'video', 'videos') : ''].filter(Boolean).join(' and ') || 'Nothing'} from ${plat.name}`;
+      sub = sheetDayTitle(ev, plat);
     }
     // What you added yourself (Edit memory, before posts could be edited one by one): a note that
     // isn't just the posts' words, and links not already in a post.
@@ -6291,7 +6295,11 @@
     // Keep the keyboard in the sheet: on the same arrow, or on the page when that arrow is now off.
     const btn = $(`[data-ds-step="${dir}"]`, sheetEl);
     (btn && !btn.disabled ? btn : $('.ds-page', sheetEl)).focus({ preventScroll: true });
-    const ex = extent(nb);
+    glideToDay(nb);
+  }
+  // The timeline glides (keeping its zoom) to a day that is out of view or near an edge.
+  function glideToDay(ev) {
+    const ex = extent(ev);
     const span = S.view.end - S.view.start;
     const edge = span * 0.06;
     if (ex.a < S.view.start + edge || ex.b > S.view.end - edge) {
@@ -7673,9 +7681,7 @@
   const otdLive = $('#otdLive');
   const OTD_SHORT = 14; // a span this many days or shorter shows on each of its days
   const OTD_PER_YEAR = 6; // then "Show N more"
-  const OTD_IC = {
-    play: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6.5 4.6v10.8L15.4 10z"/></svg>',
-  };
+  const OTD_PLAY = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6.5 4.6v10.8L15.4 10z"/></svg>';
   const isLeapYear = (y) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
   const otdDay = (s) => {
     const p = parseD(s);
@@ -7699,6 +7705,9 @@
   function otdIndex() {
     const key = otdKey();
     if (otdCache.data === S.data && otdCache.key === key) return otdCache;
+    // A drag moves a memory's dates in place before it saves (or Esc puts them back without a save):
+    // never keep an index built from them.
+    if (S.evDrag && otdCache.data === S.data) return otdCache;
     const map = new Map();
     const ctx = [];
     const add = (date, x) => {
@@ -7825,12 +7834,11 @@
   }
   // The days nearest to this one (within half a year) that have memories: up to two before and two after.
   function otdNearest(date, today) {
-    const t = dStart(date);
     const out = [];
     for (const dir of [-1, 1]) {
       let found = 0;
       for (let i = 1; i <= 183 && found < 2; i++) {
-        const d = otdNorm(msToD(t + dir * i * DAY, 'd'), today);
+        const d = otdNorm(shiftD(date, dir * i, 'd'), today);
         if (d === date || out.some((x) => x.date === d)) continue; // already counted (29 February shows on the 28th)
         const n = otdCount(d, today);
         if (n) {
@@ -7850,7 +7858,7 @@
     return '';
   };
   function otdItemHtml(x, date) {
-    const leapNote = x.date.slice(5) !== date.slice(5) ? `${otdDateLabel(x.date, '')}` : '';
+    const leapNote = x.date.slice(5) !== date.slice(5) ? otdDateLabel(x.date, '') : '';
     if (x.ch) {
       const c = x.ch;
       const meta = ['Chapter', otdHow(x), leapNote].filter(Boolean).join(' · ');
@@ -7863,9 +7871,7 @@
     let title = ev.title;
     let note = String(ev.notes || '').trim();
     if (plat) {
-      const np = (ev.photos || []).length;
-      const nv = (ev.videos || []).length;
-      title = posts.length ? `${plural(posts.length, 'post', 'posts')} from ${plat.name}` : `${[np ? plural(np, 'photo', 'photos') : '', nv ? plural(nv, 'video', 'videos') : ''].filter(Boolean).join(' and ') || 'A day'} from ${plat.name}`;
+      title = sheetDayTitle(ev, plat);
       const first = [...posts].sort((a, b) => String(a.time || '').localeCompare(String(b.time || ''))).find((p) => (p.text || p.title || '').trim());
       note = first ? String(first.text || first.title).trim() : '';
     }
@@ -7882,8 +7888,8 @@
   }
   function otdHtml(r) {
     const { date, today } = r;
-    const prev = otdNorm(msToD(dStart(date) - DAY, 'd'), today);
-    const next = otdNorm(msToD(dStart(date) + DAY, 'd'), today);
+    const prev = otdNorm(shiftD(date, -1, 'd'), today);
+    const next = otdNorm(shiftD(date, 1, 'd'), today);
     const nEv = r.ids.size;
     const count = otdCountText(r) || 'Nothing from earlier years';
     let body;
@@ -7921,7 +7927,7 @@
           <span class="sp"></span>
           <button type="button" class="ds-btn ghost" data-otd-close title="Close (Esc)" aria-label="Close On this day">${DS_IC.close}</button>
         </div>
-        <div class="ds-subrow"><p class="ds-sub otd-count">${esc(count)}</p>${nEv ? `<button type="button" class="btn small otd-play" data-otd-play title="Play only these memories">${OTD_IC.play}Play these</button>` : ''}</div>
+        <div class="ds-subrow"><p class="ds-sub otd-count">${esc(count)}</p>${nEv ? `<button type="button" class="btn small otd-play" data-otd-play title="Play only these memories">${OTD_PLAY}Play these</button>` : ''}</div>
       </header>
       <div class="ds-page otd-page" tabindex="-1">${body}</div>`;
   }
@@ -8003,7 +8009,7 @@
   // The day before or after; the keyboard stays on the same arrow.
   function otdStep(dir) {
     if (!O.open) return;
-    otdShow(otdNorm(msToD(dStart(O.cur) + dir * DAY, 'd'), O.today), { focus: otdEl.contains(document.activeElement) ? `[data-otd-step="${dir}"]` : null });
+    otdShow(otdNorm(shiftD(O.cur, dir, 'd'), O.today), { focus: otdEl.contains(document.activeElement) ? `[data-otd-step="${dir}"]` : null });
   }
   // An imported day opens in the day sheet, in this slot, with "‹ On this day" to come back.
   function otdToSheet(id) {
@@ -8014,12 +8020,7 @@
     O.back = { date: O.cur, from: O.cur, more: new Set(O.more), scroll: page ? page.scrollTop : 0, id };
     otdEl.hidden = true;
     openDaySheet(id, { fromOtd: true });
-    const ex = extent(ev);
-    const span = S.view.end - S.view.start;
-    if (ex.a < S.view.start + span * 0.06 || ex.b > S.view.end - span * 0.06) {
-      const c = (ex.a + ex.b) / 2;
-      animateTo({ start: c - span / 2, end: c + span / 2 });
-    }
+    glideToDay(ev);
   }
   function otdBackFromSheet() {
     const back = O.back;

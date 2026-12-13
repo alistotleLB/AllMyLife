@@ -2581,6 +2581,31 @@ async function onThisDayCheck() {
     await b.ev(`(() => { window.Date = window.__realDate; window.dispatchEvent(new Event('focus')); return 1; })()`);
     await b.key('Escape');
     await b.waitFor(`document.querySelector('#player').hidden`, 3000);
+    await b.ev(`document.querySelector('[data-otd-close]').click(); 1`);
+
+    // 16. A drag moves a memory's dates in place until it saves; one cancelled with Esc must not leave
+    // On this day counting the dates it passed through (even when the timeline changed just before).
+    await b.ev(`localStorage.setItem('lifeline.view.v1', JSON.stringify({ start: Date.UTC(2019, 0, 1), end: Date.UTC(2022, 0, 1) })); 1`);
+    await b.reload();
+    await b.waitFor(`document.querySelector('#lanes [data-ev="o_keys"] .shape')`, 10000).catch(() => { throw new Error('"Got the keys" is not on the timeline'); });
+    const before16 = ids(await find('12-13'));
+    const keep16 = await b.ev(`__lifelineUndo.data().updatedAt`);
+    await b.ev(`__lifelineUndo.data().updatedAt = 'n1-' + Date.now(); 1`); // as if an edit had just been saved
+    const kr = await b.ev(`(() => { const r = document.querySelector('#lanes [data-ev="o_keys"] .shape').getBoundingClientRect(); return { x: Math.round(r.left + Math.min(40, r.width / 2)), y: Math.round(r.top + r.height / 2) }; })()`);
+    await b.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: kr.x, y: kr.y });
+    await b.cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: kr.x, y: kr.y, button: 'left', buttons: 1, clickCount: 1 });
+    for (let i = 1; i <= 10; i++) await b.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: kr.x + i * 25, y: kr.y, button: 'left', buttons: 1 });
+    await new Promise((res) => setTimeout(res, 100));
+    const moving = await b.ev(`__lifelineUndo.data().events.find((e) => e.id === 'o_keys').start`);
+    await find('12-13'); // something asks On this day mid-drag
+    await b.key('Escape');
+    await b.cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: kr.x + 250, y: kr.y, button: 'left', buttons: 0, clickCount: 1 });
+    await new Promise((res) => setTimeout(res, 200));
+    const back16 = await b.ev(`__lifelineUndo.data().events.find((e) => e.id === 'o_keys').start`);
+    const after16 = ids(await find('12-13'));
+    expect(moving !== '2019-12-13' && back16 === '2019-12-13', `the drag test did not move and put back "Got the keys" (${moving}, then ${back16})`);
+    expect(JSON.stringify(after16) === JSON.stringify(before16), `after a drag cancelled with Esc, 13 December lists ${after16.join(', ')} instead of ${before16.join(', ')}`);
+    await b.ev(`__lifelineUndo.data().updatedAt = ${JSON.stringify(keep16)}; 1`);
   }, { tweak: otdSeed });
 
   // 16. Speed: a life of 36,000 made-up memories (with periods, short trips, imported days with posts,
