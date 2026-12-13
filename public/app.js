@@ -2844,20 +2844,32 @@
       p.push(`<line x1="${x}" x2="${x}" y1="${bot + 1}" y2="${bot + 6}" stroke="${t.faint}"/>`);
       if (x + 3 + textW(String(tk.y), `500 11px ${FONT}`) <= W - 2) p.push(`<text x="${x + 3}" y="${OV_H - 5}" font-size="11" font-weight="500" fill="${t.faint}">${tk.y}</text>`);
     }
-    // On this day: a tick on the Whole life strip at each of the day's memories.
-    if (S.filter && S.filter.type === 'otd' && O.res && O.res.date === S.filter.id) {
-      for (const yr of O.res.years) {
-        const x = xOf(dStart(yr.day) + DAY / 2);
-        if (x >= g && x <= W) p.push(`<line class="otd-tick" x1="${r1(x)}" x2="${r1(x)}" y1="0" y2="${bot + 2}" stroke="${t.accent}" stroke-width="2"/>`);
-      }
-    }
     const xt = xOf(Date.now());
     if (xt >= g && xt <= W) p.push(`<line x1="${r1(xt)}" x2="${r1(xt)}" y1="${top - 3}" y2="${bot + 2}" stroke="${t.today}" stroke-width="1.5"/>`);
     p.push(`<line x1="${g - 0.5}" x2="${g - 0.5}" y1="0" y2="${OV_H}" stroke="${t.border}"/>`);
-    const win = `<rect id="ovShadeL" y="0" height="${OV_H}" fill="${t.panel}" opacity="0.6"/>` +
+    // On this day's ticks get their own group (placeOverviewTicks), so stepping days never redraws the strip.
+    const win = `<g id="ovOtd"></g><rect id="ovShadeL" y="0" height="${OV_H}" fill="${t.panel}" opacity="0.6"/>` +
       `<rect id="ovShadeR" y="0" height="${OV_H}" fill="${t.panel}" opacity="0.6"/>` +
       `<rect id="ovWin" y="1.5" height="${OV_H - 3}" rx="4" fill="${t.accent}" fill-opacity="0.07" stroke="${t.accent}" stroke-width="1.5"/>`;
     return { still: p.join(''), win };
+  }
+  // On this day: a tick on the Whole life strip at each year of the day's memories.
+  function placeOverviewTicks(W, g, t) {
+    const el = overviewSvg.querySelector('#ovOtd');
+    if (!el) return;
+    let m = '';
+    if (S.filter && S.filter.type === 'otd' && O.res && O.res.date === S.filter.id) {
+      const R = S.ovRange;
+      const xOf = (v) => g + ((v - R.start) / (R.end - R.start)) * (W - g);
+      for (const yr of O.res.years) {
+        const x = xOf(dStart(yr.day) + DAY / 2);
+        if (x >= g && x <= W) m += `<line class="otd-tick" x1="${r1(x)}" x2="${r1(x)}" y1="0" y2="${OV_H - 17}" stroke="${t.accent}" stroke-width="2"/>`;
+      }
+    }
+    if (el._m !== m) {
+      el.innerHTML = m;
+      el._m = m;
+    }
   }
   // The "you are here" window on the Whole life strip.
   function placeOverviewWindow(W, g) {
@@ -2952,6 +2964,7 @@
       ovStill = ov.still;
     }
     placeOverviewWindow(W, L.g);
+    placeOverviewTicks(W, L.g, t);
     $('#emptyState').hidden = L.lanes.length > 0;
     updateCursor();
   }

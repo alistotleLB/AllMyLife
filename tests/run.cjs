@@ -2172,7 +2172,8 @@ async function searchFlow() {
 // The panel docked on the right: what matches a day (and what never does), 29 February, the order and
 // labels, its ways in (T, ⋯ menu, lens bar), the keyboard, click-through to the timeline and the day
 // sheet (and back), the empty state, and that it never saves or adds an Undo step. "Today" is passed
-// in, so nothing depends on the clock. Then the speed with 20,000 made-up days.
+// in, so nothing depends on the clock (except the midnight move, which fakes it). Then the speed with
+// 36,000 made-up memories.
 function otdSeed(d) {
   const ev = (id, layerId, title, start, end = '', extra = {}) => ({ id, layerId, title, start, end, photos: [], links: [], notes: '', ...extra });
   d.layers.push({ id: 'l_hid', name: 'Hidden things', color: '#888888', kind: 'moment', hidden: true });
@@ -2582,10 +2583,12 @@ async function onThisDayCheck() {
     await b.waitFor(`document.querySelector('#player').hidden`, 3000);
   }, { tweak: otdSeed });
 
-  // 10. Speed: a life of 36,000 made-up memories (with periods, chapters and something still going on).
-  // The index is built once (timed from cold); then each day is a lookup plus its context lines.
+  // 16. Speed: a life of 36,000 made-up memories (with periods, short trips, imported days with posts,
+  // chapters and something still going on). The index is built once (timed from cold); then each day
+  // is a lookup plus its context lines. Steps and opening are timed to the end of the frame they draw.
   await withDemo('onthisday-speed', async (b) => {
-    const t = await b.ev(`(() => {
+    const t = await b.ev(`(async () => {
+      const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
       __lifelineUndo.data().updatedAt = 'cold-' + Date.now(); // the index was built at start-up: time a fresh build
       const t0 = performance.now();
       __lifelineOnThisDay.find('12-13', '2026-12-13');
@@ -2593,22 +2596,52 @@ async function onThisDayCheck() {
       const t1 = performance.now();
       for (let i = 0; i < 60; i++) __lifelineOnThisDay.find(String(1 + (i % 12)).padStart(2, '0') + '-' + String(1 + (i % 28)).padStart(2, '0'), '2026-12-13');
       const each = (performance.now() - t1) / 60;
+      await frame();
       const t2 = performance.now();
       __lifelineOnThisDay.open('12-13', '2026-12-13');
+      await frame();
       const open = performance.now() - t2;
-      // Real steps in the panel, as → does them (list, count, highlight and lens bar).
+      // Real steps in the panel, as → does them (list, count, highlight, lens bar and the drawn frame).
+      const strip = document.querySelector('#overview').firstElementChild;
       const next = () => document.querySelector('#otdPanel [data-otd-step="1"]');
-      const t3 = performance.now();
-      for (let i = 0; i < 30; i++) next().click();
-      const step = (performance.now() - t3) / 30;
-      return { first, each, open, step, n: __lifelineOnThisDay.state().count };
+      let step = 0;
+      for (let i = 0; i < 30; i++) {
+        const t3 = performance.now();
+        next().click();
+        await frame();
+        step += performance.now() - t3;
+      }
+      step /= 30;
+      const kept = document.querySelector('#overview').firstElementChild === strip && document.querySelectorAll('#overview .otd-tick').length > 0;
+      // Play these, then the panel moves to another day (as at midnight); Play's scope away and back.
+      __lifelineOnThisDay.open('12-13', '2026-12-13');
+      const n = __lifelineOnThisDay.state().count;
+      document.querySelector('#otdPanel [data-otd-play]').click();
+      await frame();
+      __lifelineOnThisDay.open('12-14', '2026-12-13');
+      await frame();
+      const sel = () => document.querySelector('#player .pl-scope');
+      const pick = (re) => { const s = sel(); s.value = [...s.options].find((o) => re.test(o.textContent)).value; s.dispatchEvent(new Event('change', { bubbles: true })); };
+      const t4 = performance.now();
+      pick(/^Your whole life$/);
+      await frame();
+      pick(/^On this day/);
+      await frame();
+      const scope = performance.now() - t4;
+      const plays = document.querySelector('#player .pl-count').textContent;
+      document.querySelector('#player [data-pl="close"]').click();
+      return { first, each, open, step, scope, n, plays, kept };
     })()`);
+    console.log(`    On this day with 36,000 memories: index ${Math.round(t.first)} ms, a lookup ${t.each.toFixed(1)} ms, open ${Math.round(t.open)} ms, a step ${t.step.toFixed(1)} ms, Play scope there and back ${Math.round(t.scope)} ms`);
     expect(t.n > 10, `with 36,000 memories, 13 December found only ${t.n}`);
-    expect(t.first < 1500, `building the On this day index for 36,000 memories took ${Math.round(t.first)} ms`);
-    expect(t.each < 25, `each day took ${t.each.toFixed(1)} ms to look up with 36,000 memories`);
-    expect(t.open < 800, `opening the panel took ${Math.round(t.open)} ms with 36,000 memories`);
-    expect(t.step < 60, `each step to the next day took ${t.step.toFixed(1)} ms with 36,000 memories`);
-    console.log(`    On this day with 36,000 memories: open ${Math.round(t.open)} ms, a step ${t.step.toFixed(1)} ms`);
+    expect(new RegExp(`of ${t.n}\\b`).test(t.plays), `after the panel moved, Play's On this day plays "${t.plays}", not 13 December's ${t.n}`);
+    // Limits are about 5 times what a normal machine measures (index 20, lookup 3, open 450, step 260, Play scope 550 ms).
+    expect(t.kept, 'stepping a day redrew the Whole life strip (or lost its ticks)');
+    expect(t.first < 150, `building the On this day index for 36,000 memories took ${Math.round(t.first)} ms`);
+    expect(t.each < 20, `each day took ${t.each.toFixed(1)} ms to look up with 36,000 memories`);
+    expect(t.open < 2000, `opening the panel took ${Math.round(t.open)} ms with 36,000 memories`);
+    expect(t.step < 1200, `each step to the next day took ${t.step.toFixed(1)} ms with 36,000 memories`);
+    expect(t.scope < 3000, `switching Play's scope away from On this day and back took ${Math.round(t.scope)} ms`);
   }, {
     tweak: (d) => {
       d.layers.push({ id: 'l_many', name: 'Many days', color: '#6b7fd7', kind: 'moment' });
@@ -2627,6 +2660,18 @@ async function onThisDayCheck() {
         d.chapters.push({ id: `c${i}`, name: `Chapter ${i}`, start: a, end: new Date(Date.parse(a) + (60 + Math.floor(rnd() * 900)) * 864e5).toISOString().slice(0, 10), color: '#7a8fb0' });
       }
       d.events.push({ id: 'p_on', layerId: 'l_many', title: 'Still going', start: '2012-12-13', end: '', ongoing: true, photos: [], links: [], notes: '' });
+      // About 1,000 trips of 2 to 14 days (each shows on every one of its days) and 500 imported days with posts.
+      for (let i = 0; i < 1000; i++) {
+        const a = day();
+        const b = new Date(Date.parse(a) + (1 + Math.floor(rnd() * 13)) * 864e5).toISOString().slice(0, 10);
+        d.events.push({ id: `t${i}`, layerId: 'l_many', title: `Trip ${i}`, start: a, end: b, photos: [], links: [], notes: '' });
+      }
+      d.layers.push({ id: 'l_fbmany', name: 'Facebook posts', icon: '💬', color: '#6b7fd7', kind: 'moment' });
+      for (let i = 0; i < 500; i++) {
+        const a = day(); // an imported layer has one memory per day: repeats are skipped
+        if (d.events.some((e) => e.layerId === 'l_fbmany' && e.start === a)) continue;
+        d.events.push({ id: `f${i}`, layerId: 'l_fbmany', title: `Posts ${i}`, start: a, end: '', photos: [], links: [], notes: '', source: { kind: 'facebook', part: 'posts', day: a }, posts: [{ id: `fp${i}a`, time: `${a}T09:00:00`, text: `Morning ${i}` }, { id: `fp${i}b`, time: `${a}T21:30:00`, text: `Evening ${i}` }] });
+      }
     },
   });
 }
