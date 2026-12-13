@@ -31,3 +31,6 @@ ui-audit-screens/
 
 # UX audit walkthroughs and screenshots (kept local)
 docs/ux-audit/
+
+# Temporary copies of server.js made by tools/bench-save.cjs and bench-page.cjs (--limit-mb)
+server.bench-*.cjs

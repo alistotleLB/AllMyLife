@@ -9,7 +9,7 @@
 (() => {
   const MB = 1024 * 1024;
   const MAX_VIDEO = 2 * 1024 ** 3; // the server's limit for one video
-  const MAX_JSON = 25 * 1024 * 1024; // the server's limit for the timeline file
+  const MAX_JSON = 50 * 1024 * 1024; // the server's limit for the timeline file
   const MAX_PHOTO = 40 * 1024 * 1024; // the server's (and uploadPhoto's) limit for one photo
   // The most one memory keeps (app.js's normalize cuts the rest when a file is opened).
   const MAX_DAY_POSTS = 1000;

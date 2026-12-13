@@ -5,7 +5,8 @@
  *   npm test                         every check
  *   npm test -- --only server        one check (syntax, server, tidy, storage, missing, safety, undo, tour, flags,
  *                                    add, dates, drag, undokeys, unsaved, keyboard, view, focus, search, startover, backup,
- *                                    reader, media, import, daysheet, daylayer, importscreen, desktop, health, dblclick, card, photoimport)
+ *                                    reader, media, import, daysheet, daylayer, importscreen, desktop, health, dblclick, card, photoimport,
+ *                                    bigsave)
  *   node tests/import-reader.cjs     the Facebook reader, the media server and the import also run alone
  *   node tests/server-media.cjs      (import-flow.cjs --alone skips the part that needs the fixture)
  *   node tests/import-flow.cjs
@@ -38,7 +39,7 @@ function expect(cond, msg) {
 
 // ---------- syntax ----------
 async function syntax() {
-  for (const f of ['server.js', 'electron/main.cjs', 'electron/preload.cjs', 'electron/quiet.cjs', 'electron/storage.cjs', 'electron/health.cjs', 'public/app.js', 'public/fbimport.js', 'public/import.js', 'public/platforms.js', 'scripts/publish.cjs', 'tools/make-fb-fixture.cjs', 'tools/make-fb-stress.cjs', 'tools/stress-import.cjs', 'tests/browser.cjs', 'tests/edge.cjs', 'tests/import-reader.cjs', 'tests/server-media.cjs', 'tests/import-flow.cjs', 'tests/day-sheet.cjs', 'tests/day-layer.cjs', 'tests/import-screen.cjs', 'tools/screenshot-shots.cjs']) {
+  for (const f of ['server.js', 'electron/main.cjs', 'electron/preload.cjs', 'electron/quiet.cjs', 'electron/storage.cjs', 'electron/health.cjs', 'public/app.js', 'public/fbimport.js', 'public/import.js', 'public/platforms.js', 'scripts/publish.cjs', 'tools/make-fb-fixture.cjs', 'tools/make-fb-stress.cjs', 'tools/stress-import.cjs', 'tools/bench-save.cjs', 'tools/bench-page.cjs', 'tests/browser.cjs', 'tests/edge.cjs', 'tests/import-reader.cjs', 'tests/server-media.cjs', 'tests/import-flow.cjs', 'tests/day-sheet.cjs', 'tests/day-layer.cjs', 'tests/import-screen.cjs', 'tools/screenshot-shots.cjs']) {
     execFileSync(process.execPath, ['--check', path.join(ROOT, f)], { stdio: 'pipe' });
   }
   // Two functions with the same name in one scope pass --check, but the later one silently replaces the
@@ -194,6 +195,122 @@ async function server() {
   } finally {
     child.kill();
   }
+}
+
+// ---------- bigsave: one limit everywhere, and what a timeline near it costs the server ----------
+// The server runs in the desktop app's main process, which also keeps the windows responsive. Until
+// 13 Dec 2026 it read every save as objects and wrote it back indented (about 360 ms held at 43 MB), and its
+// start-up clean-up searched every file once per leftover photo (minutes after a cancelled import).
+async function bigSaveCheck() {
+  const limitIn = (file, re) => {
+    const m = fs.readFileSync(path.join(ROOT, file), 'utf8').match(re);
+    expect(m, `${file}: its copy of the limit wasn't found`);
+    return Function(`return (${m[1]});`)();
+  };
+  const limit = limitIn('server.js', /const MAX_JSON = ([^;]+);/);
+  const inImport = limitIn('public/import.js', /const MAX_JSON = ([^;]+);/);
+  const inPage = limitIn('public/app.js', /const MAX_SAVE = ([^;]+);/);
+  expect(limit === inImport && limit === inPage, `the limit differs: server.js ${limit}, import.js ${inImport}, app.js ${inPage}`);
+  expect(limit === 50 * 1024 * 1024, `the timeline limit is ${limit / 1048576} MB, not 50`);
+
+  const root = tmpDir('bigsave');
+  // Notes every gap over 40 ms in the server's own process, with the time it ended, and tells them when
+  // asked (a line on its input). Writing each one at once made the measuring itself hold the process.
+  const tick = path.join(root, 'tick.cjs');
+  fs.writeFileSync(tick, "const seen = []; let last = Date.now(); setInterval(() => { const now = Date.now(); if (now - last > 40) seen.push([now - last, now]); last = now; }, 5).unref(); process.stdin.on('data', () => process.stderr.write(`stalls ${JSON.stringify(seen)}\\n`));\n");
+  const startServer = async (dir, port) => {
+    const t0 = Date.now();
+    const child = spawn(process.execPath, ['--require', tick, path.join(ROOT, 'server.js')], { env: { ...process.env, LIFELINE_PORT: String(port), LIFELINE_DATA_DIR: dir }, stdio: 'pipe', windowsHide: true });
+    child.stdin.on('error', () => {});
+    let err = '';
+    child.stderr.on('data', (d) => (err += d));
+    const stalls = async () => {
+      err = '';
+      child.stdin.write('?\n');
+      for (let i = 0; i < 100 && !/stalls .*\n/.test(err); i++) await new Promise((r) => setTimeout(r, 20));
+      const m = err.match(/stalls (.*)\n/);
+      expect(m, 'the server did not say how long it stalled');
+      return JSON.parse(m[1]).map(([ms, at]) => ({ ms, at }));
+    };
+    await new Promise((resolve, reject) => {
+      child.stdout.on('data', (d) => String(d).includes('LifeLine is running') && resolve());
+      child.on('exit', () => reject(new Error('server stopped')));
+      setTimeout(() => reject(new Error('server did not start')), 60000);
+    });
+    return { child, stalls, startMs: Date.now() - t0 };
+  };
+  const json = { 'Content-Type': 'application/json' };
+  const dir = path.join(root, 'data');
+  fs.mkdirSync(dir);
+  const s = await startServer(dir, 4796);
+  try {
+    // A made-up timeline at about 85% of the limit (about 44 MB), shaped like imported days.
+    const events = [];
+    const text = 'A made-up walk by the sea. ';
+    const file = (n, j) => `fb${String(n * 4 + j).padStart(22, '0')}`;
+    let size = 0;
+    for (let n = 0; size < 0.85 * limit; n++) {
+      const day = `20${String(n % 20).padStart(2, '0')}-0${(n % 9) + 1}-1${n % 9}`;
+      const photos = [0, 1, 2].map((j) => ({ id: `ph${n}x${j}`, file: `${file(n, j)}.jpg`, thumb: `${file(n, j)}.thumb.jpg`, key: `fbm-${n}${j}`, time: `${day}T1${j}:00:00`, cap: j ? '' : text }));
+      const posts = [0, 1, 2].map((j) => ({ id: `p${n}x${j}`, key: `fbp-${n}-${j}`, time: `${day}T1${j}:30:00`, text: text.repeat(j + 1), photos: [`ph${n}x${j}`], place: j === 1 ? { name: 'Made-up Bay', lat: 51.5, lng: -0.1, cc: 'GB' } : undefined, url: 'https://www.facebook.com/dyi/l/?l=x' }));
+      const ev = { id: `ev${n}`, layerId: 'l1', title: `Day ${n}`, start: day, notes: text, tags: ['Facebook'], source: { kind: 'facebook', part: 'posts', day }, posts, photos };
+      size += JSON.stringify(ev).length + 1;
+      events.push(ev);
+    }
+    const body = Buffer.from(JSON.stringify({ app: 'LifeLine', version: 3, updatedAt: 'big1', settings: {}, layers: [{ id: 'l1', name: 'Days', color: '#336699', kind: 'moment' }], events }));
+    const t0 = Date.now();
+    const r = await request(4796, 'PUT', '/api/data', { body, headers: { ...json, 'x-lifeline-base': '' } });
+    const t1 = Date.now();
+    expect(r.status === 200, `a ${(body.length / 1048576).toFixed(0)} MB timeline wasn't saved: ${r.status} ${r.body}`);
+    const during = (await s.stalls()).filter((x) => x.at >= t0 && x.at - x.ms <= t1 + 50).map((x) => x.ms);
+    const worst = Math.max(0, ...during);
+    const held = during.reduce((a, b) => a + b, 0);
+    expect(worst < 100 && held < 150, `saving ${(body.length / 1048576).toFixed(0)} MB held the server's process for ${held} ms (${worst} ms in one go)`);
+    // Written as it came (compact), the daily copy too: still plain JSON, so older versions open it.
+    expect(fs.readFileSync(path.join(dir, 'lifeline.json')).equals(body), 'the saved file is not the timeline as the page sent it');
+    const copies = fs.readdirSync(path.join(dir, 'backups'));
+    expect(copies.length === 1 && fs.readFileSync(path.join(dir, 'backups', copies[0])).equals(body), 'the daily copy is not the timeline as saved');
+    expect((await request(4796, 'GET', '/api/data')).buf.equals(body), 'the large timeline did not read back');
+    // The server remembers the version it saved, but not when the file changed behind its back.
+    const small = (stamp) => JSON.stringify({ updatedAt: stamp, layers: [], events: [] });
+    fs.writeFileSync(path.join(dir, 'lifeline.json'), small('outside'));
+    expect((await request(4796, 'PUT', '/api/data', { body: small('mine'), headers: { ...json, 'x-lifeline-base': 'big1' } })).status === 409, 'a save over a file changed by someone else was accepted');
+    expect((await request(4796, 'PUT', '/api/history', { body: JSON.stringify({ version: 1, stamp: 'big1', past: [], future: [] }), headers: json })).status === 409, 'an Undo history for a version no longer on disk was accepted');
+    expect((await request(4796, 'PUT', '/api/data', { body: small('mine'), headers: { ...json, 'x-lifeline-base': 'outside' } })).status === 200, 'a save over the version on disk was refused');
+    expect((await request(4796, 'PUT', '/api/history', { body: JSON.stringify({ version: 1, stamp: 'mine', past: [], future: [] }), headers: json })).status === 200, 'the Undo history of the version on disk was refused');
+    expect((await request(4796, 'PUT', '/api/history', { body: '{"version":1,"stamp":"mine","past":[]', headers: json })).status === 400, 'an Undo history cut short was accepted');
+    expect((await request(4796, 'PUT', '/api/data', { body: '{"updatedAt":"x","layers":[],"events":[]', headers: { ...json, 'x-lifeline-force': '1' } })).status === 400, 'a timeline cut short was accepted');
+    const over = await request(4796, 'PUT', '/api/data', { body: Buffer.alloc(limit + 10, 32), headers: { ...json, 'x-lifeline-force': '1' } }).catch(() => ({ status: 413 }));
+    expect(over.status === 413, `a timeline over the limit got ${over.status}`);
+    expect(JSON.parse(fs.readFileSync(path.join(dir, 'lifeline.json'), 'utf8')).updatedAt === 'mine', 'a refused save changed the file');
+  } finally {
+    s.child.kill();
+  }
+
+  // Start-up clean-up after a cancelled import: 2,000 leftover photos over a week old, one 8 MB timeline
+  // (and its history) naming 100 of them. About 0.5 s; searching each file once per photo took 4.5 s here.
+  const dir2 = path.join(root, 'tidy');
+  const photos = path.join(dir2, 'photos');
+  fs.mkdirSync(photos, { recursive: true });
+  const old = (Date.now() - 8 * 24 * 3600 * 1000) / 1000;
+  const names = Array.from({ length: 2000 }, (_, i) => `fb${String(i).padStart(22, '0')}`);
+  for (const n of names) {
+    fs.writeFileSync(path.join(photos, `${n}.jpg`), 'x');
+    fs.utimesSync(path.join(photos, `${n}.jpg`), old, old);
+  }
+  // Other memories with their own photos, named as an import names them (fb + 22 hex digits).
+  const hex = (i) => require('crypto').createHash('sha256').update(String(i)).digest('hex').slice(0, 22);
+  const filler = Array.from({ length: 16000 }, (_, i) => ({ id: `e${i}`, title: `Day ${i}`, notes: 'A made-up walk by the sea. '.repeat(10), photos: [0, 1].map((j) => ({ id: `q${i}x${j}`, file: `fb${hex(i * 2 + j)}.jpg`, thumb: `fb${hex(i * 2 + j)}.thumb.jpg` })) }));
+  const kept = names.slice(0, 100).map((n, i) => ({ id: `k${i}`, photos: [{ id: `p${i}`, file: `${n}.jpg`, thumb: `${n}.jpg` }] }));
+  const tl = JSON.stringify({ updatedAt: 'a', layers: [], events: [...filler, ...kept] });
+  fs.writeFileSync(path.join(dir2, 'lifeline.json'), tl);
+  fs.writeFileSync(path.join(dir2, 'undo-history.json'), JSON.stringify({ version: 1, stamp: 'a', past: [{ label: 'x', diff: { lists: { events: { ch: [['e1', JSON.stringify(filler)]] } } } }], future: [] }));
+  const s2 = await startServer(dir2, 4797);
+  s2.child.kill();
+  const left = new Set(fs.readdirSync(photos));
+  expect(left.size === 100 && names.slice(0, 100).every((n) => left.has(`${n}.jpg`)), `the clean-up left ${left.size} photos instead of the 100 the timeline names`);
+  expect(s2.startMs < 2000, `with 2,000 leftover photos LifeLine took ${s2.startMs} ms to start (about 0.5 s expected; searching each file once per photo took 4.5 s)`);
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
 
 // ---------- desktop (Electron, quiet) ----------
@@ -2138,7 +2255,9 @@ async function backupCheck() {
     daylayer: () => require('./day-layer.cjs').check(),
     // The guided import screen (⋯ → Import from Facebook…): the drawer, the preview, Cancel, Done and Undo.
     importscreen: () => require('./import-screen.cjs').check(),
-    desktop, health: healthCheck, dblclick: dblclickFlow, photoimport: photoImportFlow };
+    desktop, health: healthCheck, dblclick: dblclickFlow, photoimport: photoImportFlow,
+    // A timeline near the limit: what saving it costs the server, and the start-up clean-up with many leftover photos.
+    bigsave: bigSaveCheck };
   for (const [name, fn] of Object.entries(checks)) {
     if (only && only !== name) continue;
     const t = Date.now();

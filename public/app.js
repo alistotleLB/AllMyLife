@@ -1208,6 +1208,8 @@
     }
     return { top: JSON.stringify(top), settings: JSON.stringify(d.settings || {}), lists };
   }
+  // A copy whose lists can be changed (applyDiff) without touching s: the record texts are shared.
+  const copySnapRefs = (s) => ({ top: s.top, settings: s.settings, lists: Object.fromEntries(LISTS.map((k) => [k, { ids: s.lists[k].ids, rec: new Map(s.lists[k].rec) }])) });
   const copySnap = (s) => ({ top: s.top, settings: s.settings, lists: Object.fromEntries(LISTS.map((k) => [k, { ids: s.lists[k].ids.slice(), rec: new Map(s.lists[k].rec) }])) });
   function unsnap(s) {
     const d = JSON.parse(s.top);
@@ -1346,8 +1348,10 @@
     const tourDone = S.data.settings.tourDone; // Undo never brings the tour back
     const seenVersion = S.data.settings.seenVersion; // …or What's new
     let data;
+    let s;
     try {
-      data = unsnap(applyDiff(Hist.cur, e.diff, back));
+      s = applyDiff(copySnapRefs(Hist.cur), e.diff, back);
+      data = unsnap(s);
       if (!idsSafe(data)) throw new Error('unsafe id');
     } catch {
       histReset();
@@ -1361,7 +1365,10 @@
     if (S.filter && S.filter.type === 'color' && !colorById(S.filter.id)) S.filter = null;
     S.multi = new Set([...S.multi].filter((id) => eventById(id)));
     S.data.updatedAt = nowIso();
-    Hist.cur = snap(S.data);
+    // The step's snapshot is already the new timeline record by record: only the settings may differ
+    // (the tour and What's new are kept). Cutting a large timeline up again took as long as the Undo.
+    s.settings = JSON.stringify(S.data.settings || {});
+    Hist.cur = s;
     Store.schedule();
     applyTheme();
     renderAll();
@@ -1446,6 +1453,9 @@
   // browser), so Undo still works after LifeLine was closed. It belongs to one saved version of the
   // timeline (stamp): if the timeline was changed anywhere else since, the old steps are dropped.
   const LS_HIST = 'lifeline.history.v1';
+  // The most the server takes for the timeline or the Undo history: MAX_JSON in server.js and in
+  // import.js (the `limits` check makes sure all three agree).
+  const MAX_SAVE = 50 * 1024 * 1024;
   const HistFile = {
     dirty: false,
     busy: false,
@@ -1455,13 +1465,19 @@
       clearTimeout(this.timer);
       this.timer = setTimeout(() => this.save(), 1500);
     },
-    // At most about 20 MB (the server takes 25): the oldest steps go first.
+    // At most 80% of what the server takes (MAX_SAVE): the oldest steps go first, then, if one step is
+    // bigger than that on its own (a very large import), the Redo steps furthest away. Sending more
+    // only made the server refuse it, again every few seconds.
     body() {
+      const cap = 0.8 * MAX_SAVE;
+      const fits = (json) => json.length * 3 < cap || new Blob([json]).size < cap; // bytes, as the server counts
       let past = Hist.past;
+      let future = Hist.future;
       for (;;) {
-        const json = JSON.stringify({ version: 1, stamp: String(S.data.updatedAt ?? ''), past, future: Hist.future });
-        if (!past.length || json.length * 3 < 20e6 || new Blob([json]).size < 20e6) return json; // bytes, as the server counts
-        past = past.slice(Math.ceil(past.length / 4));
+        const json = JSON.stringify({ version: 1, stamp: String(S.data.updatedAt ?? ''), past, future });
+        if (fits(json) || (!past.length && !future.length)) return json;
+        if (past.length) past = past.slice(Math.ceil(past.length / 4));
+        else future = future.slice(Math.ceil(future.length / 4)); // the next Redo is the last one
       }
     },
     // Saved only once the timeline itself is, so the two always match on disk.

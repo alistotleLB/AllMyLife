@@ -34,7 +34,7 @@ const BACKUP_DIR = path.join(DATA_DIR, 'backups');
 const PHOTO_DIR = path.join(DATA_DIR, 'photos');
 const HISTORY_FILE = path.join(DATA_DIR, 'undo-history.json'); // Undo's steps, so it works after closing
 const KEEP_BACKUPS = 30; // one backup per day, last 30 days
-const MAX_JSON = 25 * 1024 * 1024;
+const MAX_JSON = 50 * 1024 * 1024; // the timeline and the Undo history (also in public/import.js and app.js)
 const MAX_PHOTO = 40 * 1024 * 1024;
 const PHOTO_NAME = /^[a-z0-9]{6,40}(?:\.thumb)?\.(?:jpe?g|png|webp|gif|avif|bmp)$/;
 const MAX_VIDEO = 2 * 1024 ** 3;
@@ -120,10 +120,13 @@ function readBody(req, limit) {
 // try again for about two seconds, then fail, so the page shows the problem and saves again later.
 let tmpSeq = 0;
 const tmpName = (file) => `${file}.${process.pid}-${++tmpSeq}.tmp`; // its own, so two writes never share one
-async function writeAtomic(file, data) {
+// Gives the written file's stat (time and size) when asked: the swap keeps them.
+async function writeAtomic(file, data, wantStat = false) {
   const tmp = tmpName(file);
   await fsp.writeFile(tmp, data);
+  const st = wantStat ? await fsp.stat(tmp).catch(() => null) : null;
   await swapIn(tmp, file);
+  return st;
 }
 // Moves a finished temp file over `file`; on failure the temp file is removed.
 async function swapIn(tmp, file) {
@@ -140,12 +143,141 @@ async function swapIn(tmp, file) {
   }
 }
 
-async function readCurrent() {
+// ─── Checking JSON away from the main process ───
+// Reading a large timeline as JSON takes time (about 100 ms for 30 MB), and in the desktop app this
+// server runs in the main process, which also keeps every window responsive. So the server never
+// turns a timeline or an Undo history into objects itself: `checkJob` reads them in a worker thread
+// and answers only what the server needs to know (is it whole, which version is it, which photo and
+// video names it holds). The bytes a page sent are written as they came: the page sends compact JSON.
+// Without a worker (it couldn't start or stopped), the same function runs here.
+function checkJob(job) {
+  const fs = require('fs');
+  const out = { ok: false };
+  let text = '';
   try {
-    return JSON.parse(await fsp.readFile(DATA_FILE, 'utf8'));
+    const bytes = job.buf ? (Buffer.isBuffer(job.buf) ? job.buf : Buffer.from(job.buf)) : fs.readFileSync(job.file);
+    // Names need only the plain letters and digits, and whether the file is whole JSON doesn't depend on
+    // how its other characters read, so they are looked for in the quicker one-byte reading.
+    text = bytes.toString(job.kind === 'names' ? 'latin1' : 'utf8');
+  } catch (err) {
+    out.missing = err.code === 'ENOENT';
+    return out;
+  }
+  let v;
+  try {
+    v = JSON.parse(text);
+  } catch {
+    return out; // not whole JSON
+  }
+  out.json = true;
+  if (!v || typeof v !== 'object') return out;
+  if (job.kind === 'timeline') {
+    out.ok = Array.isArray(v.layers) && Array.isArray(v.events);
+    out.stamp = String(v.updatedAt ?? '');
+  } else if (job.kind === 'history') {
+    out.ok = Array.isArray(v.past) && Array.isArray(v.future);
+    out.stamp = String(v.stamp);
+  } else if (job.kind === 'names') {
+    // Every photo or video file name the text holds, as the part before its first dot (a picture and its
+    // thumbnail, a video and its still share it). One pass, however many files are being looked for.
+    // Found from each ending (".jpg", ".thumb.jpg"…) back over the letters and digits before it: a name is
+    // 6 to 40 of them with none just before (much quicker than one pattern for the whole name).
+    out.ok = true;
+    const ids = new Set();
+    const ends = /\.(?:jpe?g|png|webp|gif|avif|bmp|mp4|webm)(?![a-z0-9])/g;
+    const plain = (c) => (c >= 97 && c <= 122) || (c >= 48 && c <= 57);
+    for (let m; (m = ends.exec(text)); ) {
+      let e = m.index;
+      if (text.endsWith('.thumb', e)) e -= 6;
+      let b = e;
+      while (b > 0 && e - b <= 40 && plain(text.charCodeAt(b - 1))) b--;
+      if (e - b >= 6 && e - b <= 40) ids.add(text.slice(b, e));
+    }
+    out.ids = [...ids];
+  }
+  return out;
+}
+const CHECK_CODE = `const { parentPort } = require('worker_threads');
+const checkJob = ${checkJob.toString()};
+parentPort.on('message', (job) => {
+  let out;
+  try {
+    out = checkJob(job);
+  } catch (err) {
+    out = { ok: false, error: String(err && err.message) };
+  }
+  out.id = job.id;
+  // The bytes go back to the server, which writes them.
+  if (job.buf) parentPort.postMessage({ ...out, buf: job.buf }, [job.buf]);
+  else parentPort.postMessage(out);
+});`;
+let checker = null;
+let checkSeq = 0;
+const checking = new Map();
+function checkerFailed(err) {
+  checker = false; // from now on, here
+  for (const [, c] of checking) c.reject(err);
+  checking.clear();
+}
+function startChecker() {
+  if (checker !== null) return checker;
+  try {
+    const { Worker } = require('worker_threads');
+    checker = new Worker(CHECK_CODE, { eval: true });
+    checker.unref(); // never keeps LifeLine from closing
+    checker.on('message', (out) => {
+      const c = checking.get(out.id);
+      if (!c) return;
+      checking.delete(out.id);
+      if (!checking.size) checker.unref();
+      c.resolve(out);
+    });
+    checker.on('error', checkerFailed);
+    checker.on('exit', () => checkerFailed(new Error('the checker stopped')));
+  } catch {
+    checker = false;
+  }
+  return checker;
+}
+// check({ kind, buf }) or check({ kind, file }). With buf, the answer's .buf is the same bytes again
+// (they travel to the worker and back without being copied; the Buffer given is left empty).
+function check(job) {
+  const w = startChecker();
+  if (!w) return Promise.resolve({ ...checkJob(job), buf: job.buf });
+  let msg = job;
+  if (job.buf) {
+    let b = job.buf;
+    // A small Buffer shares its memory with others (Node's pool): send a copy with memory of its own.
+    if (b.byteOffset !== 0 || b.buffer.byteLength !== b.length) b = new Uint8Array(b);
+    msg = { ...job, buf: b.buffer };
+  }
+  return new Promise((resolve, reject) => {
+    const id = ++checkSeq;
+    checking.set(id, { resolve: (out) => resolve(out.buf ? { ...out, buf: Buffer.from(out.buf) } : out), reject });
+    w.ref();
+    w.postMessage({ ...msg, id }, msg.buf ? [msg.buf] : []);
+  }).catch(() => {
+    // The worker went away mid-job: the bytes it held went with it, so this only retries file jobs.
+    if (job.buf) throw new Error('The check stopped');
+    return checkJob(job);
+  });
+}
+
+// The version (updatedAt) of lifeline.json on disk, or null when there is none or it can't be read.
+// Kept from the last save or read; read again only when the file is not the one this server last saw.
+let onDisk = null; // { stamp, mtimeMs, size }
+async function currentStamp() {
+  let st;
+  try {
+    st = await fsp.stat(DATA_FILE);
   } catch {
     return null;
   }
+  if (onDisk && onDisk.mtimeMs === st.mtimeMs && onDisk.size === st.size) return onDisk.stamp;
+  const r = await check({ kind: 'timeline', file: DATA_FILE });
+  if (r.stamp === undefined) return null; // not JSON, or not an object: nothing to compare with
+  onDisk = { stamp: r.stamp, mtimeMs: st.mtimeMs, size: st.size };
+  return r.stamp;
 }
 
 async function pruneBackups() {
@@ -167,19 +299,20 @@ function freeze(on) {
 let queue = Promise.resolve();
 // bases: the versions this window last saw (usually one). If the file on disk is none of them,
 // another window saved since, so the save is refused instead of overwriting.
-function save(obj, bases, force) {
+// buf: the timeline as the page sent it (already checked), stamp: its updatedAt.
+function save(buf, stamp, bases, force) {
   const job = queue.then(async () => {
     if (!force && bases.length) {
-      const current = await readCurrent();
-      if (current && !bases.includes(String(current.updatedAt ?? ''))) return 'conflict';
+      const current = await currentStamp();
+      if (current !== null && !bases.includes(current)) return 'conflict';
     }
-    const json = JSON.stringify(obj, null, 2);
     await fsp.mkdir(BACKUP_DIR, { recursive: true });
-    await writeAtomic(DATA_FILE, json);
+    const st = await writeAtomic(DATA_FILE, buf, true);
+    onDisk = st ? { stamp, mtimeMs: st.mtimeMs, size: st.size } : null;
     // The timeline is saved. The daily copy is a bonus: if it fails, the save still counts
     // (otherwise the page would retry and trip over its own save as "another window").
     try {
-      await writeAtomic(path.join(BACKUP_DIR, `lifeline-${localDay()}.json`), json);
+      await writeAtomic(path.join(BACKUP_DIR, `lifeline-${localDay()}.json`), buf);
       await pruneBackups();
     } catch (err) {
       console.error(`  Daily copy not saved: ${err.message}`);
@@ -195,7 +328,7 @@ async function handleData(req, res, query) {
 
   if (req.method === 'GET') {
     try {
-      return send(res, 200, await fsp.readFile(DATA_FILE, 'utf8'), MIME['.json']);
+      return send(res, 200, await fsp.readFile(DATA_FILE), MIME['.json']); // the bytes as they are
     } catch (err) {
       if (err.code === 'ENOENT') {
         res.writeHead(204, { 'Cache-Control': 'no-store' });
@@ -211,20 +344,19 @@ async function handleData(req, res, query) {
     if (!String(req.headers['content-type'] || '').includes('application/json')) {
       return send(res, 415, 'Expected JSON');
     }
-    let obj;
+    let checked;
     try {
-      obj = JSON.parse((await readBody(req, MAX_JSON)).toString('utf8'));
+      checked = await check({ kind: 'timeline', buf: await readBody(req, MAX_JSON) });
     } catch (err) {
       if (err.status) return send(res, err.status, err.message);
-      return send(res, 400, 'Invalid JSON');
+      throw err;
     }
-    if (!obj || typeof obj !== 'object' || !Array.isArray(obj.layers) || !Array.isArray(obj.events)) {
-      return send(res, 400, 'Not a LifeLine timeline');
-    }
+    if (!checked.json) return send(res, 400, 'Invalid JSON');
+    if (!checked.ok) return send(res, 400, 'Not a LifeLine timeline');
     const header = req.headers['x-lifeline-base'];
     const bases = header !== undefined ? [String(header)] : query.getAll('base');
     const force = req.headers['x-lifeline-force'] === '1';
-    const result = await save(obj, bases, force);
+    const result = await save(checked.buf, checked.stamp, bases, force);
     if (result === 'conflict') return send(res, 409, 'Changed in another window');
     return send(res, 200, JSON.stringify({ ok: true, savedAt: new Date().toISOString() }), MIME['.json']);
   }
@@ -248,22 +380,19 @@ async function handleHistory(req, res) {
   if (req.method !== 'PUT' && req.method !== 'POST') return send(res, 405, 'Method not allowed');
   if (frozen) return send(res, 503, 'LifeLine is moving your memories to another folder');
   if (!String(req.headers['content-type'] || '').includes('application/json')) return send(res, 415, 'Expected JSON');
-  let body;
-  let stamp;
+  let checked;
   try {
-    body = await readBody(req, MAX_JSON);
-    const h = JSON.parse(body.toString('utf8'));
-    if (!h || typeof h !== 'object' || !Array.isArray(h.past) || !Array.isArray(h.future)) throw new Error('Not an undo history');
-    stamp = h.stamp;
+    checked = await check({ kind: 'history', buf: await readBody(req, MAX_JSON) });
   } catch (err) {
     return send(res, err.status || 400, err.status ? err.message : 'Not an undo history');
   }
+  if (!checked.ok) return send(res, 400, 'Not an undo history');
   // In the save queue, and only for the timeline as it is on disk: a late write from a window
   // that has fallen behind never replaces the history of a newer version.
   const job = queue.then(async () => {
-    const current = await readCurrent();
-    if (!current || String(current.updatedAt ?? '') !== String(stamp)) return 'conflict';
-    await writeAtomic(HISTORY_FILE, body);
+    const current = await currentStamp();
+    if (current === null || current !== checked.stamp) return 'conflict';
+    await writeAtomic(HISTORY_FILE, checked.buf);
     return 'ok';
   });
   queue = job.catch(() => {});
@@ -490,31 +619,29 @@ async function tidyPhotos(now = Date.now()) {
     return out; // no photos folder yet
   }
   let old = [];
-  for (const n of names) {
-    if (!PHOTO_NAME.test(n) && !VIDEO_NAME.test(n)) continue;
-    try {
-      const st = await fsp.stat(path.join(PHOTO_DIR, n));
-      // A picture and its thumbnail, or a video and its still, share the part before the first dot.
-      if (st.isFile() && now - st.mtimeMs > TIDY_AGE) old.push({ n, id: n.split('.')[0], size: st.size });
-    } catch {}
+  // Many at a time: one by one, 20,000 files take about half a second on Windows, at every start.
+  const media = names.filter((n) => PHOTO_NAME.test(n) || VIDEO_NAME.test(n));
+  for (let i = 0; i < media.length; i += 64) {
+    await Promise.all(media.slice(i, i + 64).map(async (n) => {
+      try {
+        const st = await fsp.stat(path.join(PHOTO_DIR, n));
+        // A picture and its thumbnail, or a video and its still, share the part before the first dot.
+        if (st.isFile() && now - st.mtimeMs > TIDY_AGE) old.push({ n, id: n.split('.')[0], size: st.size });
+      } catch {}
+    }));
   }
   if (!old.length) return out;
-  // Which of them a file names. Any file that can't be read, or isn't a whole JSON file, stops it all.
-  const drop = (text) => {
-    old = old.filter((f) => !text.includes(f.id));
+  // Which of them a file names (in the worker, one pass per file). Any file that can't be read, or
+  // isn't a whole JSON file, stops it all. A file missing is fine only for the Undo history.
+  const drop = async (file, mayBeMissing) => {
+    const r = await check({ kind: 'names', file });
+    if (r.missing && mayBeMissing) return;
+    if (!r.ok) throw new Error(`${path.basename(file)} can't be read`);
+    const named = new Set(r.ids);
+    old = old.filter((f) => !named.has(f.id));
   };
-  const whole = (text) => {
-    JSON.parse(text); // throws: not whole
-    return text;
-  };
-  drop(whole(await fsp.readFile(DATA_FILE, 'utf8')));
-  let history = '';
-  try {
-    history = await fsp.readFile(HISTORY_FILE, 'utf8');
-  } catch (err) {
-    if (err.code !== 'ENOENT') throw err;
-  }
-  if (history) drop(whole(history));
+  await drop(DATA_FILE, false);
+  await drop(HISTORY_FILE, true);
   if (!old.length) return out;
   let copies = [];
   try {
@@ -525,7 +652,7 @@ async function tidyPhotos(now = Date.now()) {
   // One at a time: 30 daily copies of a large timeline can be a few hundred MB together.
   for (const n of copies) {
     if (!old.length) return out;
-    drop(whole(await fsp.readFile(path.join(BACKUP_DIR, n), 'utf8')));
+    await drop(path.join(BACKUP_DIR, n), false);
   }
   for (const f of old) {
     try {
@@ -1042,7 +1169,7 @@ async function whenIdle(ms = 5000) {
   }
 }
 
-module.exports = { start, whenIdle, freeze, saveBackup, offerFile, DATA_DIR };
+module.exports = { start, whenIdle, freeze, saveBackup, offerFile, tidyPhotos, DATA_DIR };
 
 if (require.main === module) runFromCommandLine();
 
