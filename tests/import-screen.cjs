@@ -236,6 +236,13 @@ async function check({ shots = null } = {}) {
     const gone7 = await b.ev(`(() => { const r = __lifelineUndo.data().removedImports; return { n: r.failed.length, v: r.failedIn }; })()`);
     const ver = await b.ev(`fetch('api/version').then((r) => r.json()).then((v) => v.version)`);
     expect(gone7.n === 1 && gone7.v === ver, `only the unplayable video should be remembered, with this version (${ver}): ${JSON.stringify(gone7)}`);
+    // A picture missing from a post already in (a fuller backup than last time): offered, not “all in”.
+    await b.ev(`__lifelineUndo.change((d) => { const e = d.events.find((x) => x.source && x.source.part === 'posts' && (x.posts || []).some((q) => (q.photos || []).length)); const q = e.posts.find((q) => (q.photos || []).length); q.photos = q.photos.slice(1); }, 'Lose a picture'), 1`);
+    await b.waitFor(`__lifelineImportScreen.state().calc && __lifelineImportScreen.state().calc.fix === 1`, 5000).catch(() => {});
+    const fix7 = await st();
+    expect(fix7.calc.fix === 1 && fix7.calc.fixFiles === 1 && !(await b.ev(`document.querySelector('#fbiGo').disabled`)) && /^Add 1 missing picture$/.test(await text('#fbiGoT')), `a post missing a picture should be offered it: ${JSON.stringify(fix7.calc)} “${await text('#fbiGoT')}”`);
+    await b.ev(`__lifelineUndo.undo()`);
+    await b.waitFor(`__lifelineImportScreen.state().calc && __lifelineImportScreen.state().calc.fix === 0`, 5000);
     // After an update the files an older version couldn't use are tried again.
     await b.ev(`__lifelineUndo.change((d) => { d.removedImports.failedIn = '0.0.1'; }, 'Older list'), 1`);
     await b.waitFor(`__lifelineImportScreen.state().calc && __lifelineImportScreen.state().calc.failed === 0`, 5000);

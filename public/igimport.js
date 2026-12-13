@@ -131,7 +131,7 @@
     return t;
   }
   const clockAt = (ms, timeZone) => {
-    if (!Number.isFinite(ms)) return null;
+    if (!Number.isFinite(ms) || Math.abs(ms) > 8.64e15) return null; // beyond what a date can hold
     const p = partsIn(ms, timeZone);
     return stamp(p.y, p.mo, p.d, p.h, p.mi, p.s);
   };
@@ -465,8 +465,9 @@
           const keys = [...new Set(items.map((m) => m.key))];
           const cat = e.text || keys.length || remote ? pg.kind.cat : 'empty';
           const q = +when.time.slice(14, 16) % 15; // the same minute-of-a-quarter in every time zone
-          // A post with no picture of its own also hashes its day, so two such posts never become one.
-          const key = `igp-${hash([cat, norm(e.text).slice(0, 300), [...keys].sort().join(','), ...(keys.length ? [] : [when.day])].join('|'))}-${q}`;
+          // A post with pictures is known by them (a caption edited on Instagram is still the same post);
+          // one without is known by its words and day, so two such posts never become one.
+          const key = `igp-${hash(keys.length ? [cat, [...keys].sort().join(',')].join('|') : [cat, norm(e.text).slice(0, 300), '', when.day].join('|'))}-${q}`;
           const place = await placeOf(e.lat, e.lon);
           const tagged = e.tagged || [];
           const withLine = tagged.length ? `You tagged ${tagged.length < 2 ? tagged[0] : `${tagged.slice(0, -1).join(', ')} and ${tagged[tagged.length - 1]}`}` : '';

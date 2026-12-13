@@ -692,16 +692,21 @@
   // ───────────────────────────────────────────── which layer (pure, but for regroup)
   const PARTS = ['posts', 'media'];
   const low = (s) => String(s || '').trim().toLowerCase();
-  // Layer id → how many of a part's imported days each platform has on it: Map(id → { kind: n }).
+  // Layer id → how many of a part's imported days each platform has on it (Map(id → { kind: n })),
+  // and how many memories of any kind each layer holds (all).
   function partCounts(data, part) {
     const out = new Map();
+    const all = new Map();
     for (const ev of (data && data.events) || []) {
-      const src = ev && ev.source;
+      if (!ev) continue;
+      all.set(ev.layerId, (all.get(ev.layerId) || 0) + 1);
+      const src = ev.source;
       if (!src || src.part !== part || !PLATFORMS[src.kind]) continue;
       if (!out.has(ev.layerId)) out.set(ev.layerId, {});
       const c = out.get(ev.layerId);
       c[src.kind] = (c[src.kind] || 0) + 1;
     }
+    out.all = all;
     return out;
   }
   // Scores compared in order: the first that differs decides.
@@ -710,24 +715,36 @@
     return false;
   };
   const defaultNames = (part) => Object.keys(PLATFORMS).map((k) => PLATFORMS[k].layers[part]);
-  // The layer a platform's posts (part 'posts') or pictures ('media') go on, or null when one is to be made.
-  // shared: the layer holding the most Facebook days of that part (then the most of the next platform's),
-  // or else the one named like a shared or platform layer. Own: the layer holding the most of this
-  // platform's days and no other platform's, or else the one with its name.
+  // An imported layer says what it was made for: layer.from = '<platform>:<part>' or 'shared:<part>'
+  // (added in 1.10.0; layers from older files, or saved by an older LifeLine, have none).
+  const markOf = (kind, part, shared) => `${shared ? 'shared' : kindOf(kind)}:${part}`;
+  // The layer a platform's posts (part 'posts') or pictures ('media') go on, or null when one is to be
+  // made. First the layer marked for it. Else, among unmarked layers (and, when shared, the platforms'
+  // own layers of that part): shared, the one with the most Facebook days of that part (then the most
+  // of the next platform's); own, the one with the most of this platform's days, which must be most of
+  // what it holds. Else one with the right name. Never a layer marked for something else, so your own
+  // layers and the other platform's stay out of it.
   function findLayer(data, kind, part, shared) {
     const layers = (data && data.layers) || [];
+    const want = markOf(kind, part, shared);
+    const marked = layers.find((l) => l.from === want);
+    if (marked) return marked;
     const counts = partCounts(data, part);
     const kinds = Object.keys(PLATFORMS);
     const pk = kindOf(kind);
-    const others = (c) => kinds.some((k) => k !== pk && c[k]);
+    const open = (l) => !l.from || (shared && String(l.from).endsWith(`:${part}`) && !String(l.from).startsWith('shared:'));
+    const others = (l) => {
+      const c = counts.get(l.id) || {};
+      return kinds.reduce((n, k) => n + (k !== pk ? c[k] || 0 : 0), 0) * 2 > (counts.all.get(l.id) || 0);
+    };
     let best = null;
     let bestScore = null;
     for (const l of layers) {
       const c = counts.get(l.id);
-      if (!c) continue;
+      if (!c || !open(l)) continue;
       let score;
       if (shared) score = kinds.map((k) => c[k] || 0);
-      else if (c[pk] && !others(c)) score = [c[pk]];
+      else if ((c[pk] || 0) * 2 > (counts.all.get(l.id) || 0)) score = [c[pk]];
       else continue;
       if (!bestScore || better(score, bestScore)) {
         best = l;
@@ -737,7 +754,7 @@
     if (best) return best;
     const names = shared ? [SHARED_LAYERS[part], ...defaultNames(part)] : [platform(pk).layers[part]];
     for (const n of names) {
-      const hit = layers.find((l) => low(l.name) === low(n) && (shared || !others(counts.get(l.id) || {})));
+      const hit = layers.find((l) => low(l.name) === low(n) && open(l) && (shared || !others(l)));
       if (hit) return hit;
     }
     return null;
@@ -748,7 +765,7 @@
   function newLayer(kind, part, shared, uid, name) {
     const posts = part === 'posts';
     const color = LAYER_COLORS[shared ? 'facebook' : kindOf(kind)] || LAYER_COLORS.facebook;
-    return { id: uid(), name: name || (shared ? SHARED_LAYERS[part] : platform(kind).layers[part]), icon: posts ? '💬' : '📷', glyph: posts ? '' : 'camera', color: color[part], kind: 'moment', places: '', size: 32, hidden: false, folded: false, locked: false };
+    return { id: uid(), name: name || (shared ? SHARED_LAYERS[part] : platform(kind).layers[part]), icon: posts ? '💬' : '📷', glyph: posts ? '' : 'camera', color: color[part], kind: 'moment', places: '', size: 32, hidden: false, folded: false, locked: false, from: markOf(kind, part, shared) };
   }
   // The names of the two layers an import would use, for the import screen's preview.
   function layerNames(data, kind, shared) {
@@ -760,10 +777,12 @@
     return out;
   }
   // Puts every platform's imported days on shared layers (shared true) or back on their own layers.
-  // Shared: each platform's days on its own layer move to the shared one (Facebook's, renamed while it
-  // still has a platform's name); a layer left empty by the move goes. Own: on the shared layer, the
-  // platform with the most days there stays (renamed back to its name); the others move to their own
-  // layer, made just under it when they have none. Days you put on other layers yourself stay put.
+  // Only imported layers take part: a platform's own layer (its mark, or for older files the one
+  // findLayer picks) and the shared one. Shared: each platform's days on its own layer move to the
+  // shared one (Facebook's, renamed while it still has a platform's name); an imported layer left empty
+  // goes. Own: on the shared layer, the first platform there (Facebook) stays, renamed back; the others
+  // move to their own layer (marked, or unmarked with its name), made just under it when they have
+  // none. Days you put on other layers yourself stay put, and so do your layers.
   // dry: only counts. Returns { moved: { kind: n }, added, removed, renamed }; data is changed in place.
   function regroup(data, shared, ctx = {}, dry = false) {
     const res = { moved: {}, added: 0, removed: 0, renamed: 0 };
@@ -777,26 +796,30 @@
       res.renamed++;
       if (!dry) layer.name = name;
     };
+    const mark = (layer, from) => {
+      if (!dry) layer.from = from;
+    };
     for (const part of PARTS) {
       const of = (layer, kind) => data.events.filter((ev) => ev && ev.layerId === layer.id && ev.source && ev.source.part === part && ev.source.kind === kind);
+      const counts = partCounts(data, part);
       if (shared) {
         const target = findLayer(data, 'facebook', part, true);
-        if (!target || !partCounts(data, part).get(target.id)) continue; // nothing imported of this part
-        for (const k of kinds) {
-          const l = findLayer(data, k, part, false);
+        if (!target || !counts.get(target.id)) continue; // nothing imported of this part
+        const from = kinds.map((k) => [k, findLayer(data, k, part, false)]);
+        for (const [k, l] of from) {
           const days = l && l !== target ? of(l, k) : [];
           if (!days.length) continue;
           for (const ev of days) move(ev, target);
           // A dry run moved nothing, so the days it would move are taken off what stays.
           const left = data.events.filter((ev) => ev && ev.layerId === l.id).length - (dry ? days.length : 0);
-          if (!left) {
+          if (!left && (l.from || defaultNames(part).some((n) => low(n) === low(l.name)))) {
             res.removed++;
             if (!dry) data.layers = data.layers.filter((x) => x !== l);
           }
         }
         rename(target, sharedName(target, part));
+        mark(target, markOf('', part, true));
       } else {
-        const counts = partCounts(data, part);
         const src = findLayer(data, 'facebook', part, true);
         const c = src && counts.get(src.id);
         if (!c) continue;
@@ -804,15 +827,18 @@
         // The platform that stays: Facebook first, as findLayer ranks them.
         const keep = here[0];
         for (const k of here.slice(1)) {
-          let own = findLayer(data, k, part, false);
+          const mine = markOf(k, part, false);
+          let own = data.layers.find((l) => l !== src && l.from === mine) ||
+            data.layers.find((l) => l !== src && !l.from && low(l.name) === low(platform(k).layers[part]) && !(counts.get(l.id) && kinds.some((o) => o !== k && counts.get(l.id)[o])));
           if (!own) {
             res.added++;
             own = newLayer(k, part, false, ctx.uid || (() => ''));
             if (!dry) data.layers.splice(data.layers.indexOf(src) + 1, 0, own);
-          }
+          } else mark(own, mine);
           for (const ev of of(src, k)) move(ev, own);
         }
         if (low(src.name) === low(SHARED_LAYERS[part])) rename(src, platform(keep).layers[part]);
+        mark(src, markOf(keep, part, false));
       }
     }
     return res;
@@ -835,9 +861,11 @@
     // layers are open: the timeline draws a crowded imported layer as one row of days or month columns
     // (a "day layer"). They are folded only when asked (fold: true).
     const layerFor = (part) => {
-      const found = findLayer(data, o.kind, part, o.shared) || (o.shared ? null : data.layers.find((l) => low(l.name) === low(o.layers[part])));
+      const found = findLayer(data, o.kind, part, o.shared);
       if (found) {
         if (o.shared) found.name = sharedName(found, part);
+        // A layer found by its days or name (an older file) is marked from now on.
+        if (!found.from || o.shared) found.from = markOf(o.kind, part, o.shared);
         return found;
       }
       const layer = newLayer(o.kind, part, o.shared, ctx.uid, o.shared ? '' : o.layers[part]);

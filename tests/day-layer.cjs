@@ -261,6 +261,7 @@ async function check({ log = true, shots = null } = {}) {
     await b.ev(`__lifelineUndo.undo()`);
     expect((await tallOf()).m === 64, 'Undo did not put the photos layer back to its usual height');
     await b.ev(`__lifelineUndo.change((d) => { d.layers.find((l) => l.id === 'fbp').size = 80; }, 'Resize posts')`);
+    await sleep(300); // the redraw comes on the next frame
     const tp = await tallOf();
     if (shots) await b.shot(path.join(shots, 'dl-tall-posts.png'));
     expect(tp.p === 160 && tp.posts >= 3 && tp.busy && tp.video > 22 && tp.play, `a taller posts layer should show each day's photo and a bigger video still: ${JSON.stringify(tp)}`);
