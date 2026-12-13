@@ -142,6 +142,7 @@ module.exports = [
   // On this day (1.11.0): the panel beside the timeline, its empty state, a small window, and imported posts.
   { name: '63-on-this-day', check: true, steps: async (t) => { await t.key('f'); await t.ev(`__lifelineOnThisDay.open('03-14')`); await t.sleep(900); } },
   { name: '64-on-this-day-empty', check: true, steps: async (t) => { await t.key('f'); await t.ev(`__lifelineOnThisDay.open('08-08')`); await t.sleep(900); } },
+  { name: '67-on-this-day-dark', check: true, dark: true, steps: async (t) => { await t.key('f'); await t.ev(`__lifelineOnThisDay.open('03-14')`); await t.sleep(900); } },
   { name: '65-on-this-day-small', check: true, small: true, steps: async (t) => { await t.key('f'); await t.ev(`__lifelineOnThisDay.open('03-14')`); await t.sleep(900); } },
   { name: '66-on-this-day-posts', check: true, steps: async (t) => {
     await t.ev(`__lifelineImport.run(null, { categories: 'all' }).then((r) => r.ok)`);
