@@ -1,8 +1,10 @@
 # LifeLine: where things stand
 
-*Updated 13 December 2026*
+*Updated 13 December 2026 (Instagram import)*
 
 ## Now
+
+- **Instagram import, version 1.10.0 (13 Dec 2026, on main, not released).** ⋯ → Import from Instagram… uses the Facebook import's engine and drawer with `kind: 'instagram'`; new reader `public/igimport.js`. Posts, reels/IGTV and profile pictures go on "Instagram posts", stories on "Instagram stories". Instagram's HTML prints US Pacific times (checked against "Date taken" on Ali's export), converted to the computer's zone. Ali's real export (HTML, January 2024) imported fully in a temp folder: 550 posts on 417 days, 262 story days, 660 photos and 668 videos with none failing, 88 places, 87 s; a second run added nothing. Test: `npm test -- --only instagram` (made-up export). Not done: a run in the desktop app on the real memories; the Codex review (Codex out of quota on 13 Dec). An Opus fresh-eyes review found no must-fix bugs; its four should-fix items are fixed and tested (auto-switch shows the other platform's problem, the menu switch clears an old error, a partial JSON download no longer hides the HTML pages, posts with no own media hash their day). Full suite 33/33. Possible later: places for stories (their tables also hold Latitude/Longitude).
 
 - **Version 1.9.0 RELEASED 13 Dec 2026** (https://github.com/alistotleLB/LifeLine/releases/tag/v1.9.0)**: the frozen-import fix and cheaper large timelines (both entries below, merged into main by fast-forward; Ali chose 1.9.0 over 1.8.1).** Tests 32/32 on the merged main. Installer 129 MB, portable 113 MB; the published latest.yml sha512 matches the installer and the README button downloads it. Not checked: an installed 1.8.0 offering the update. Still due: the Codex review of both changes (Codex back 15 Dec), now on main.
 

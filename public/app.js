@@ -8611,7 +8611,7 @@
         <li><b>Click anywhere on a layer</b> to add a memory at that point in time. Everything you type is saved as you go — there’s no Save button to forget.</li>
         <li><b>Can’t remember when?</b> Leave the year empty and the memory waits in <b>Unplaced</b>. Only know the year? That’s enough — month and day are optional.</li>
         <li><b>Photos:</b> drop a whole batch on the timeline (or ⋯ → Add photos) and each lands on the day it was taken — with its place, if your phone recorded it. Photos taken close together become one memory.</li>
-        <li><b>Facebook:</b> ⋯ → Import from Facebook brings the posts, photos and videos in your Facebook backup onto two new layers. You see where they’ll land on the timeline before anything is added.</li>
+        <li><b>Facebook and Instagram:</b> ⋯ → Import from Facebook (or Instagram) brings the posts, photos and videos in your backup onto two new layers. You see where they’ll land on the timeline before anything is added.</li>
         <li><b>Chapters</b> are the big stretches of your life (“University”, “Canada”). Add them in the strip under the dates, or right-click the timeline; click one to zoom to it.</li>
         <li><b>People and tags:</b> add them in a memory’s form. Click a person or a tag (on a memory or in the bar under the timeline) to light up everything with them.</li>
         <li><b>Places:</b> give a memory a town or country, or pick a spot on the map. <b>⋯ → Your map</b> shows everywhere your life has been — it works without the internet.</li>
@@ -9967,7 +9967,7 @@
     else if (act === 'tour') tourStart();
     else if (act === 'about') openAbout();
     else if (act === 'photos') $('#photoImportFile').click();
-    else if (act === 'facebook') openFbImport();
+    else if (act === 'facebook' || act === 'instagram') openFbImport(act);
     else if (act === 'stats') openStats();
     else if (act === 'map') openMap({});
   });
@@ -10005,7 +10005,7 @@
   // the last change is on disk. Returns false when it couldn't be saved.
   window.__lifelinePrepareToClose = async () => {
     if (S.importing) {
-      toast(importState.running ? 'Your Facebook posts are still being imported. Close LifeLine again to stop and quit anyway.' : 'Your photos are still being added. Close LifeLine again to stop and quit anyway.');
+      toast(importState.running ? `Your ${LLImport.platform(FB.kind).name} posts are still being imported. Close LifeLine again to stop and quit anyway.` : 'Your photos are still being added. Close LifeLine again to stop and quit anyway.');
       return false;
     }
     if (S.popOnClose) closePopover();
@@ -10440,8 +10440,9 @@
     true
   );
 
-  // ═══════════════════════════════════════════════════════════ Facebook import
-  // The engine is in import.js (LLImport) and the reader in fbimport.js (LLFacebook); this part does
+  // ═══════════════════════════════════════════════════════════ Facebook and Instagram import
+  // The engine is in import.js (LLImport) and the readers in fbimport.js (LLFacebook) and igimport.js
+  // (LLInstagram); options.kind picks the platform. This part does
   // what needs the page: the guards, the files' trip to photos/, one Undo step and one save.
   // Nothing in the timeline changes until every file is copied, so a cancel or a failure leaves it as it was.
   const importState = { running: false, phase: '', done: 0, total: 0 };
@@ -10513,9 +10514,10 @@
       let t = performance.now();
       let records = o.records;
       if (!records) {
-        if (!window.LLFacebook) return stop('unreadable');
+        const reader = L.platform(o.kind).reader();
+        if (!reader) return stop('unreadable');
         progress({ phase: 'read', done: 0, total: 0 });
-        records = await LLFacebook.read(source, { signal: o.signal, onProgress: (x) => progress({ phase: 'read', done: x.done, total: x.total }) });
+        records = await reader.read(source, { signal: o.signal, placeName: nearestPlace, onProgress: (x) => progress({ phase: 'read', done: x.done, total: x.total }) });
       }
       lap('read', t);
       if (!records || records.ok === false) return stop(records && records.problem === 'no-backup' ? 'no-backup' : 'unreadable');
@@ -10524,7 +10526,7 @@
       if (filtered.reason) return stop(filtered.reason);
       res.posts.filteredOut = filtered.filteredOut;
       res.posts.empty = filtered.empty;
-      const planned = L.plan(filtered, L.index(S.data.events, S.data.removedImports, version));
+      const planned = L.plan(filtered, L.index(S.data.events, S.data.removedImports, version, o.kind));
       res.plan = { memories: planned.memories, posts: planned.posts.length, photos: planned.photos, videos: planned.videos, bytes: planned.bytes };
       res.posts.already = planned.already;
       res.posts.removed = planned.removed; // deleted by you: not brought back
@@ -10605,8 +10607,9 @@
         progress({ phase: 'save', done: 0, total: 1 });
         const stepBefore = Hist.past[Hist.past.length - 1] || null;
         try {
-          if (made.days) commit(`Import ${plural(made.days, 'day', 'days')} from Facebook`); // one Undo step, one save, one draw
-          else commit('Note Facebook files that couldn’t be imported'); // not the screen's Undo: nothing was added
+          const from = L.platform(o.kind).name;
+          if (made.days) commit(`Import ${plural(made.days, 'day', 'days')} from ${from}`); // one Undo step, one save, one draw
+          else commit(`Note ${from} files that couldn’t be imported`); // not the screen's Undo: nothing was added
         } catch (err) {
           // The memories are in (and saving was asked for) but drawing them failed: said on Done.
           console.error(err);
@@ -10636,10 +10639,11 @@
   };
   window.__lifelineImport = {
     source: (files) => (files ? needImport().folderSource(files) : needImport().devSource()),
-    async scan(source, { names = false } = {}) {
+    async scan(source, { names = false, kind = 'facebook' } = {}) {
       const L = needImport();
-      if (!window.LLFacebook) throw new Error('the Facebook reader (fbimport.js) is missing');
-      return L.summary(await LLFacebook.read(source || (await L.devSource())), { names });
+      const reader = L.platform(kind).reader();
+      if (!reader) throw new Error(`the ${L.platform(kind).name} reader is missing`);
+      return L.summary(await reader.read(source || (await L.devSource()), { placeName: nearestPlace }), { names });
     },
     async run(source, options = {}) {
       const L = needImport();
@@ -10664,15 +10668,15 @@
     state: () => ({ running: importState.running, phase: importState.phase, done: importState.done, total: importState.total }),
   };
 
-  // ═══════════════════════════════════════════════════════════ Facebook import screen
-  // ⋯ → Import from Facebook…: a drawer docked under the timeline (#fbDrawer) in four steps. Backup: pick
+  // ═══════════════════════════════════════════════════════════ Facebook and Instagram import screen
+  // ⋯ → Import from Facebook… (or Instagram…, FB.kind): a drawer docked under the timeline (#fbDrawer) in four steps. Backup: pick
   // or drop the unzipped folder, read once. Choose: kinds, months and videos; every change is a dry run of
   // runImport on the records already read, and the numbers and the two preview layers on the timeline
   // (previewMarkup, drawn under the real layers through computeLayout's opts.preview) are redrawn in the
   // same frame. Import: one bar and Cancel. Done: what happened, Show me, and Undo while the import is
   // still the latest change. Nothing on the timeline changes before Import.
   const fbiEl = $('#fbDrawer');
-  const FB = { open: false, step: 'backup', state: '', seq: 0 };
+  const FB = { open: false, step: 'backup', state: '', seq: 0, kind: 'facebook' };
   const fnum = (n) => Math.round(Number(n) || 0).toLocaleString('en-GB');
   const fpl = (n, one, many) => `${fnum(n)} ${n === 1 ? one : many}`;
   // Months are counted as year * 12 + month (0–11).
@@ -10696,16 +10700,34 @@
   const andList = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
 
   const FBI_TICK = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.3 4.9 8.7 9.7 3.5"/></svg>';
-  const FBI_NOTE = '<div class="fbi-note"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4.5" y="9" width="11" height="8" rx="2"/><path d="M7 9V6.8a3 3 0 0 1 6 0V9"/></svg>Messages, work, schools, cities and relationships are never imported. Nothing leaves this computer.</div>';
+  // What differs between the platforms on this screen: the words, and Instagram's Stories row.
+  const FBI_PLATFORMS = {
+    facebook: {
+      never: 'Messages, work, schools, cities and relationships are never imported.',
+      how: ['On Facebook, open <b>Settings</b>, then <b>Download your information</b>.', 'Choose <b>Download or transfer information</b>, then your posts, photos and videos.', 'Pick <b>HTML</b> as the format and <b>All time</b> as the dates. Facebook tells you when the file is ready.'],
+      folder: 'facebook-yourname-2025',
+      inside: '<b>your_activity_across_facebook</b> or <b>posts</b>',
+    },
+    instagram: {
+      never: 'Messages, comments, likes and followers are never imported.',
+      how: ['On Instagram, open <b>Settings</b>, then <b>Accounts Center</b>, then <b>Your information and permissions</b>.', 'Choose <b>Download your information</b>, then <b>Download or transfer information</b> and your Instagram account.', 'Pick <b>HTML</b> as the format and <b>All time</b> as the dates. Instagram tells you when the file is ready.'],
+      folder: 'instagram-yourname-2025',
+      inside: '<b>your_instagram_activity</b> or <b>media</b>',
+      stories: { key: 'stories', label: 'Stories', hint: 'Photos and videos you shared as stories, on a layer of their own', default: true },
+    },
+  };
+  const fbiPf = () => FBI_PLATFORMS[FB.kind] || FBI_PLATFORMS.facebook;
+  const fbiName = () => LLImport.platform(FB.kind).name;
+  const fbiNote = () => `<div class="fbi-note"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4.5" y="9" width="11" height="8" rx="2"/><path d="M7 9V6.8a3 3 0 0 1 6 0V9"/></svg>${fbiPf().never} Nothing leaves this computer.</div>`;
   const FBI_STEPS = [['backup', 'Backup'], ['choose', 'Choose'], ['import', 'Import'], ['done', 'Done']];
   // Problems with the backup (step 1), each with "Choose another folder".
-  const FBI_READ_ERRORS = {
-    'no-backup': ['This folder isn’t a Facebook backup', 'Choose the folder you unzipped from Facebook. Inside it is a folder called <b>your_activity_across_facebook</b> or <b>posts</b>.'],
-    unreadable: ['Some pages in this backup can’t be read', 'The backup may have been cut short while it downloaded or unzipped. Download it again from Facebook, unzip it, then choose the new folder.'],
-    dates: ['LifeLine can’t tell the dates in this backup', 'Too many posts have dates LifeLine can’t read, so it won’t bring in only half of them. Download the backup again with Facebook set to English, then choose it here.'],
+  const fbiReadErrors = (n = fbiName()) => ({
+    'no-backup': [`This folder isn’t ${n === 'Instagram' ? 'an' : 'a'} ${n} backup`, `Choose the folder you unzipped from ${n}. Inside it is a folder called ${fbiPf().inside}.`],
+    unreadable: ['Some pages in this backup can’t be read', `The backup may have been cut short while it downloaded or unzipped. Download it again from ${n}, unzip it, then choose the new folder.`],
+    dates: ['LifeLine can’t tell the dates in this backup', `Too many posts have dates LifeLine can’t read, so it won’t bring in only half of them. Download the backup again with ${n} set to English, then choose it here.`],
     nothing: ['There’s nothing to bring in from this backup', 'LifeLine read it but found no posts, photos or videos with a date. Check that you chose the right folder.'],
-    'needs-server': ['Facebook import works in the LifeLine app', 'This is LifeLine in a web browser, which can’t keep your photos and videos. Open the LifeLine app on your computer and import from there.'],
-  };
+    'needs-server': [`${n} import works in the LifeLine app`, 'This is LifeLine in a web browser, which can’t keep your photos and videos. Open the LifeLine app on your computer and import from there.'],
+  });
   // Problems while importing (step 3). [title, words, what the timeline holds now]
   const FBI_RUN_ERRORS = {
     'disk-full': ['Your disk is full.', 'Free some space, then import again. Nothing was added.'],
@@ -10744,7 +10766,7 @@
     const body = FB.step === 'choose' ? fbiChooseHtml() : FB.step === 'import' ? fbiImportHtml() : FB.step === 'done' ? fbiDoneHtml() : fbiBackupHtml();
     fbiEl.innerHTML = `<div class="fbi-grab" aria-hidden="true"></div>
       <div class="fbi-head"><div class="fbi-icon" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M2.8 6.2a1.5 1.5 0 0 1 1.5-1.5h3.4l1.6 1.8h6.4a1.5 1.5 0 0 1 1.5 1.5v6.8a1.5 1.5 0 0 1-1.5 1.5H4.3a1.5 1.5 0 0 1-1.5-1.5z"/><path d="M10 9v4.4M8 11.4l2 2 2-2"/></svg></div>
-        <div class="fbi-titles"><h2 class="fbi-title" id="fbiTitle">Bring in your Facebook posts</h2><div class="fbi-sub" id="fbiSub">${fbiSubHtml()}</div></div>${fbiStepsHtml()}</div>
+        <div class="fbi-titles"><h2 class="fbi-title" id="fbiTitle">Bring in your ${fbiName()} posts</h2><div class="fbi-sub" id="fbiSub">${fbiSubHtml()}</div></div>${fbiStepsHtml()}</div>
       <div class="fbi-body">${body.main}</div>
       <div class="fbi-foot">${body.foot}</div>`;
     const sub = $('#fbiSub', fbiEl);
@@ -10759,7 +10781,7 @@
 
   // ── step 1: the backup
   function fbiBackupHtml() {
-    const foot = `${FBI_NOTE}<span class="sp"></span>`;
+    const foot = `${fbiNote()}<span class="sp"></span>`;
     if (FB.state === 'reading') {
       return {
         main: `<div class="fbi-pane one"><div><p class="fbi-msg">Reading your backup…</p><p class="fbi-text" id="fbiReadText">${fbiReadText()}</p>
@@ -10768,18 +10790,16 @@
       };
     }
     const how = `<div><h3>How to get your backup</h3><ol class="fbi-how">
-      <li>On Facebook, open <b>Settings</b>, then <b>Download your information</b>.</li>
-      <li>Choose <b>Download or transfer information</b>, then your posts, photos and videos.</li>
-      <li>Pick <b>HTML</b> as the format and <b>All time</b> as the dates. Facebook tells you when the file is ready.</li>
+      ${fbiPf().how.map((x) => `<li>${x}</li>`).join('\n      ')}
       <li>Download it and <b>unzip</b> it, then choose that folder here.</li></ol></div>`;
-    const err = FBI_READ_ERRORS[FB.state];
+    const err = fbiReadErrors()[FB.state];
     let pick;
     if (FB.state === 'needs-server') pick = `<div class="fbi-pick" role="alert"><p class="fbi-msg">${err[0]}</p><p>${err[1]}</p></div>`;
     else if (err) {
       pick = `<div class="fbi-pick" role="alert"><p class="fbi-msg bad">${err[0]}</p><p>${err[1]}</p>${FB.name ? `<p>Folder: ${fbiNameHtml()}</p>` : ''}
         <button type="button" class="btn primary" data-fbi="choose">Choose another folder</button></div>`;
     } else {
-      pick = `<div class="fbi-pick"><p class="fbi-msg">Choose the folder you unzipped</p><p>It’s called something like <b>facebook-yourname-2025</b>. You can also drop the folder here.</p>
+      pick = `<div class="fbi-pick"><p class="fbi-msg">Choose the folder you unzipped</p><p>It’s called something like <b>${fbiPf().folder}</b>. You can also drop the folder here.</p>
         <button type="button" class="btn primary" data-fbi="choose">Choose your backup folder…</button></div>`;
     }
     return { main: `<div class="fbi-pane">${how}${pick}</div>`, foot: `${foot}<button type="button" class="btn" data-fbi="close">Cancel</button>` };
@@ -10810,15 +10830,28 @@
     fbiFocus();
     const t0 = performance.now();
     let rec;
-    try {
-      rec = await LLFacebook.read(src, {
+    const readAs = (kind) =>
+      LLImport.platform(kind).reader().read(src, {
         signal: ctl.signal,
+        placeName: nearestPlace,
         onProgress: (p) => {
           if (FB.ctl !== ctl) return;
           FB.read = { done: p.done || 0, total: p.total || 0 };
           fbiReadProgress();
         },
       });
+    try {
+      rec = await readAs(FB.kind);
+      // The other platform's backup, chosen here: it is read as what it is, and the screen follows
+      // (with that platform's own words, also for a problem with it).
+      const other = FB.kind === 'instagram' ? 'facebook' : 'instagram';
+      if (rec && rec.problem === 'no-backup' && LLImport.platform(other).reader() && FB.ctl === ctl) {
+        const alt = await readAs(other);
+        if (alt && alt.problem !== 'no-backup' && FB.ctl === ctl) {
+          rec = alt;
+          FB.kind = other;
+        }
+      }
     } catch (err) {
       rec = err && err.aborted ? null : { ok: false, problem: 'unreadable' };
     }
@@ -10859,6 +10892,8 @@
       k0 = Math.min(k0, k);
       k1 = Math.max(k1, k);
     }
+    // A picture that is only part of a post (Instagram's) is drawn with its post, not on the photos lane.
+    const own = rec.media.filter((m) => m && !m.postOnly && monthKey(m.day) != null);
     if (k0 === Infinity) {
       FB.state = 'nothing';
       fbiDraw();
@@ -10873,22 +10908,26 @@
     for (const p of rec.posts) if (p && p.cat !== 'empty' && monthKey(p.day) != null) perP[monthKey(p.day) - k0]++;
     for (const m of rec.media) {
       if (!m || monthKey(m.day) == null) continue;
-      perM[monthKey(m.day) - k0]++;
+      if (!m.postOnly) perM[monthKey(m.day) - k0]++;
       if (m.type === 'video') vids++;
     }
     let busy = null;
     perP.forEach((v, i) => {
       if (v && (!busy || v > busy.n)) busy = { k: k0 + i, n: v };
     });
-    const cats = (window.LLFacebook && LLFacebook.CATEGORIES) || [];
+    const reader = LLImport.platform(FB.kind).reader();
+    const cats = (reader && reader.CATEGORIES) || [];
     const kinds = cats.filter((c) => c && c.key !== 'empty' && sum.posts.byCategory[c.key] > 0);
+    // Instagram's stories are a kind of their own: ticking it brings in the stories layer.
+    const st = fbiPf().stories;
+    if (st && own.some((m) => m.story)) kinds.push(st);
     Object.assign(FB, {
       records: rec, sum, K0: k0, K1: k1, pFirst: p0 === Infinity ? null : p0, pLast: p1 === -Infinity ? null : p1,
-      maxP: Math.max(1, ...perP), maxM: Math.max(1, ...perM), busy, hasMedia: rec.media.some((m) => m && m.day), vidsAll: vids,
+      maxP: Math.max(1, ...perP), maxM: Math.max(1, ...perM), busy, hasMedia: own.length > 0, vidsAll: vids,
       kinds, cats: new Set(kinds.filter((c) => c.default).map((c) => c.key)), mode: 'all', from: k0, to: k1, keep: null, videos: true,
       calc: null, free: null, allIn: false, state: '', step: 'choose', prevView: FB.prevView || { ...S.view },
     });
-    const all = await runImport(FB.source, { records: rec, dryRun: true, categories: 'all' });
+    const all = await runImport(FB.source, { records: rec, dryRun: true, categories: 'all', kind: FB.kind });
     if (!FB.open || FB.records !== rec) return;
     FB.allIn = !!(all.ok && all.dry && !all.dry.planned.posts.length && !all.dry.planned.media.length);
     fetch('api/where', { cache: 'no-store' })
@@ -10936,10 +10975,14 @@
   // ── step 2: choose
   function fbiOptions() {
     const months = FB.mode === 'months';
+    const st = fbiPf().stories;
     return {
+      kind: FB.kind,
       records: FB.records,
-      categories: [...FB.cats],
-      mediaLayer: FB.cats.size > 0 || !FB.kinds.length, // nothing ticked: nothing comes in (a backup without posts: its pictures do)
+      categories: [...FB.cats].filter((k) => !st || k !== st.key),
+      // Instagram: the stories layer comes when Stories is ticked. Facebook: nothing ticked, nothing comes
+      // in (a backup without posts: its pictures do).
+      mediaLayer: st && FB.kinds.some((k) => k.key === st.key) ? FB.cats.has(st.key) : FB.cats.size > 0 || !FB.kinds.length,
       videos: FB.videos,
       from: months ? monthArg(FB.from) : '',
       to: months ? monthArg(FB.to) : '',
@@ -10988,10 +11031,12 @@
       const k = m ? monthKey(m.day) : null;
       if (k == null) continue;
       const i = k - FB.K0;
+      if (m.type === 'video' && k >= a && k <= b) vids++;
+      if (m.postOnly) continue; // drawn with its post
       if (addM.has(m.key)) M.add[i]++;
       else if (inM.has(m.key) && !goneMedia.has(m.key)) M.ink[i]++;
       else M.grey[i]++;
-      if (m.type === 'video' && k >= a && k <= b) vids++;
+      if (m.story && k >= a && k <= b) kinds.stories = (kinds.stories || 0) + 1;
     }
     return {
       P, M, kinds, vids, days: days.size, failed: planned.mediaFailed || 0, absent: planned.mediaAbsent || 0, posts: planned.posts.length, media: planned.media.length, photos: planned.photos, videos: planned.videos,
@@ -11007,7 +11052,7 @@
       ? `<div class="fbi-sep"></div><div class="fbi-swrow"><button type="button" class="fbi-tog" id="fbiVid" data-fbi="vid" role="switch" aria-checked="${FB.videos}" aria-labelledby="fbiVidT" aria-describedby="fbiVidS"></button><div><div class="t" id="fbiVidT">Bring in videos too</div><div class="s" id="fbiVidS"></div></div></div>`
       : '';
     const main = `<div class="fbi-cols">
-      <div class="fbi-col"><div class="fbi-ch"><h3 id="fbiKindsH">What kinds</h3><span id="fbiKindsHead"></span></div><div role="group" aria-labelledby="fbiKindsH">${kinds || '<p class="fbi-text">This backup has no posts to bring in, only photos and videos. They all come in, on the Facebook photos layer.</p>'}</div></div>
+      <div class="fbi-col"><div class="fbi-ch"><h3 id="fbiKindsH">What kinds</h3><span id="fbiKindsHead"></span></div><div role="group" aria-labelledby="fbiKindsH">${kinds || `<p class="fbi-text">This backup has no posts to bring in, only photos and videos. They all come in, on the ${LLImport.platform(FB.kind).layers.media} layer.</p>`}</div></div>
       <div class="fbi-col"><div class="fbi-ch"><h3>When</h3><span>Your posts: ${monthShort(FB.K0)} – ${monthShort(FB.K1)}</span></div>
         <div class="seg" role="radiogroup" aria-label="When"><button type="button" role="radio" data-fbi="all">All time</button><button type="button" role="radio" data-fbi="months">Choose months</button></div>
         <div class="fbi-when">
@@ -11022,7 +11067,7 @@
           <div class="fbi-already" id="fbiAlready" hidden><i aria-hidden="true"></i><span id="fbiAlreadyT"></span></div></div>
         <div class="fbi-empty" id="fbiEmpty" hidden></div></div>
     </div>`;
-    const foot = `${FBI_NOTE}<span class="sp"></span><button type="button" class="btn ghost" data-fbi="back">Back</button><button type="button" class="btn" data-fbi="close">Cancel</button>
+    const foot = `${fbiNote()}<span class="sp"></span><button type="button" class="btn ghost" data-fbi="back">Back</button><button type="button" class="btn" data-fbi="close">Cancel</button>
       <button type="button" class="btn primary" data-fbi="import" id="fbiGo"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.8v9.4M6.2 9.6 10 13.4l3.8-3.8M4.5 16.2h11"/></svg><span id="fbiGoT">Import</span></button>`;
     return { main, foot };
   }
@@ -11095,7 +11140,7 @@
   }
   // Files an earlier import could never bring in: left out, and said so.
   // Files the backup names that aren't in the chosen folder: left out this time, never remembered.
-  const fbiAbsentText = (c) => (c.absent ? `<b>${fpl(c.absent, 'photo or video isn’t', 'photos and videos aren’t')} in this folder</b>, so ${c.absent === 1 ? 'it’s' : 'they’re'} left out. If Facebook split your download into parts, unzip them all into one folder and choose that.` : '');
+  const fbiAbsentText = (c) => (c.absent ? `<b>${fpl(c.absent, 'photo or video isn’t', 'photos and videos aren’t')} in this folder</b>, so ${c.absent === 1 ? 'it’s' : 'they’re'} left out. If ${fbiName()} split your download into parts, unzip them all into one folder and choose that.` : '');
   const fbiFailedText = (c) => (c.failed ? `${fpl(c.failed, 'photo or video', 'photos and videos')} that couldn’t be read last time ${c.failed === 1 ? 'is' : 'are'} left out.` : '');
   function fbiSetEdge(which, v) {
     if (FB.step !== 'choose') return;
@@ -11125,14 +11170,14 @@
           <div class="fbi-progress" id="fbiBarWrap" role="progressbar" aria-label="Import progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><b id="fbiBar"></b></div>
           <p class="fbi-phase" id="fbiPhase">Reading…</p>
           <p class="fbi-text">You can keep using your timeline meanwhile. Nothing is added until every file is copied.</p></div></div>`,
-        foot: `${FBI_NOTE}<span class="sp"></span><button type="button" class="btn" data-fbi="stop" id="fbiStop">Cancel</button>`,
+        foot: `${fbiNote()}<span class="sp"></span><button type="button" class="btn" data-fbi="stop" id="fbiStop">Cancel</button>`,
       };
     }
     const err = FB.state === 'stopped' ? ['Stopped. Nothing was added to your timeline.', 'The files already copied are kept for a week, so importing again soon is quicker.'] : FBI_RUN_ERRORS[FB.state] || FBI_RUN_ERRORS.failed;
     const kept = FB.state === 'not-saved';
     return {
       main: `<div class="fbi-pane one"><div role="alert"><p class="fbi-msg${FB.state === 'stopped' ? '' : ' bad'}">${err[0]}</p><p class="fbi-text">${err[1]}</p></div></div>`,
-      foot: `${FBI_NOTE}<span class="sp"></span>${kept ? '' : '<button type="button" class="btn ghost" data-fbi="again">Back to your choices</button>'}<button type="button" class="btn${kept ? '' : ' primary'}" data-fbi="close">Close</button>${kept ? '<button type="button" class="btn primary" data-fbi="show">Show me</button>' : ''}`,
+      foot: `${fbiNote()}<span class="sp"></span>${kept ? '' : '<button type="button" class="btn ghost" data-fbi="again">Back to your choices</button>'}<button type="button" class="btn${kept ? '' : ' primary'}" data-fbi="close">Close</button>${kept ? '<button type="button" class="btn primary" data-fbi="show">Show me</button>' : ''}`,
     };
   }
   function fbiProgress(p) {
@@ -11180,7 +11225,7 @@
       res = null;
       // Never "nothing was added" when the import's step is on the timeline: Done says so, with Undo.
       const step = Hist.past[Hist.past.length - 1] || null;
-      if (step && step !== stepBefore && /^Import .* from Facebook$/.test(step.label || '')) {
+      if (step && step !== stepBefore && /^Import .* from (Facebook|Instagram)$/.test(step.label || '')) {
         res = { ok: true, posts: { added: 0 }, photos: { copied: 0, reused: 0 }, videos: { copied: 0, reused: 0 }, eventIds: [], problems: [{ code: 'end-failed', n: 1 }], histStep: step, unsure: true };
       }
     }
@@ -11230,7 +11275,7 @@
     const head = r.unsure ? 'Your posts were added.' : parts.length ? `Added ${andList(parts)}.` : 'Nothing new was added.';
     return {
       main: `<div class="fbi-pane one"><div role="status"><p class="fbi-done-big" id="fbiDoneHead">${head}</p>${lines.length ? `<ul class="fbi-lines" id="fbiDoneLines">${lines.join('')}</ul>` : ''}</div></div>`,
-      foot: `${FBI_NOTE}<span class="sp"></span><button type="button" class="btn ghost" data-fbi="undo"${fbiCanUndo() ? '' : ' hidden'}>Undo</button><button type="button" class="btn" data-fbi="close">Close</button>${parts.length && !r.unsure ? '<button type="button" class="btn primary" data-fbi="show">Show me</button>' : ''}`,
+      foot: `${fbiNote()}<span class="sp"></span><button type="button" class="btn ghost" data-fbi="undo"${fbiCanUndo() ? '' : ' hidden'}>Undo</button><button type="button" class="btn" data-fbi="close">Close</button>${parts.length && !r.unsure ? '<button type="button" class="btn primary" data-fbi="show">Show me</button>' : ''}`,
     };
   }
   // Closes the drawer and keeps the view on what came in.
@@ -11266,12 +11311,20 @@
   }
 
   // ── open, close
-  function openFbImport() {
+  // kind: 'facebook' or 'instagram'. Open on the backup step, the other platform's menu item switches it.
+  function openFbImport(kind = 'facebook') {
+    const want = kind === 'instagram' ? 'instagram' : 'facebook';
     if (FB.open) {
+      if (want !== FB.kind && FB.step === 'backup' && FB.state !== 'reading') {
+        // A problem with the other platform's folder doesn't carry over.
+        Object.assign(FB, { kind: want, state: FB.state === 'needs-server' ? FB.state : '', name: '', path: '' });
+        fbiDraw();
+      }
       fbiFocus();
       return;
     }
-    const can = Store.mode === 'server' && window.LLFacebook && window.LLImport;
+    FB.kind = want;
+    const can = Store.mode === 'server' && window.LLImport && LLImport.platform(want).reader();
     if (can) appVersion().then((v) => (FB.ver = v));
     Object.assign(FB, { open: true, step: 'backup', state: can ? '' : 'needs-server', name: '', path: '', source: null, records: null, sum: null, calc: null, result: null, undoStep: null, prevView: null, ctl: null });
     closePopover();
@@ -11415,7 +11468,8 @@
     q.push('<defs><pattern id="fbiH" patternUnits="userSpaceOnUse" width="3.4" height="3.4" patternTransform="rotate(45)"><rect width="3.4" height="3.4" style="fill:var(--preview)" opacity="0.26"/><rect width="1.25" height="3.4" style="fill:var(--preview)"/></pattern>' +
       '<pattern id="fbiHs" patternUnits="userSpaceOnUse" width="4" height="4" patternTransform="rotate(45)"><rect width="4" height="4" style="fill:var(--preview)" opacity="0.14"/><rect width="1.2" height="4" style="fill:var(--preview)" opacity="0.75"/></pattern>' +
       `<pattern id="fbiShade" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(-45)"><rect width="6" height="6" fill="${t.shade}"/><rect width="1" height="6" fill="${t.shade}"/></pattern></defs>`);
-    const lanes = [['posts', 'Facebook posts', yP, P.hP, c.posts], ...(P.hM ? [['photos', 'Facebook photos', yM, P.hM, c.media]] : [])];
+    const names = LLImport.platform(FB.kind).layers;
+    const lanes = [['posts', names.posts, yP, P.hP, c.posts], ...(P.hM ? [['photos', names.media, yM, P.hM, c.media]] : [])];
     lanes.forEach(([, , y, h], i) => {
       q.push(`<rect x="0" y="${y}" width="${W}" height="${h}" fill="${(L.lanes.length + i) % 2 ? t.laneAlt : t.lane}"/><rect x="${g}" y="${y}" width="${W - g}" height="${h}" style="fill:var(--preview)" opacity="0.035"/>`);
     });
@@ -11588,7 +11642,7 @@
   window.__lifelineImportScreen = {
     files: (list) => fbiUseFiles(Array.from(list || [])),
     state: () => ({
-      open: FB.open, step: FB.step, state: FB.state, mode: FB.mode || '', from: FB.records ? monthArg(FB.from) : '', to: FB.records ? monthArg(FB.to) : '',
+      open: FB.open, kind: FB.kind, step: FB.step, state: FB.state, mode: FB.mode || '', from: FB.records ? monthArg(FB.from) : '', to: FB.records ? monthArg(FB.to) : '',
       calc: FB.calc ? { posts: FB.calc.posts, media: FB.calc.media, photos: FB.calc.photos, videos: FB.calc.videos, days: FB.calc.days, already: FB.calc.already, failed: FB.calc.failed, absent: FB.calc.absent, chosen: FB.calc.chosen } : null,
       undo: FB.step === 'done' && fbiCanUndo(),
       view: { ...S.view },

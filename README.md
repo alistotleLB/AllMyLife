@@ -60,7 +60,7 @@ It was made by a TV producer who spends his days on edit timelines and wanted on
 - **See where life took you.** Your map pins every place you've added, from home towns to weekend trips.
 - **Feel the scale of it.** Life in numbers shows your life in weeks, where the time went, and your busiest years.
 - **Take a picture of your whole life.** Snapshot makes one image you can print, frame or send to someone.
-- **Bring in your Facebook years.** Import from Facebook adds your posts, photos and videos from a Facebook backup, and each day reads like a diary page.
+- **Bring in your Facebook and Instagram years.** Import from Facebook or Instagram adds your posts, photos, videos and stories from a backup, and each day reads like a diary page.
 - **Watch it back.** Play turns your life, a chapter or a friendship into a slideshow.
 - **Never lose a thing.** Every change saves instantly, undo goes back step by step (even after you close LifeLine), and a daily backup is kept automatically.
 

@@ -2,6 +2,12 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. A fix-only release raises the last number, new features raise the middle one, and a big change, such as a new saved-file layout that older versions can't open, raises the first. 1.0.0 is the first Windows app published on GitHub.
 
+## 1.10.0 (13 December 2026)
+
+- Instagram import: ⋯ → Import from Instagram… brings your posts, reels and stories onto your timeline.
+- Right day, right place: Instagram posts land on the day you posted them here, with the place they were taken.
+- General performance and stability improvements.
+
 ## 1.9.0 (13 December 2026)
 
 - Big Facebook imports: thousands of photos come in without leaving a white window.

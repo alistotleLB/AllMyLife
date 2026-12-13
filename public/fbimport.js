@@ -1322,5 +1322,6 @@
     }
   }
 
-  window.LLFacebook = { CATEGORIES, read, parseDate, categorize, tidy };
+  // pickDates is shared with the Instagram reader (igimport.js), whose pages print dates the same way.
+  window.LLFacebook = { CATEGORIES, read, parseDate, categorize, tidy, pickDates };
 })();

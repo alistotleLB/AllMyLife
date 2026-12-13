@@ -1,5 +1,6 @@
-/* LifeLine — bringing a Facebook backup into the timeline: window.LLImport.
- * The reader (fbimport.js, window.LLFacebook) turns a backup into records; this file chooses what to
+/* LifeLine — bringing a Facebook or Instagram backup into the timeline: window.LLImport.
+ * A reader (fbimport.js, window.LLFacebook; igimport.js, window.LLInstagram) turns a backup into the
+ * same records; this file chooses what to
  * bring in (filter, plan), copies the pictures and videos (copy) and builds the memories (build).
  * app.js's runImport does the guards, the one Undo step and the save, so this file never touches the
  * page's state itself: everything it changes is handed to it.
@@ -21,9 +22,20 @@
 
   const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-  const categories = () => (window.LLFacebook && Array.isArray(window.LLFacebook.CATEGORIES) ? window.LLFacebook.CATEGORIES : null);
-  function catLabel(key) {
-    const c = (categories() || []).find((x) => x && x.key === key);
+  // The platforms a backup can come from: its reader, its name and its two layers. options.kind picks
+  // one; an imported memory's source.kind says which it came from, so each keeps its own layers and days.
+  const PLATFORMS = {
+    facebook: { name: 'Facebook', reader: () => window.LLFacebook, layers: { posts: 'Facebook posts', media: 'Facebook photos' } },
+    instagram: { name: 'Instagram', reader: () => window.LLInstagram, layers: { posts: 'Instagram posts', media: 'Instagram stories' } },
+  };
+  const platform = (kind) => PLATFORMS[kind] || PLATFORMS.facebook;
+  const kindOf = (kind) => (PLATFORMS[kind] ? kind : 'facebook');
+  const categories = (kind) => {
+    const r = platform(kind).reader();
+    return r && Array.isArray(r.CATEGORIES) ? r.CATEGORIES : null;
+  };
+  function catLabel(key, kind) {
+    const c = (categories(kind) || []).find((x) => x && x.key === key);
     return c ? String(c.label || '') : '';
   }
   // The same rule as app.js's cleanUrl: only real web links.
@@ -252,7 +264,10 @@
   // ───────────────────────────────────────────── options, filter, plan (pure)
   function options(o = {}) {
     const layers = o.layers && typeof o.layers === 'object' ? o.layers : {};
+    const kind = kindOf(o.kind);
+    const pf = platform(kind);
     return {
+      kind,
       records: o.records || null,
       categories: o.categories ?? 'default',
       mediaLayer: o.mediaLayer !== false,
@@ -262,8 +277,8 @@
       albums: Array.isArray(o.albums) ? o.albums.map(String) : 'all',
       from: String(o.from || ''),
       to: String(o.to || ''),
-      layers: { posts: String(layers.posts || 'Facebook posts').slice(0, 60), media: String(layers.media || 'Facebook photos').slice(0, 60) },
-      tag: String(o.tag ?? 'Facebook').trim().replace(/^#+/, '').replace(/\s+/g, ' ').slice(0, 40),
+      layers: { posts: String(layers.posts || pf.layers.posts).slice(0, 60), media: String(layers.media || pf.layers.media).slice(0, 60) },
+      tag: String(o.tag ?? pf.name).trim().replace(/^#+/, '').replace(/\s+/g, ' ').slice(0, 40),
       fold: o.fold === true,
       version: String(o.version || ''),
       dryRun: !!o.dryRun,
@@ -290,10 +305,10 @@
     if (a === null || b === null || (a && b && a > b)) return null;
     return { a, b };
   }
-  function wantedCats(c) {
+  function wantedCats(c, kind) {
     if (c === 'all') return null; // every category except 'empty'
     if (Array.isArray(c)) return new Set(c.map(String));
-    const cats = categories();
+    const cats = categories(kind);
     return new Set(cats ? cats.filter((x) => x && x.default).map((x) => x.key) : DEFAULT_CATS);
   }
   // Which posts and which pictures this import is about. Never 'empty' entries.
@@ -306,7 +321,7 @@
       return out;
     }
     const inRange = (d) => typeof d === 'string' && !!d && (!range.a || d >= range.a) && (!range.b || d <= range.b);
-    const want = wantedCats(o.categories);
+    const want = wantedCats(o.categories, o.kind);
     const kindOn = (m) => (m.type === 'video' ? o.videos : o.photos);
     const media = Array.isArray(records && records.media) ? records.media : [];
     for (const m of media) if (m && typeof m.key === 'string') out.byKey.set(m.key, m);
@@ -326,7 +341,8 @@
     if (o.mediaLayer) {
       const albums = o.albums === 'all' ? null : new Set(o.albums);
       for (const m of media) {
-        if (!m || !inRange(m.day) || !kindOn(m) || (m.story && !o.stories)) continue;
+        // postOnly: a picture that is only part of a post (Instagram's), never on the photos layer by itself.
+        if (!m || m.postOnly || !inRange(m.day) || !kindOn(m) || (m.story && !o.stories)) continue;
         const a = m.album || {};
         if (albums && a.kind !== 'none' && a.key && !albums.has(a.key)) continue; // items in no album always come
         out.media.push(m);
@@ -342,7 +358,9 @@
   // version: this LifeLine's version. Files an import couldn't use (failed) are skipped only when that
   // list was written by the same version: after an update they are tried again, as the new version
   // may read or play what the old one couldn't.
-  function index(events, removed, version = '') {
+  // kind: the platform being imported; only its own days are homes for what comes in.
+  function index(events, removed, version = '', kind = 'facebook') {
+    const pk = kindOf(kind);
     const posts = new Map();
     const media = new Set();
     const homes = new Map();
@@ -351,13 +369,13 @@
     const gone = { posts: list(r.posts), media: list(r.media), postMedia: list(r.postMedia), failed: list(String(r.failedIn || '') === String(version || '') ? r.failed : []) };
     for (const ev of Array.isArray(events) ? events : []) {
       const src = ev && ev.source;
-      if (src && src.kind === 'facebook' && !homes.has(`${src.part}|${src.day}`)) homes.set(`${src.part}|${src.day}`, ev);
+      if (src && src.kind === pk && !homes.has(`${src.part}|${src.day}`)) homes.set(`${src.part}|${src.day}`, ev);
       for (const p of (ev && ev.posts) || []) {
         if (!p || !p.key) continue;
         if (!posts.has(p.key)) posts.set(p.key, []);
         posts.get(p.key).push({ ev, post: p });
       }
-      if (src && src.part === 'media') for (const x of [...(ev.photos || []), ...(ev.videos || [])]) for (const k of keysOf(x)) media.add(k);
+      if (src && src.part === 'media' && src.kind === pk) for (const x of [...(ev.photos || []), ...(ev.videos || [])]) for (const k of keysOf(x)) media.add(k);
     }
     return { posts, media, homes, gone };
   }
@@ -667,7 +685,7 @@
   // ctx: { uid(), now() }. Returns what was made; data is changed in place.
   function build(data, filtered, stored, opts, ctx) {
     const o = options(opts);
-    const ex = index(data.events, data.removedImports, o.version);
+    const ex = index(data.events, data.removedImports, o.version, o.kind);
     const p = plan(filtered, ex);
     const byKey = filtered.byKey || new Map();
     const now = ctx.now();
@@ -677,7 +695,7 @@
 
     const layerFor = (part) => {
       const counts = new Map();
-      for (const ev of data.events) if (ev.source && ev.source.part === part) counts.set(ev.layerId, (counts.get(ev.layerId) || 0) + 1);
+      for (const ev of data.events) if (ev.source && ev.source.part === part && ev.source.kind === o.kind) counts.set(ev.layerId, (counts.get(ev.layerId) || 0) + 1);
       let best = null;
       for (const l of data.layers) if (counts.get(l.id) && (!best || counts.get(l.id) > counts.get(best.id))) best = l;
       const name = o.layers[part];
@@ -687,7 +705,10 @@
       // columns (a "day layer"). They are folded only when asked (fold: true). The photos teal is
       // #1d7f97, 4.6:1 on white, so its small squares still read (the style tile's imported layer).
       const posts = part === 'posts';
-      const layer = { id: ctx.uid(), name, icon: posts ? '💬' : '📷', glyph: posts ? '' : 'camera', color: posts ? '#5468c4' : '#1d7f97', kind: 'moment', places: '', size: 32, hidden: false, folded: o.fold === true, locked: false };
+      // Instagram's: a deep rose for posts and an amber for stories, so the two platforms never share a colour.
+      const ig = o.kind === 'instagram';
+      const color = posts ? (ig ? '#b5386e' : '#5468c4') : ig ? '#a35a0c' : '#1d7f97';
+      const layer = { id: ctx.uid(), name, icon: posts ? '💬' : '📷', glyph: posts ? '' : 'camera', color, kind: 'moment', places: '', size: 32, hidden: false, folded: o.fold === true, locked: false };
       data.layers.push(layer);
       return layer;
     };
@@ -707,7 +728,7 @@
       ev = {
         id: ctx.uid(), layerId: layer.id, title: '', start: day, end: '', ongoing: false, approx: false, locked: false, colorId: null, hex: null, notes: '',
         photos: [], cover: null, noCover: false, links: [], people: [], tags: o.tag ? [o.tag] : [], related: [], place: null, createdAt: now, updatedAt: now,
-        source: { kind: 'facebook', part, day },
+        source: { kind: o.kind, part, day },
       };
       if (part === 'posts') ev.posts = [];
       data.events.push(ev);
@@ -822,7 +843,8 @@
       const linked = posts.find((p) => (p.links || []).some((l) => l.label));
       if (linked) return cutAt(String(linked.links.find((l) => l.label).label).trim(), 48) + more;
       if (posts.length > 1) return plural(posts.length, 'post', 'posts');
-      return (posts[0] && catLabel(posts[0].cat)) || 'Facebook post';
+      const kind = ev.source && ev.source.kind;
+      return (posts[0] && catLabel(posts[0].cat, kind)) || `${platform(kind).name} post`;
     }
     const photos = ev.photos || [];
     const videos = ev.videos || [];
@@ -864,7 +886,7 @@
       if (kinds.includes('video')) ps.withVideos++;
     }
     ps.days = days.size;
-    const ms = { photos: { n: 0, bytes: 0 }, videos: { n: 0, bytes: 0 }, stories: 0, days: 0, byYear: {}, albums: [], missingFiles: report.missingFiles || 0, notInBackup: report.notInBackup || 0 };
+    const ms = { photos: { n: 0, bytes: 0 }, videos: { n: 0, bytes: 0 }, stories: 0, own: 0, days: 0, byYear: {}, albums: [], missingFiles: report.missingFiles || 0, notInBackup: report.notInBackup || 0 };
     const mdays = new Set();
     const albums = new Map();
     for (const m of media) {
@@ -873,6 +895,7 @@
       ms[k].n++;
       ms[k].bytes += Number(m.size) || 0;
       if (m.story) ms.stories++;
+      if (!m.postOnly) ms.own++; // could go on the photos layer
       mdays.add(m.day);
       const y = m.day.slice(0, 4);
       ms.byYear[y] = ms.byYear[y] || { photos: 0, videos: 0 };
@@ -901,6 +924,7 @@
   });
 
   window.LLImport = {
+    PLATFORMS, platform, kindOf,
     MAX_JSON, MAX_VIDEO, MAX_PHOTO, MAX_DAY_POSTS, MAX_DAY_VIDEOS,
     folderSource, devSource, memorySource,
     sniff, mediaId, poster, putVideo,
