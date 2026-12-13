@@ -2,7 +2,7 @@
 /*
  * The crowded day layer (Facebook import, Direction C "See it land").
  *
- *   node tests/day-layer.cjs        or   npm test -- --only daylayer
+ *   node tests/day-layer.cjs        or   npm test -- --only daylayer   (--shots <dir>: the taller layers)
  *
  * Opens the demo life plus about 3,600 made-up imported days (a posts layer and a photos layer,
  * 2009 – 2019) in headless Edge on a temp data folder: each layer is one row; whole life shows month
@@ -105,7 +105,7 @@ function seed(dir) {
   return days;
 }
 
-async function check({ log = true } = {}) {
+async function check({ log = true, shots = null } = {}) {
   const browser = require('./browser.cjs');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lifeline-daylayer-'));
   const days = seed(dir);
@@ -241,6 +241,31 @@ async function check({ log = true } = {}) {
     const kv = await lane('fbp');
     expect(kv.mode === 'beads' && kv.ppd >= 30, `Enter on a month should zoom to it: ${JSON.stringify(kv)}`);
 
+    // ── Taller: dragging the grip under a day layer's name makes it taller and its thumbnails bigger
+    // (one Undo step); a taller posts layer shows each day's photo, and a video's still with its play mark.
+    await show(Date.UTC(2014, 11, 1), Date.UTC(2015, 0, 1));
+    const grip = await b.ev(`(() => { const r = document.querySelector('#lanes [data-resize="fbm"] .grip').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await b.drag(grip, { x: grip.x, y: grip.y + 120 });
+    await sleep(300);
+    const tallOf = () => b.ev(`(() => {
+      const sizes = (sel) => [...document.querySelectorAll(sel)].map((i) => +i.getAttribute('width'));
+      const m = sizes('#lanes [data-ev^="m2014"] image');
+      const v = document.querySelector('#lanes [data-ev="d20141202"]');
+      return { m: __lifelineDayLayer.lanes().find((x) => x.id === 'fbm').h, p: __lifelineDayLayer.lanes().find((x) => x.id === 'fbp').h, max: Math.max(0, ...m), n: m.length,
+        posts: sizes('#lanes [data-ev^="d2014"] image').length, busy: !!document.querySelector('#lanes [data-ev="d20141213"] image'),
+        video: v && v.querySelector('image') ? +v.querySelector('image').getAttribute('width') : 0, play: !!(v && v.querySelector('path')) };
+    })()`);
+    const tall = await tallOf();
+    if (shots) await b.shot(path.join(shots, 'dl-tall-photos.png'));
+    expect(tall.m >= 170 && tall.m <= 200 && tall.p === 64 && tall.n >= 10 && tall.max > 30, `dragging the photos layer's grip down should make it taller with bigger thumbnails: ${JSON.stringify(tall)}`);
+    await b.ev(`__lifelineUndo.undo()`);
+    expect((await tallOf()).m === 64, 'Undo did not put the photos layer back to its usual height');
+    await b.ev(`__lifelineUndo.change((d) => { d.layers.find((l) => l.id === 'fbp').size = 80; }, 'Resize posts')`);
+    const tp = await tallOf();
+    if (shots) await b.shot(path.join(shots, 'dl-tall-posts.png'));
+    expect(tp.p === 160 && tp.posts >= 3 && tp.busy && tp.video > 22 && tp.play, `a taller posts layer should show each day's photo and a bigger video still: ${JSON.stringify(tp)}`);
+    await b.ev(`__lifelineUndo.undo()`);
+
     // ── Speed: redraws while scrolling and zooming, with the demo and the made-up days.
     const times = await b.ev(`(() => {
       const out = [];
@@ -269,7 +294,8 @@ async function check({ log = true } = {}) {
 
 module.exports = { check, makeDays, seed };
 if (require.main === module) {
-  check().then(() => console.log('  ✓ day layer'), (e) => {
+  const i = process.argv.indexOf('--shots');
+  check({ shots: i > 0 ? path.resolve(process.argv[i + 1]) : null }).then(() => console.log('  ✓ day layer'), (e) => {
     console.error(`  ✗ ${e.message}`);
     process.exit(1);
   });

@@ -1727,8 +1727,13 @@
   // month, click zooms to it). From 3 px a day, one bead per day sized by its posts (1, 2–4, 5 or
   // more, the number when it fits), a still for a day with only a video, and on a photos layer small
   // squares that become thumbnails. Month bins are worked out once per version of the data.
-  const DL_H = 64; // a day layer's height
+  const DL_H = 64; // a day layer's height at the usual size
   const DL_CY = 40; // the bead line, from the layer's top
+  const DL_BIG = 24; // the biggest thumbnail at the usual size
+  // Made taller (its size, by the grip under its name or the layer's Size): DL_H at SIZE_DEFAULT or
+  // less, then 2 px a step, up to 220 px. The bead line stays in the middle; thumbnails grow with it,
+  // and a posts layer shows each day's photo.
+  const dlHeight = (layer) => Math.max(DL_H, Math.round((DL_H * (layer.size || SIZE_DEFAULT)) / SIZE_DEFAULT));
   const DL_BEADS = 3; // pixels a day from which each day is drawn
   const DL_MIXED = 30; // imported days a layer with your own memories needs to become a day layer
   const DL_M = { ...metrics(SIZE_DEFAULT), rowH: DL_H - LANE_PAD * 2, two: false, thumb: 0, pThumb: 0, dotR: 5 };
@@ -1835,12 +1840,21 @@
   }
 
   // One day on a day layer: where it sits and how big it is drawn.
-  function dayItem(ev, c, xOf, ppd, photos, dimOk) {
+  // big: the biggest thumbnail (DL_BIG, more on a taller layer). On a taller layer a day with a photo
+  // (or only a video's still) is a thumbnail as big as its neighbours leave room for (tallFit).
+  function dayItem(ev, c, xOf, ppd, photos, dimOk, big = DL_BIG) {
     c = c || dayCounts(ev);
     const x = xOf(extent(ev).mid);
     const tier = c.n === 1 ? 1 : c.n <= 4 ? 2 : 3;
     const it = { ev, color: evColor(ev), code: evCode(ev), dim: dimOk && isDimmed(ev), period: false, x, label: '', c, tier, row: 0, kind: 'dot', half: 3, num: false };
-    if (c.videoOnly && ppd >= 6) {
+    const v0 = c.videoOnly && ev.videos[0];
+    if (big > DL_BIG && (photos || c.ph || (v0 && v0.poster))) {
+      const cov = c.ph ? coverOf(ev) : null;
+      it.cover = cov || (v0 && v0.poster ? { thumb: v0.poster } : null);
+      it.play = !cov && !!it.cover;
+      it.want = big * [0.58, 0.75, 1][tier - 1];
+      tallSize(it, ppd - 2);
+    } else if (c.videoOnly && ppd >= 6) {
       const v = ev.videos[0];
       it.kind = 'video';
       it.half = 11;
@@ -1861,6 +1875,24 @@
     it.o1 = x + it.half + 2;
     return it;
   }
+  // A thumbnail on a taller layer at side `room` (at most what it wants): a plain square when too small.
+  function tallSize(it, room) {
+    const side = clamp(room, 6, it.want);
+    it.kind = it.cover && side >= 14 ? 'thumb' : 'sq';
+    it.half = side / 2;
+    it.num = it.kind === 'thumb' && it.tier === 3;
+    it.o0 = it.x - it.half - 2;
+    it.o1 = it.x + it.half + 2;
+  }
+  // On a taller layer the thumbnails share one size: the gap most of them have to the next one (the
+  // closest quarter may overlap a little, the later day on top), so a lone day isn't huge beside a
+  // busy week (items in time order).
+  function tallFit(items) {
+    const list = items.filter((it) => it.want);
+    const gaps = list.slice(1).map((it, i) => it.x - list[i].x).sort((a, b) => a - b);
+    const room = gaps.length ? gaps[Math.floor(gaps.length / 4)] - 3 : Infinity;
+    for (const it of list) tallSize(it, room);
+  }
   // A thumbnail's count badge: its half width.
   const dlBadgeW = (n) => (textW(String(n), dlNum) + 10) / 2;
 
@@ -1868,6 +1900,8 @@
   function dayLane(layer, idx, y, info, c) {
     const ppd = c.plotW / (c.span / DAY);
     const mode = ppd < DL_BEADS ? 'months' : 'beads';
+    const h = dlHeight(layer);
+    const big = DL_BIG + (h - DL_H);
     const { D, xOf } = c;
     const items = [];
     const moved = (ev) => D && ev.id === D.id;
@@ -1883,7 +1917,8 @@
         if (list[mid].t < a) lo = mid + 1;
         else hi = mid;
       }
-      for (let i = lo; i < list.length && list[i].t <= b; i++) if (!moved(list[i].ev)) items.push(dayItem(list[i].ev, list[i].c, xOf, ppd, info.photos, c.dimOk));
+      for (let i = lo; i < list.length && list[i].t <= b; i++) if (!moved(list[i].ev)) items.push(dayItem(list[i].ev, list[i].c, xOf, ppd, info.photos, c.dimOk, big));
+      if (big > DL_BIG) tallFit(items);
       // Busy days keep their number when it fits: the busiest first; one squeezed by a busier one
       // is a plain large bead (or a thumbnail without its count).
       const placed = [];
@@ -1898,7 +1933,7 @@
         }
       }
     } else {
-      for (const e of info.list) if (kept(e.ev) && !moved(e.ev)) items.push(dayItem(e.ev, e.c, xOf, DL_BEADS, info.photos, c.dimOk));
+      for (const e of info.list) if (kept(e.ev) && !moved(e.ev)) items.push(dayItem(e.ev, e.c, xOf, DL_BEADS, info.photos, c.dimOk, big));
     }
     for (const ev of info.periods) {
       if (moved(ev)) continue;
@@ -1921,7 +1956,9 @@
       float.row = 0;
       float.label = '';
     }
-    return { layer, idx, y, h: DL_H, rows: 1, items, float, M: DL_M, folded: false, count: info.all, stride: DL_M.rowH, capH: 0, dl: { mode, ppd, info, photos: info.photos } };
+    const M = h === DL_H ? DL_M : { ...DL_M, rowH: h - LANE_PAD * 2 };
+    // cy: the bead line, kept in the middle of a taller layer.
+    return { layer, idx, y, h, rows: 1, items, float, M, folded: false, count: info.all, stride: M.rowH, capH: 0, dl: { mode, ppd, info, photos: info.photos, cy: DL_CY + (h - DL_H) / 2 } };
   }
 
   // For the checks (tests/day-layer.cjs): show a stretch of time now, and time one redraw (layout included).
@@ -1957,7 +1994,7 @@
     const q = [];
     const top = ln.y;
     if (ln.dl.mode === 'beads') {
-      const cy = top + DL_CY;
+      const cy = top + ln.dl.cy;
       q.push(`<line x1="${g}" x2="${W}" y1="${cy}" y2="${cy}" stroke="${color}" stroke-opacity="0.3" stroke-width="1.2" pointer-events="none"/>`);
       // Labels only on the busiest days, where they fit.
       const days = ln.items.filter((it) => it.c && !it.ghost && !it.dim && it.c.n >= 5 && it.x >= g && it.x <= W);
@@ -1988,8 +2025,8 @@
       max = Math.max(max, b.n);
     }
     if (!max) return '';
-    const base = top + DL_H - 8;
-    const H = DL_H - 18;
+    const base = top + ln.h - 8;
+    const H = ln.h - 18;
     // One dashed line at a round number, so the heights can be read.
     const step = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000].filter((v) => v <= max).pop() || 1;
     const v = step * Math.floor(max / step);
@@ -2012,7 +2049,7 @@
         const hl = n ? Math.max(1.5, (n / max) * H) : 0;
         col = `<rect class="dl-col" ${box} y="${r1(base - h)}" height="${r1(h)}" fill="${color}" opacity="0.16"/>${hl ? `<rect ${box} y="${r1(base - hl)}" height="${r1(hl)}" fill="${color}" pointer-events="none"/>` : ''}`;
       } else col = `<rect class="dl-col" ${box} y="${r1(base - h)}" height="${r1(h)}" fill="${color}"/>`;
-      q.push(`<g class="dl-month" data-dl="${ln.layer.id}" data-dlm="${k}" data-tip="${esc(label)}"${kb}><rect class="dl-hit" x="${r1(x0)}" y="${top + 2}" width="${r1(mw)}" height="${DL_H - 4}" fill="transparent"/>${col}</g>`);
+      q.push(`<g class="dl-month" data-dl="${ln.layer.id}" data-dlm="${k}" data-tip="${esc(label)}"${kb}><rect class="dl-hit" x="${r1(x0)}" y="${top + 2}" width="${r1(mw)}" height="${ln.h - 4}" fill="transparent"/>${col}</g>`);
     }
     const unit = info.photos ? 'photos' : 'posts';
     const tl = `${v} ${v === 1 ? unit.slice(0, -1) : unit}`;
@@ -2022,12 +2059,12 @@
 
   // One day's mark on a day layer: a bead, a square, a thumbnail or a video still.
   function dayShape(ln, it, sel, t, imgSrc, sfx, top) {
-    const cy = ln.y + DL_CY;
+    const cy = ln.y + ln.dl.cy;
     const x = it.x;
     const q = [];
     const busy = it.tier === 3 ? dlBusy(it.color, t) : it.color;
     if (it.period) {
-      return foldedMarkup(it, ln.y + DL_H - 9, FOLD_M, t, sel);
+      return foldedMarkup(it, ln.y + ln.h - 9, FOLD_M, t, sel);
     }
     if (it.kind === 'video') {
       const bx = x - 11;
@@ -2045,6 +2082,11 @@
       if (sel) q.push(`<rect x="${r1(x - it.half - 4)}" y="${r1(cy - it.half - 4)}" width="${r1(s + 8)}" height="${r1(s + 8)}" rx="${rx + 3}" fill="none" stroke="${t.text}" stroke-width="2"/>`);
       q.push(`<rect class="shape" x="${r1(x - it.half)}" y="${r1(cy - it.half)}" width="${r1(s)}" height="${r1(s)}" rx="${rx}" fill="${busy}"${it.kind === 'thumb' ? ` stroke="${t.panel}" stroke-width="1.5"` : ''}/>`);
       if (it.kind === 'thumb') q.push(imageMarkup(imgSrc(it.cover.thumb), x - it.half, cy - it.half, s, rx, sfx));
+      // A video's still: a dark wash and a play mark, sized with the thumbnail.
+      if (it.kind === 'thumb' && it.play) {
+        const m = clamp(s * 0.16, 3.5, 14);
+        q.push(`<g pointer-events="none"><rect x="${r1(x - it.half)}" y="${r1(cy - it.half)}" width="${r1(s)}" height="${r1(s)}" rx="${rx}" fill="#000" fill-opacity="0.28"/><path d="M${r1(x - m * 0.6)} ${r1(cy - m)}v${r1(m * 2)}l${r1(m * 1.7)}-${r1(m)}z" fill="#fff"/></g>`);
+      }
       if (it.num) {
         const bw = dlBadgeW(it.c.n);
         const bxc = x + it.half - 2;
@@ -2079,7 +2121,7 @@
     const kb = !snapshot && cls === 'ev' ? ` tabindex="0" role="button" aria-label="${esc(it.period ? `${ev.title || 'Untitled'}, ${whenText(ev)}, ${ln.layer.name} layer` : own ? `${ev.title || 'Untitled'}, ${whenText(ev)}, ${ln.layer.name} layer` : `${longDay(ev.start)}, ${dayWhat(it.c, ln.dl.photos)}, ${ln.layer.name} layer`)}"` : '';
     return (
       `<g class="${cls}${!snapshot && S.flash && S.flash.has(ev.id) ? ' flash' : ''}" data-ev="${ev.id}"${kb}${what ? ` data-tip="${esc(what)}"` : ''}${it.dim ? ' opacity="0.16"' : ''}>` +
-      `<rect x="${r1(h0)}" y="${ln.y + (it.period ? DL_H - 16 : 4)}" width="${r1(h1 - h0)}" height="${it.period ? 14 : DL_H - 8}" fill="transparent"/>` +
+      `<rect x="${r1(h0)}" y="${ln.y + (it.period ? ln.h - 16 : 4)}" width="${r1(h1 - h0)}" height="${it.period ? 14 : ln.h - 8}" fill="transparent"/>` +
       shape +
       '</g>'
     );
@@ -2686,7 +2728,7 @@
     if (!snapshot) {
       // Drag handles on the bottom edge of each layer name.
       for (const ln of L.lanes) {
-        if (ln.folded || ln.dl) continue; // a day layer has one fixed height
+        if (ln.folded) continue; // a day layer has one too: taller, its thumbnails grow
         const yb = ln.y + ln.h;
         const gx = g / 2;
         p.push(`<g class="lane-resize" data-resize="${ln.layer.id}"><title>Drag up or down to resize this layer</title>` +
@@ -9263,7 +9305,10 @@
     if (rz) {
       const lane = S.layout.lanes.find((l) => l.layer.id === rz.dataset.resize);
       if (lane) {
-        resize = { layer: lane.layer, y: e.clientY, size: lane.folded ? lane.layer.size || SIZE_DEFAULT : lane.M.rowH, rows: lane.rows };
+        // A day layer: 2 px of height a step of size, never under the usual height.
+        resize = lane.dl
+          ? { layer: lane.layer, y: e.clientY, size: Math.max(SIZE_DEFAULT, lane.layer.size || SIZE_DEFAULT), rows: 2, min: SIZE_DEFAULT }
+          : { layer: lane.layer, y: e.clientY, size: lane.folded ? lane.layer.size || SIZE_DEFAULT : lane.M.rowH, rows: lane.rows };
         document.body.classList.add('resizing');
         hideTooltip();
         e.preventDefault();
@@ -9540,7 +9585,7 @@
     // stop, as if the drag had been cancelled, rather than keep following the pointer.
     if ((drag || resize || ovDrag) && e.pointerType === 'mouse' && !(e.buttons & 1)) return cancelPointer();
     if (resize) {
-      const size = clamp(Math.round((resize.size + (e.clientY - resize.y) / resize.rows) / 2) * 2, SIZE_MIN, SIZE_MAX);
+      const size = clamp(Math.round((resize.size + (e.clientY - resize.y) / resize.rows) / 2) * 2, resize.min || SIZE_MIN, SIZE_MAX);
       if (size !== resize.layer.size) {
         resize.layer.size = size;
         requestRender();

@@ -6,6 +6,7 @@ Version numbers follow MAJOR.MINOR.PATCH. A fix-only release raises the last num
 
 - Instagram import: ⋯ → Import from social media… now brings in Facebook or Instagram: your posts, reels and stories.
 - Your choice of layers: Instagram can have layers of its own or share Facebook's. Change it any time in Settings.
+- Bigger pictures: drag the edge under a social media layer's name to make it taller, with larger photos.
 - Right day, right place: Instagram posts land on the day you posted them here, with the place they were taken.
 - General performance and stability improvements.
 
