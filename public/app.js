@@ -7756,7 +7756,13 @@
   const otdList = (date, today) => otdAll(date, today).filter((x) => x.date.slice(0, 4) < today.slice(0, 4));
   // The memories dated this day this year: they show here from next year.
   const otdThisYear = (date, today) => new Set(otdAll(date, today).filter((x) => x.ev && x.date.slice(0, 4) === today.slice(0, 4)).map((x) => x.ev.id)).size;
-  const otdCount = (date, today) => otdList(date, today).length;
+  // How many memories (a trip that began and ended on this day in different years is one memory).
+  const otdCount = (date, today) => new Set(otdList(date, today).filter((x) => x.ev).map((x) => x.ev.id)).size;
+  // "2 memories and 1 chapter in 3 years"; chapters are counted apart from memories.
+  function otdCountText(r) {
+    const what = [r.count ? plural(r.count, 'memory', 'memories') : '', r.chapters ? plural(r.chapters, 'chapter', 'chapters') : ''].filter(Boolean).join(' and ');
+    return what ? `${what} in ${plural(r.years.length, 'year', 'years')}` : '';
+  }
   const otdTime = (x) => (x.ev ? String((postsOf(x.ev).map((p) => p.time).filter(Boolean).sort()[0] || '').slice(11)) : '');
   // "Last year", "12 years ago" (only earlier years ever show).
   function otdAgo(y, today) {
@@ -7783,9 +7789,10 @@
       g.push(x); // otdList already counts a trip over 28 and 29 February once
     }
     const ids = new Set();
+    const chs = new Set();
     const years = [...byYear.keys()].sort((a, b) => b - a).map((y) => {
       const items = byYear.get(y).sort((a, b) => a.date.localeCompare(b.date) || otdTime(a).localeCompare(otdTime(b)) || String((a.ev || a.ch).title || (a.ch || {}).name || '').localeCompare(String((b.ev || b.ch).title || (b.ch || {}).name || '')));
-      items.forEach((x) => x.ev && ids.add(x.ev.id));
+      items.forEach((x) => (x.ev ? ids.add(x.ev.id) : chs.add(x.ch.id)));
       const day = items[0].date;
       const t = dStart(day);
       const own = new Set(items.map((x) => x.ev || x.ch));
@@ -7801,7 +7808,7 @@
         items,
       };
     });
-    return { date, today, years, count: years.reduce((n, g) => n + g.items.length, 0), ids };
+    return { date, today, years, count: ids.size, chapters: chs.size, ids };
   }
   // The days nearest to this one (within half a year) that have memories: up to two before and two after.
   function otdNearest(date, today) {
@@ -7865,7 +7872,7 @@
     const prev = otdNorm(msToD(dStart(date) - DAY, 'd'), today);
     const next = otdNorm(msToD(dStart(date) + DAY, 'd'), today);
     const nEv = r.ids.size;
-    const count = r.count ? `${plural(r.count, 'memory', 'memories')} in ${plural(r.years.length, 'year', 'years')}` : 'Nothing from earlier years';
+    const count = otdCountText(r) || 'Nothing from earlier years';
     let body;
     if (r.years.length) {
       body = r.years.map((g) => {
@@ -7925,7 +7932,7 @@
     wireOnThisDay();
     $('.otd-page', otdEl).scrollTop = top;
     otdTakeHighlight();
-    const live = `${otdDateLabel(date, O.today)}: ${O.res.count ? `${plural(O.res.count, 'memory', 'memories')} in ${plural(O.res.years.length, 'year', 'years')}` : 'nothing from earlier years'}`;
+    const live = `${otdDateLabel(date, O.today)}: ${otdCountText(O.res) || 'nothing from earlier years'}`;
     if (otdLive.textContent !== live) otdLive.textContent = live;
     renderLensState(); // only the highlight changed: no recount of colours, people and tags
     renderFilterBar();
@@ -8127,6 +8134,7 @@
       return {
         date: r.date,
         count: r.count,
+        chapters: r.chapters,
         years: r.years.map((g) => ({
           year: g.year, ago: g.ago, age: g.age, weekday: g.weekday, context: g.context,
           items: g.items.map((x) => ({ id: (x.ev || x.ch).id, title: x.ev ? x.ev.title : x.ch.name, chapter: !!x.ch, date: x.date, how: otdHow(x) })),

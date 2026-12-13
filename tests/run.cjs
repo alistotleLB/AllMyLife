@@ -2198,6 +2198,8 @@ function otdSeed(d) {
   );
   for (let i = 1; i <= 8; i++) d.events.push(ev(`o_busy${i}`, 'l_hobby', `Busy day, part ${i}`, '2012-12-13'));
   d.events.push(ev('o_onlynow', 'l_hobby', 'Only this year', '2026-03-03')); // 3 March: nothing in earlier years
+  d.events.push(ev('o_anniv', 'l_work', 'Two years at the paper', '2020-06-05', '2022-06-05')); // began and ended on 5 June: one memory
+  d.chapters.push({ id: 'ch_only', name: 'Summer in Porto', start: '2011-07-09', end: '2011-09-30', ongoing: false, color: '#5a8f6a', notes: '' }); // 9 July: a chapter alone
   // The real today's month-day last year, so the lens-bar button and the midnight move always have something.
   const now = new Date();
   const md = `${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
@@ -2246,6 +2248,11 @@ async function onThisDayCheck() {
     const tripN = ids(feb).filter((x) => x === 'o_leaptrip').length;
     const febN = await b.ev(`__lifelineOnThisDay.count('02-28', '${T0}')`);
     expect(tripN === 1 && febN === feb.count, `a trip over 28 and 29 February shows ${tripN} times, and 28 February counts ${febN} on the lens bar against ${feb.count} in the panel`);
+    // Counts are memories, not rows; chapters are counted apart.
+    const jun5 = await find('06-05');
+    expect(jun5.count === 1 && ids(jun5).filter((x) => x === 'o_anniv').length === 2, `5 June (a span that began and ended that day) counts ${jun5.count} memories`);
+    const jul9 = await find('07-09');
+    expect(jul9.count === 0 && jul9.chapters === 1, `9 July (a chapter alone) counts ${jul9.count} memories and ${jul9.chapters} chapters`);
     // "Add a memory" on 29 February before this year's: the most recent real 29 February.
     const add29 = await b.ev(`__lifelineOnThisDay.addDay('2028-02-29', '2028-01-10')`);
     expect(add29 === '2024-02-29', `"Add a memory" on 29 February 2028 (before it comes) starts on ${add29}, not 2024-02-29`);
@@ -2532,6 +2539,20 @@ async function onThisDayCheck() {
     await b.key('t');
     expect(!(await st()).open, 'T opened On this day during the tour');
     await b.ev('__lifelineTour.stop(); 1');
+
+    // 13b. The count line: one memory over two years; a chapter alone; memories and a chapter.
+    const countOn = async (md) => {
+      await b.ev(`__lifelineOnThisDay.open('${md}', '${T0}'); 1`);
+      return b.ev(`({ c: document.querySelector('#otdPanel .otd-count').textContent, play: !!document.querySelector('#otdPanel [data-otd-play]') })`);
+    };
+    const c1 = await countOn('06-05');
+    expect(c1.c === '1 memory in 2 years' && c1.play, `5 June's count reads "${c1.c}"`);
+    const c2 = await countOn('07-09');
+    expect(c2.c === '1 chapter in 1 year' && !c2.play, `9 July (a chapter alone) reads "${c2.c}" (Play these: ${c2.play})`);
+    const born2 = await find('03-14');
+    const c3 = await countOn('03-14');
+    expect(c3.c === `${born2.count ? `${born2.count} ${born2.count === 1 ? 'memory' : 'memories'} and ` : ''}${born2.chapters} chapter${born2.chapters === 1 ? '' : 's'} in ${born2.years.length} year${born2.years.length === 1 ? '' : 's'}`, `14 March reads "${c3.c}"`);
+    await b.ev(`document.querySelector('[data-otd-close]').click(); 1`);
 
     // 14. A day whose only memory is this year's says so, and offers no "Add" (it would add another).
     await b.ev(`__lifelineOnThisDay.open('03-03', '${T0}'); 1`);
