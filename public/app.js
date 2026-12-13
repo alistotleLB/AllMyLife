@@ -7616,10 +7616,12 @@
   // What matches a day: a full-day moment (or imported day) on it; a span whose full-day start or end
   // is that day; every day of a span of 14 days or fewer; a chapter's full-day start or end. Chapters,
   // longer periods and countries that certainly covered the day add one quiet line per year. Never:
-  // year- or month-only dates, a span's fuzzy edge, the "now" of something still going on, a future
-  // day, or a hidden layer. On 28 February of a non-leap year, 29 February shows too.
+  // year- or month-only dates, a span's fuzzy edge, the "now" of something still going on, this year
+  // (so never a future day), or a hidden layer. On 28 February of a non-leap year, 29 February shows too.
+  // The day on show is always a month-day of this year: stepping wraps round, and no year is shown.
   const otdEl = $('#otdPanel');
-  const O = { open: false, cur: '', today: '', res: null, more: new Set(), back: null, opener: null, stamp: '' };
+  const O = { open: false, cur: '', today: '', res: null, more: new Set(), back: null, opener: null, stamp: '', prevFilter: null, claim: false };
+  const otdLive = $('#otdLive');
   const OTD_SHORT = 14; // a span this many days or shorter shows on each of its days
   const OTD_PER_YEAR = 6; // then "Show N more"
   const OTD_IC = {
@@ -7630,6 +7632,12 @@
     const p = parseD(s);
     return p && p.m && p.d ? buildD(p.y, p.m, p.d) : '';
   };
+  // The same month-day in today's year (‹ › wrap round the year, so the header never needs a year);
+  // 29 February becomes 28 February in a year without one (where it shows too).
+  const otdNorm = (d, today) => {
+    const y = today.slice(0, 4);
+    return d.slice(4) === '-02-29' && !isLeapYear(+y) ? `${y}-02-28` : `${y}${d.slice(4)}`;
+  };
   // "13 December", with the year when it isn't this year's.
   function otdDateLabel(date, today) {
     const p = parseD(date);
@@ -7638,8 +7646,9 @@
   let otdCache = { key: '', data: null, map: null, ctx: null };
   // One pass over the timeline: month-day ("12-13") → what is dated that day; plus the chapters and
   // periods that can give a year its context line. Kept until the timeline changes.
+  const otdKey = () => `${S.data.updatedAt || ''}|${S.data.events.length}|${S.data.chapters.length}|${S.data.layers.map((l) => `${l.id}${l.hidden ? '-' : '+'}`).join(',')}`;
   function otdIndex() {
-    const key = `${S.data.updatedAt || ''}|${S.data.events.length}|${S.data.chapters.length}|${S.data.layers.map((l) => `${l.id}${l.hidden ? '-' : '+'}`).join(',')}`;
+    const key = otdKey();
     if (otdCache.data === S.data && otdCache.key === key) return otdCache;
     const map = new Map();
     const ctx = [];
@@ -7668,7 +7677,7 @@
       }
       if (s) add(s, { ev, how: 'began' });
       if (e && e !== s) add(e, { ev, how: 'ended' });
-      ctx.push({ o: ev, name: ev.title, rank: isCountryLayer(lay) ? 1 : 2 });
+      otdCtx(ctx, ev, ev.title, isCountryLayer(lay) ? 1 : 2);
     }
     for (const c of S.data.chapters) {
       if (!parseD(c.start)) continue;
@@ -7676,35 +7685,38 @@
       const e = c.ongoing ? '' : otdDay(c.end);
       if (s) add(s, { ch: c, how: 'began' });
       if (e && e !== s) add(e, { ch: c, how: 'ended' });
-      ctx.push({ o: c, name: c.name, rank: 0 });
+      otdCtx(ctx, c, c.name, 0);
     }
     otdCache = { key, data: S.data, map, ctx };
     return otdCache;
   }
-  // Did this chapter or period certainly cover day t (its latest possible start is on or before it,
-  // its earliest possible end on or after it)?
-  function coversDay(o, t, todayMs) {
-    if (!parseD(o.start) || dEnd(o.start) - DAY > t) return false;
-    if (o.ongoing) return t <= todayMs;
-    return !!parseD(o.end) && dStart(o.end) >= t;
+  // A context item with its bounds worked out once: its latest possible start (lo) and earliest
+  // possible end (hi; Infinity while it is still going on).
+  function otdCtx(ctx, o, name, rank) {
+    if (!parseD(o.start)) return;
+    const hi = o.ongoing ? Infinity : parseD(o.end) ? dStart(o.end) : null;
+    if (hi == null) return;
+    ctx.push({ o, name, rank, lo: dEnd(o.start) - DAY, hi, from: dStart(o.start) });
   }
-  // What is dated on this month-day, up to today: the list, with 29 February on 28 February of a non-leap year.
+  // Did this chapter or period certainly cover day t (its latest possible start is on or before it,
+  // its earliest possible end on or after it)? Something still going on covers up to today.
+  const coversDay = (c, t, todayMs) => c.lo <= t && t <= Math.min(c.hi, todayMs);
+  // What is dated on this month-day in earlier years (never this year, so never the future), with
+  // 29 February on 28 February when this year has no 29 February.
   function otdList(date, today) {
     const { map } = otdIndex();
     const md = date.slice(5);
+    const y = today.slice(0, 4);
     let list = map.get(md) || [];
-    if (md === '02-28' && !isLeapYear(+date.slice(0, 4))) list = list.concat(map.get('02-29') || []);
-    return list.filter((x) => x.date <= today);
+    if (md === '02-28' && !isLeapYear(+y)) list = list.concat(map.get('02-29') || []);
+    return list.filter((x) => x.date.slice(0, 4) < y);
   }
   const otdCount = (date, today) => otdList(date, today).length;
   const otdTime = (x) => (x.ev ? String((postsOf(x.ev).map((p) => p.time).filter(Boolean).sort()[0] || '').slice(11)) : '');
-  // "Last year", "12 years ago" (counted from the day on show).
-  function otdAgo(y, date, today) {
-    const d = +date.slice(0, 4) - y;
-    if (d === 0) return date === today ? 'Today' : 'This year';
-    if (d === 1) return 'Last year';
-    if (d === -1) return 'A year later';
-    return d > 0 ? `${d} years ago` : `${-d} years later`;
+  // "Last year", "12 years ago" (only earlier years ever show).
+  function otdAgo(y, today) {
+    const d = +today.slice(0, 4) - y;
+    return d === 1 ? 'Last year' : `${d} years ago`;
   }
   function otdAge(date) {
     const a = ageAt(dStart(date));
@@ -7733,12 +7745,12 @@
       const day = items[0].date;
       const t = dStart(day);
       const own = new Set(items.map((x) => x.ev || x.ch));
-      const around = ctx.filter((c) => !own.has(c.o) && coversDay(c.o, t, todayMs)).sort((a, b) => a.rank - b.rank || dStart(b.o.start) - dStart(a.o.start));
+      const around = ctx.filter((c) => !own.has(c.o) && coversDay(c, t, todayMs)).sort((a, b) => a.rank - b.rank || b.from - a.from);
       const names = [...new Set(around.map((c) => c.name))];
       return {
         year: y,
         day,
-        ago: otdAgo(y, date, today),
+        ago: otdAgo(y, today),
         age: otdAge(day),
         weekday: WEEKDAYS[new Date(t).getUTCDay()],
         context: names.slice(0, 3).join(' · '),
@@ -7754,7 +7766,8 @@
     for (const dir of [-1, 1]) {
       let found = 0;
       for (let i = 1; i <= 183 && found < 2; i++) {
-        const d = msToD(t + dir * i * DAY, 'd');
+        const d = otdNorm(msToD(t + dir * i * DAY, 'd'), today);
+        if (d === date || out.some((x) => x.date === d)) continue; // already counted (29 February shows on the 28th)
         const n = otdCount(d, today);
         if (n) {
           out.push({ date: d, n });
@@ -7805,8 +7818,8 @@
   }
   function otdHtml(r) {
     const { date, today } = r;
-    const prev = msToD(dStart(date) - DAY, 'd');
-    const next = msToD(dStart(date) + DAY, 'd');
+    const prev = otdNorm(msToD(dStart(date) - DAY, 'd'), today);
+    const next = otdNorm(msToD(dStart(date) + DAY, 'd'), today);
     const nEv = r.ids.size;
     const count = r.count ? `${plural(r.count, 'memory', 'memories')} in ${plural(r.years.length, 'year', 'years')}` : 'No memories on this day';
     let body;
@@ -7832,7 +7845,7 @@
           <h2 class="otd-title" id="otdTitle">On this day</h2>
           <div class="otd-nav">
             <button type="button" class="ds-btn" data-otd-step="-1" title="${esc(otdDateLabel(prev, today))} (←)" aria-label="${esc(`The day before: ${otdDateLabel(prev, today)}`)}">${DS_IC.prev}</button>
-            <p class="ds-date otd-date" aria-live="polite">${esc(otdDateLabel(date, today))}</p>
+            <p class="ds-date otd-date">${esc(otdDateLabel(date, today))}</p>
             <button type="button" class="ds-btn" data-otd-step="1" title="${esc(otdDateLabel(next, today))} (→)" aria-label="${esc(`The day after: ${otdDateLabel(next, today)}`)}">${DS_IC.next}</button>
           </div>
           ${date !== today ? '<button type="button" class="btn small" data-otd-today>Today</button>' : ''}
@@ -7855,7 +7868,11 @@
     otdEl.hidden = false;
     wireOnThisDay();
     $('.otd-page', otdEl).scrollTop = top;
-    S.filter = O.res.ids.size ? { type: 'otd', id: date } : null; // one highlight at a time: this day's
+    // One highlight at a time: this day's, unless a person, tag or colour was picked while the panel is open.
+    if (O.claim || !S.filter || S.filter.type === 'otd') S.filter = O.res.ids.size ? { type: 'otd', id: date } : null;
+    O.claim = false;
+    const live = `${otdDateLabel(date, O.today)}: ${O.res.count ? `${plural(O.res.count, 'memory', 'memories')} in ${plural(O.res.years.length, 'year', 'years')}` : 'no memories'}`;
+    if (otdLive.textContent !== live) otdLive.textContent = live;
     renderLensBar();
     renderFilterBar();
     requestRender();
@@ -7867,7 +7884,7 @@
   // Opens on today (or the day given); never opens by itself.
   function openOnThisDay(date, today) {
     today = otdDay(today) || todayFileStamp();
-    date = otdDay(date) || today;
+    date = otdNorm(otdDay(date) || today, today);
     if (O.open && O.back && S.sheet) {
       otdBackFromSheet();
       return;
@@ -7877,7 +7894,11 @@
     hideTooltip();
     hideCtx();
     menu.hidden = true;
-    if (S.sheet) closeDaySheet();
+    if (S.sheet) closeDaySheet({ toOtd: true }); // the keyboard goes to the panel, not back to the timeline
+    if (!O.open) {
+      O.prevFilter = S.filter && S.filter.type !== 'otd' ? S.filter : null; // given back on close
+      O.claim = true;
+    }
     O.open = true;
     O.today = today;
     O.back = null;
@@ -7892,7 +7913,9 @@
     O.cur = '';
     otdEl.hidden = true;
     otdEl.innerHTML = '';
-    if (S.filter && S.filter.type === 'otd') S.filter = null;
+    if (!S.filter || S.filter.type === 'otd') S.filter = O.prevFilter;
+    O.prevFilter = null;
+    otdLive.textContent = '';
     renderLensBar();
     renderFilterBar();
     requestRender();
@@ -7905,7 +7928,7 @@
   // The day before or after; the keyboard stays on the same arrow.
   function otdStep(dir) {
     if (!O.open) return;
-    otdShow(msToD(dStart(O.cur) + dir * DAY, 'd'), { focus: otdEl.contains(document.activeElement) ? `[data-otd-step="${dir}"]` : null });
+    otdShow(otdNorm(msToD(dStart(O.cur) + dir * DAY, 'd'), O.today), { focus: otdEl.contains(document.activeElement) ? `[data-otd-step="${dir}"]` : null });
   }
   // An imported day opens in the day sheet, in this slot, with "‹ On this day" to come back.
   function otdToSheet(id) {
@@ -7974,14 +7997,36 @@
     }));
     $$('[data-otd-go]', otdEl).forEach((b) => b.addEventListener('click', () => otdShow(b.dataset.otdGo, { focus: '.otd-page' })));
     const add = $('[data-otd-add]', otdEl);
-    if (add) add.addEventListener('click', () => openEventForm(null, { start: O.cur }, null));
+    // A day still to come this year starts the new memory on its date last year (never a future day).
+    if (add) add.addEventListener('click', () => openEventForm(null, { start: O.cur <= O.today ? O.cur : otdNorm(O.cur, String(+O.today.slice(0, 4) - 1)) }, null));
+  }
+  // Today's count for the lens-bar button. While the panel is closed, a change to the timeline
+  // (every edit commits) counts again a moment later, not on every commit.
+  let otdBtnN = { key: '', data: null, n: 0 };
+  let otdBtnTimer = 0;
+  function otdButtonCount(today) {
+    if (otdBtnN.data === S.data && otdBtnN.key === `${otdKey()}|${today}`) return otdBtnN.n;
+    if (otdBtnN.data === S.data && !O.open && otdBtnN.key.endsWith(`|${today}`)) {
+      clearTimeout(otdBtnTimer);
+      otdBtnTimer = setTimeout(() => {
+        otdBtnTimer = 0;
+        if (S.data) renderOtdButton(true);
+      }, 600);
+      return otdBtnN.n;
+    }
+    return otdButtonCountNow(today);
+  }
+  function otdButtonCountNow(today) {
+    const n = otdCount(today, today);
+    otdBtnN = { key: `${otdIndex().key}|${today}`, data: S.data, n };
+    return n;
   }
   // The lens-bar button: shown with a count when today has memories (checked again when the date changes).
-  function renderOtdButton() {
+  function renderOtdButton(now) {
     const btn = $('#otdBtn');
     if (!btn) return;
     const today = todayFileStamp();
-    const n = otdCount(today, today);
+    const n = now === true ? otdButtonCountNow(today) : otdButtonCount(today);
     btn.hidden = !n && !O.open;
     $('#otdCount').textContent = n || '';
     btn.classList.toggle('on', O.open);
@@ -7992,8 +8037,19 @@
   const otdDayCheck = () => {
     const d = todayFileStamp();
     if (d === otdLastDay || !S.data) return;
+    const was = otdLastDay;
     otdLastDay = d;
-    renderOtdButton();
+    // An open panel moves to the new day too: "today", the Today button and the count stay true.
+    if (O.open && O.today === was) {
+      const cur = O.cur === was ? d : otdNorm(O.cur, d);
+      O.today = d;
+      if (O.back) O.back.date = O.back.date === was ? d : otdNorm(O.back.date, d);
+      if (!otdEl.hidden) {
+        const ae = document.activeElement;
+        otdShow(cur, { keepScroll: cur === O.cur, focus: ae && otdEl.contains(ae) ? '.otd-page' : null });
+      } else O.cur = cur;
+    }
+    renderOtdButton(true);
   };
   setInterval(otdDayCheck, 60 * 1000);
   window.addEventListener('focus', otdDayCheck);
@@ -9618,6 +9674,7 @@
     }
     S.data = data;
     S.filter = null;
+    O.prevFilter = null; // an open On this day gives back nothing from the old timeline
     // Nothing picked or searched in the old timeline carries over.
     S.multi = new Set();
     S.search = '';
