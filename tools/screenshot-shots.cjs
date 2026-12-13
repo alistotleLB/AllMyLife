@@ -139,6 +139,17 @@ module.exports = [
   { name: '60-day-layer-months', check: true, steps: dayLayer(Date.UTC(1988, 0, 1), Date.UTC(2026, 0, 1)) },
   { name: '61-day-layer-beads', check: true, steps: dayLayer(Date.UTC(2014, 8, 1), Date.UTC(2015, 0, 1)) },
   { name: '62-day-layer-dark', check: true, dark: true, steps: dayLayer(Date.UTC(2014, 10, 28), Date.UTC(2015, 0, 3)) },
+  // On this day (1.11.0): the panel beside the timeline, its empty state, a small window, and imported posts.
+  { name: '63-on-this-day', check: true, steps: async (t) => { await t.key('f'); await t.ev(`__lifelineOnThisDay.open('03-14')`); await t.sleep(900); } },
+  { name: '64-on-this-day-empty', check: true, steps: async (t) => { await t.key('f'); await t.ev(`__lifelineOnThisDay.open('08-08')`); await t.sleep(900); } },
+  { name: '65-on-this-day-small', check: true, small: true, steps: async (t) => { await t.key('f'); await t.ev(`__lifelineOnThisDay.open('03-14')`); await t.sleep(900); } },
+  { name: '66-on-this-day-posts', check: true, steps: async (t) => {
+    await t.ev(`__lifelineImport.run(null, { categories: 'all' }).then((r) => r.ok)`);
+    await t.sleep(600);
+    await t.key('f');
+    await t.ev(`(() => { let best = ['01-01', 0]; for (let m = 1; m <= 12; m++) for (let d = 1; d <= 31; d++) { const md = String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0'); const r = __lifelineOnThisDay.find(md); if (r.years.length > best[1]) best = [md, r.years.length]; } __lifelineOnThisDay.open(best[0]); return best; })()`);
+    await t.sleep(1200);
+  } },
 ];
 
 // Adds two imported layers of made-up days (tests/day-layer.cjs makeDays, with pictures drawn here),

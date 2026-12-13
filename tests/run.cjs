@@ -2192,6 +2192,8 @@ function otdSeed(d) {
     ev('o_future', 'l_hobby', 'A plan for next week', '2026-12-20'),
     ev('o_past20', 'l_hobby', 'Carols at the Albert Hall', '2019-12-20'),
     ev('o_leap', 'l_hobby', 'Leap day party', '2016-02-29'),
+    ev('o_leaptrip', 'l_travel', 'Weekend in Bath', '2024-02-28', '2024-02-29'), // over 28 and 29 February: counts once
+    ev('o_fb2', 'l_fb', 'A late day from facebook', '2012-12-13', '', { source: { kind: 'facebook', part: 'posts', day: '2012-12-13' }, posts: [{ id: 'op3', time: '2012-12-13T23:10:00', text: 'Late post' }] }), // the 9th that day, behind "Show 3 more"
     ev('o_fb', 'l_fb', 'A day from facebook', '2014-12-13', '', { source: { kind: 'facebook', part: 'posts', day: '2014-12-13' }, posts: [{ id: 'op1', time: '2014-12-13T09:12:00', text: 'I left the kettle out because I still have to make tea tomorrow' }, { id: 'op2', time: '2014-12-13T18:40:00', text: 'Second post' }] }),
   );
   for (let i = 1; i <= 8; i++) d.events.push(ev(`o_busy${i}`, 'l_hobby', `Busy day, part ${i}`, '2012-12-13'));
@@ -2236,6 +2238,12 @@ async function onThisDayCheck() {
     const leap = feb.years.flatMap((g) => g.items).find((x) => x.id === 'o_leap');
     expect(leap && leap.date === '2016-02-29', 'on 28 February of a non-leap year, 29 February memories should show (under their own date)');
     expect(!ids(await find('02-28', '2028-12-13')).includes('o_leap'), 'in a leap year, 29 February memories should wait for 29 February');
+    const tripN = ids(feb).filter((x) => x === 'o_leaptrip').length;
+    const febN = await b.ev(`__lifelineOnThisDay.count('02-28', '${T0}')`);
+    expect(tripN === 1 && febN === feb.count, `a trip over 28 and 29 February shows ${tripN} times, and 28 February counts ${febN} on the lens bar against ${feb.count} in the panel`);
+    // "Add a memory" on 29 February before this year's: the most recent real 29 February.
+    const add29 = await b.ev(`__lifelineOnThisDay.addDay('2028-02-29', '2028-01-10')`);
+    expect(add29 === '2024-02-29', `"Add a memory" on 29 February 2028 (before it comes) starts on ${add29}, not 2024-02-29`);
 
     // 2. Read-only: nothing below may save or add an Undo step.
     await b.ev('__lifelineUndo.save()');
@@ -2290,9 +2298,22 @@ async function onThisDayCheck() {
     expect(panel.count === `${r.count} memories in ${r.years.length} years`, `the count reads "${panel.count}"`);
     expect(panel.ago === 'Last year · age 35', `the first year's line reads "${panel.ago}"`);
     expect(!panel.today && panel.play, 'on today, the panel should have Play these and no Today button');
-    expect(panel.more === 'Show 2 more', `a year with 8 memories should show 6, then "Show 2 more" (got "${panel.more}")`);
+    expect(panel.more === 'Show 3 more', `a year with 9 memories should show 6, then "Show 3 more" (got "${panel.more}")`);
     await pclick('[data-otd-more]');
-    expect(await b.ev(`[...document.querySelectorAll('#otdPanel .otd-year')].find((s) => s.querySelector('.otd-y').textContent === '2012').querySelectorAll('[data-otd-open]').length`) === 8, '"Show 2 more" did not show the other two');
+    const rows2012 = `[...document.querySelectorAll('#otdPanel .otd-year')].find((s) => s.querySelector('.otd-y').textContent === '2012').querySelectorAll('[data-otd-open]').length`;
+    expect(await b.ev(rows2012) === 9, '"Show 3 more" did not show the other three');
+    // Picked memories can't be deleted from the panel (it is read-only): Delete and Backspace do nothing there.
+    await b.ev(`__lifelineOnThisDay.multi(['o_market', 'o_keys']); document.querySelector('#otdPanel .otd-page').focus(); 1`);
+    await b.key('Delete');
+    await b.key('Backspace');
+    expect(await b.ev(`['o_market', 'o_keys'].every((id) => __lifelineUndo.data().events.some((e) => e.id === id))`), 'Delete in On this day deleted the picked memories');
+    await b.ev(`__lifelineOnThisDay.multi([]); 1`);
+    // The 9th (imported) memory opens in the day sheet; "‹ On this day" comes back with the year still open.
+    await pclick('[data-otd-open="o_fb2"]');
+    await b.waitFor(`!document.querySelector('#daySheet').hidden`, 3000).catch(() => { throw new Error('the 9th memory of a year did not open the day sheet'); });
+    await b.click('#daySheet [data-ds-otd]');
+    await b.waitFor(`__lifelineOnThisDay.state().shown`, 3000);
+    expect(await b.ev(rows2012) === 9 && await b.ev(`document.activeElement === document.querySelector('#otdPanel [data-otd-open="o_fb2"]')`), 'coming back from a day opened under "Show 3 more" closed the year or lost the keyboard');
     const s1 = await st();
     expect(s1.filter === `otd:${T0}` && s1.ids.includes('o_keys'), `the timeline highlight is "${s1.filter}"`);
     await b.waitFor(`(() => { const g = document.querySelector('#lanes [data-ev="o_keys"]'); return g && g.getAttribute('opacity') !== '0.16'; })()`, 3000).catch(() => { throw new Error('a memory from that day is faded on the timeline'); });
@@ -2344,6 +2365,13 @@ async function onThisDayCheck() {
     await b.waitFor(`!document.querySelector('#daySheet').hidden`, 3000);
     await b.key('Escape');
     await b.waitFor(`__lifelineOnThisDay.state().shown && document.querySelector('#daySheet').hidden`, 3000).catch(() => { throw new Error('Esc in a day opened from On this day did not go back to it'); });
+    // A memory, then quickly an imported day: the first one's card must not open over (and close) the day sheet.
+    await b.ev(`(() => { document.querySelector('[data-otd-open="o_keys"]').click(); document.querySelector('[data-otd-open="o_fb"]').click(); return 1; })()`);
+    await new Promise((res) => setTimeout(res, 900));
+    const race = await b.ev(`({ sheet: !document.querySelector('#daySheet').hidden, card: !!document.querySelector('#popover:not([hidden]) .ev-card'), s: __lifelineOnThisDay.state() })`);
+    expect(race.sheet && !race.card && race.s.open && race.s.back, `a memory then an imported day, clicked quickly: ${JSON.stringify(race)}`);
+    await b.key('Escape');
+    await b.waitFor(`__lifelineOnThisDay.state().shown && document.querySelector('#daySheet').hidden`, 3000);
     // The day sheet's ✕ ends both: one slot on the right.
     await pclick('[data-otd-open="o_fb"]');
     await b.waitFor(`!document.querySelector('#daySheet').hidden`, 3000);
@@ -2358,6 +2386,12 @@ async function onThisDayCheck() {
     const count = await b.ev(`document.querySelector('#player .pl-count').textContent`);
     const nIds = (await st()).ids.length;
     expect(new RegExp(`of ${nIds}\\b`).test(count), `Play these plays "${count}", not the day's ${nIds} memories`);
+    // The scope list says what is playing, and "Your whole life" switches to everything.
+    const scope = await b.ev(`(() => { const s = document.querySelector('#player .pl-scope'); return s.options[s.selectedIndex].textContent; })()`);
+    expect(scope === 'On this day: 13 December', `while playing On this day, the scope list says "${scope}"`);
+    await b.ev(`(() => { const s = document.querySelector('#player .pl-scope'); s.value = [...s.options].find((o) => o.textContent === 'Your whole life').value; s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
+    const all = await b.ev(`({ c: document.querySelector('#player .pl-count').textContent, otd: [...document.querySelector('#player .pl-scope').options].some((o) => /^On this day/.test(o.textContent)) })`);
+    expect(!new RegExp(`of ${nIds}\\b`).test(all.c) && all.otd, `"Your whole life" still plays "${all.c}" (On this day still offered: ${all.otd})`);
     await b.key('Escape');
     await b.waitFor(`document.querySelector('#player').hidden`, 3000);
 
@@ -2440,12 +2474,19 @@ async function onThisDayCheck() {
       const t2 = performance.now();
       __lifelineOnThisDay.open('12-13', '2026-12-13');
       const open = performance.now() - t2;
-      return { first, each, open, n: __lifelineOnThisDay.state().count };
+      // Real steps in the panel, as → does them (list, count, highlight and lens bar).
+      const next = () => document.querySelector('#otdPanel [data-otd-step="1"]');
+      const t3 = performance.now();
+      for (let i = 0; i < 30; i++) next().click();
+      const step = (performance.now() - t3) / 30;
+      return { first, each, open, step, n: __lifelineOnThisDay.state().count };
     })()`);
     expect(t.n > 10, `with 36,000 memories, 13 December found only ${t.n}`);
     expect(t.first < 1500, `building the On this day index for 36,000 memories took ${Math.round(t.first)} ms`);
     expect(t.each < 25, `each day took ${t.each.toFixed(1)} ms to look up with 36,000 memories`);
     expect(t.open < 800, `opening the panel took ${Math.round(t.open)} ms with 36,000 memories`);
+    expect(t.step < 60, `each step to the next day took ${t.step.toFixed(1)} ms with 36,000 memories`);
+    console.log(`    On this day with 36,000 memories: open ${Math.round(t.open)} ms, a step ${t.step.toFixed(1)} ms`);
   }, {
     tweak: (d) => {
       d.layers.push({ id: 'l_many', name: 'Many days', color: '#6b7fd7', kind: 'moment' });

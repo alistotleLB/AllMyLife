@@ -3022,6 +3022,21 @@
       : '';
   }
 
+  // Only what a highlight changes (On this day steps through days this way: no recounting).
+  function renderLensState() {
+    const on = colorOn();
+    const chips = $$('#colorChips [data-code]');
+    chips.forEach((c) => {
+      c.classList.toggle('on', c.dataset.code === on);
+      c.setAttribute('aria-pressed', String(c.dataset.code === on));
+    });
+    const more = $('#colorChips [data-more]');
+    if (more) more.classList.toggle('on', chips.some((c) => c.hidden && c.classList.contains('on')));
+    $('#peopleBtn').classList.toggle('on', !!(S.filter && S.filter.type === 'person'));
+    $('#tagsBtn').classList.toggle('on', !!(S.filter && S.filter.type === 'tag'));
+    renderOtdButton();
+  }
+
   // Chips that don't fit go behind "+N more", which opens the full list.
   function fitChips() {
     const box = $('#colorChips');
@@ -3037,6 +3052,11 @@
       chips[i].hidden = true;
       hidden++;
       more.textContent = `+${hidden} more`;
+    }
+    more.removeAttribute('aria-label');
+    if (box.scrollWidth > box.clientWidth + 1) {
+      more.textContent = `+${hidden}`; // a timeline narrowed by a panel
+      more.setAttribute('aria-label', `${hidden} more color codes`);
     }
     // Keep the highlighted chip in view.
     const on = chips.find((c) => c.classList.contains('on'));
@@ -7091,7 +7111,8 @@
     }
   }
 
-  async function focusEvent(id) {
+  // still: asked again once the glide ends; false leaves the card closed (its caller moved on meanwhile).
+  async function focusEvent(id, still = null) {
     const ev = eventById(id);
     if (!ev) return;
     closePopover();
@@ -7116,6 +7137,7 @@
       target = { start: ex.a - pad, end: ex.b + pad };
     }
     if (!(await animateTo(target))) return; // you scrolled or zoomed away meanwhile
+    if (still && !still()) return;
     S.keepEv = id;
     render();
     const el = lanesSvg.querySelector(`[data-ev="${CSS.escape(id)}"] .shape`);
@@ -7173,7 +7195,9 @@
     if (back && Number.isFinite(back.start) && Number.isFinite(back.end)) animateTo(back);
   }
   function drawPlayerFrame() {
+    if (PL.sc && PL.sc.filter && PL.sc.filter.type === 'otd') PL.otdSc = PL.sc; // kept while you switch scopes
     const scopes = [{ label: 'Your whole life', sc: {} }]
+      .concat(PL.otdSc ? [{ label: `On this day: ${otdDateLabel(PL.otdSc.filter.id, '')}`, sc: PL.otdSc }] : [])
       .concat(sortedChapters().map((c) => ({ label: `Chapter: ${c.name}`, sc: { chapter: c.id } })))
       .concat(peopleWithMemories().map((p) => ({ label: `With ${p.name}`, sc: { filter: { type: 'person', id: p.id } } })))
       .concat(S.data.layers.filter((l) => !l.hidden).map((l) => ({ label: `Layer: ${l.name}`, sc: { layer: l.id } })));
@@ -7708,7 +7732,12 @@
     const md = date.slice(5);
     const y = today.slice(0, 4);
     let list = map.get(md) || [];
-    if (md === '02-28' && !isLeapYear(+y)) list = list.concat(map.get('02-29') || []);
+    if (md === '02-28' && !isLeapYear(+y)) {
+      // A trip over 28 and 29 February counts once a year (on the 28th).
+      const key = (x) => `${x.ev ? 'e' : 'c'}${(x.ev || x.ch).id}|${x.date.slice(0, 4)}`;
+      const seen = new Set(list.map(key));
+      list = list.concat((map.get('02-29') || []).filter((x) => !seen.has(key(x))));
+    }
     return list.filter((x) => x.date.slice(0, 4) < y);
   }
   const otdCount = (date, today) => otdList(date, today).length;
@@ -7735,8 +7764,7 @@
       const y = +x.date.slice(0, 4);
       let g = byYear.get(y);
       if (!g) byYear.set(y, (g = []));
-      const o = x.ev || x.ch;
-      if (!g.some((z) => (z.ev || z.ch) === o)) g.push(x); // a trip over 28 and 29 February shows once
+      g.push(x); // otdList already counts a trip over 28 and 29 February once
     }
     const ids = new Set();
     const years = [...byYear.keys()].sort((a, b) => b - a).map((y) => {
@@ -7873,7 +7901,7 @@
     O.claim = false;
     const live = `${otdDateLabel(date, O.today)}: ${O.res.count ? `${plural(O.res.count, 'memory', 'memories')} in ${plural(O.res.years.length, 'year', 'years')}` : 'no memories'}`;
     if (otdLive.textContent !== live) otdLive.textContent = live;
-    renderLensBar();
+    renderLensState(); // only the highlight changed: no recount of colours, people and tags
     renderFilterBar();
     requestRender();
     if (focus) {
@@ -7935,7 +7963,8 @@
     const ev = eventById(id);
     if (!ev) return;
     const page = $('.otd-page', otdEl);
-    O.back = { date: O.cur, scroll: page ? page.scrollTop : 0, id };
+    stopAnim(); // a glide to a memory clicked just before stops here (its card would close this sheet)
+    O.back = { date: O.cur, from: O.cur, more: new Set(O.more), scroll: page ? page.scrollTop : 0, id };
     otdEl.hidden = true;
     openDaySheet(id, { fromOtd: true });
     const ex = extent(ev);
@@ -7950,9 +7979,11 @@
     if (!O.open || !back) return;
     O.back = null;
     closeDaySheet({ toOtd: true });
-    O.cur = '';
+    // The years opened with "Show N more" stay open, so the row to come back to is still there
+    // (unless midnight moved the panel to another day meanwhile).
+    O.cur = back.date;
+    O.more = back.date === back.from ? back.more : new Set();
     otdShow(back.date);
-    O.more = new Set();
     $('.otd-page', otdEl).scrollTop = back.scroll;
     const row = $(`[data-otd-open="${CSS.escape(back.id)}"]`, otdEl);
     (row || $('.otd-page', otdEl)).focus({ preventScroll: true });
@@ -7976,7 +8007,12 @@
       const ev = eventById(b.dataset.otdOpen);
       if (!ev) return;
       if (isSheetDay(ev)) otdToSheet(ev.id);
-      else focusEvent(ev.id); // the timeline glides to it and its card opens; the panel stays
+      else {
+        // The timeline glides to it and its card opens; the panel stays. Not if, meanwhile, the panel
+        // closed, went to another day or gave its slot to a day sheet.
+        const cur = O.cur;
+        focusEvent(ev.id, () => O.open && !otdEl.hidden && !S.sheet && O.cur === cur);
+      }
     }));
     $$('[data-otd-ch]', otdEl).forEach((b) => b.addEventListener('click', () => {
       const c = chapterById(b.dataset.otdCh);
@@ -7998,7 +8034,14 @@
     $$('[data-otd-go]', otdEl).forEach((b) => b.addEventListener('click', () => otdShow(b.dataset.otdGo, { focus: '.otd-page' })));
     const add = $('[data-otd-add]', otdEl);
     // A day still to come this year starts the new memory on its date last year (never a future day).
-    if (add) add.addEventListener('click', () => openEventForm(null, { start: O.cur <= O.today ? O.cur : otdNorm(O.cur, String(+O.today.slice(0, 4) - 1)) }, null));
+    // 29 February goes to the most recent year that had one.
+    if (add) add.addEventListener('click', () => openEventForm(null, { start: otdAddDay(O.cur, O.today) }, null));
+  }
+  function otdAddDay(cur, today) {
+    if (cur <= today) return cur;
+    let y = +today.slice(0, 4) - 1;
+    if (cur.slice(5) === '02-29') while (!isLeapYear(y)) y--;
+    return otdNorm(cur, String(y));
   }
   // Today's count for the lens-bar button. While the panel is closed, a change to the timeline
   // (every edit commits) counts again a moment later, not on every commit.
@@ -8083,6 +8126,9 @@
       back: !!O.back,
       filter: S.filter ? `${S.filter.type}:${S.filter.id}` : '',
     }),
+    count: (md, today) => otdCount(`${today.slice(0, 4)}-${md}`, today), // what the lens-bar button counts
+    addDay: otdAddDay,
+    multi: (ids) => setMulti(ids),
   };
 
   // ═══════════════════════════════════════════════════════════ chapters
@@ -10504,7 +10550,7 @@
       stepDaySheet(e.key === 'ArrowLeft' ? -1 : 1);
       return;
     }
-    if ((e.key === 'Delete' || e.key === 'Backspace') && S.multi.size && pop.hidden) {
+    if ((e.key === 'Delete' || e.key === 'Backspace') && S.multi.size && pop.hidden && !otdEl.contains(e.target)) {
       e.preventDefault();
       deleteMany(selectedEvents());
       return;
