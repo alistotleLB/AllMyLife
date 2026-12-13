@@ -2,6 +2,14 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. A fix-only release raises the last number, new features raise the middle one, and a big change, such as a new saved-file layout that older versions can't open, raises the first. 1.0.0 is the first Windows app published on GitHub.
 
+## 1.9.0 (13 December 2026)
+
+- Big Facebook imports: thousands of photos come in without leaving a white window.
+- Bigger timelines: LifeLine holds about twice as many memories and saves without pausing.
+- Quicker start: LifeLine opens fast, even after a cancelled import.
+- Clear help when stuck: if LifeLine stops responding, it says so and offers Wait or Reopen.
+- General performance and stability improvements.
+
 ## 1.8.0 (11 December 2026)
 
 - Facebook import: ⋯ → Import from Facebook… brings your posts, photos and videos onto your timeline.
