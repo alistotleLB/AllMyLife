@@ -873,7 +873,11 @@
     if (f.type === 'tag') return evTags(ev).includes(f.id);
     if (f.type === 'color') return evCodeIds(ev).includes(f.id);
     // On this day: that day's memories (the panel says what and why, so there is no filter bar).
-    if (f.type === 'otd') return (O.res && O.res.date === f.id ? O.res : otdFor(f.id, O.today || todayFileStamp())).ids.has(ev.id);
+    // The filter carries the day's ids (worked out once), so this stays a lookup for every memory.
+    if (f.type === 'otd') {
+      if (!f.ids) f.ids = (O.res && O.res.date === f.id ? O.res : otdFor(f.id, O.today || todayFileStamp())).ids;
+      return f.ids.has(ev.id);
+    }
     return true;
   }
 
@@ -6762,6 +6766,12 @@
   function setFilter(f) {
     const same = S.filter && f && S.filter.type === f.type && S.filter.id === f.id;
     S.filter = same ? null : f;
+    // With On this day open, the highlight you pick replaces the one from before it opened, and
+    // turning yours off gives back the day's.
+    if (O.open) {
+      O.prevFilter = null;
+      if (!S.filter) S.filter = otdFilter();
+    }
     closePopover();
     renderLensBar();
     renderFilterBar();
@@ -6771,7 +6781,9 @@
   function renderFilterBar() {
     const f = S.filter;
     let html = '';
-    if (f && f.type === 'otd') {
+    // On this day's own highlight has no bar (the panel says what and why); a search over it does.
+    const otd = !!(f && f.type === 'otd');
+    if (otd && !S.search.trim()) {
       filterBar.hidden = true;
       return;
     }
@@ -6793,7 +6805,7 @@
       if (!c) S.filter = null;
       else html = `<span class="fb-who"><i class="fb-dot" style="background:${c.hex}"></i>${esc(c.name)}</span><span class="fb-sub">${plural(n, 'memory', 'memories')}</span>`;
     }
-    if (!S.filter) {
+    if (!S.filter || otd) {
       // A search fades the rest of the timeline: say so, with a way to see the matches and a way out.
       const q = S.search.trim();
       if (!q) {
@@ -6813,11 +6825,11 @@
   filterBar.addEventListener('click', (e) => {
     const b = e.target.closest('[data-fb]');
     if (!b) return;
-    if (b.dataset.fb === 'clear') S.filter ? setFilter(null) : clearSearch();
+    if (b.dataset.fb === 'clear') S.filter && S.filter.type !== 'otd' ? setFilter(null) : clearSearch();
     else if (b.dataset.fb === 'play') playLife({ filter: S.filter });
     else if (b.dataset.fb === 'fit') {
       // A filter fits to its memories; a search alone fits to the ones it leaves unfaded.
-      const evs = S.data.events.filter((ev) => ev.start && (S.filter ? filterHit(ev) : !isDimmed(ev)));
+      const evs = S.data.events.filter((ev) => ev.start && (S.filter && S.filter.type !== 'otd' ? filterHit(ev) : !isDimmed(ev)));
       if (!evs.length) return;
       const a = Math.min(...evs.map((ev) => extent(ev).a));
       const z = Math.max(...evs.map((ev) => extent(ev).b));
@@ -7725,9 +7737,9 @@
   // Did this chapter or period certainly cover day t (its latest possible start is on or before it,
   // its earliest possible end on or after it)? Something still going on covers up to today.
   const coversDay = (c, t, todayMs) => c.lo <= t && t <= Math.min(c.hi, todayMs);
-  // What is dated on this month-day in earlier years (never this year, so never the future), with
-  // 29 February on 28 February when this year has no 29 February.
-  function otdList(date, today) {
+  // What is dated on this month-day in any year, with 29 February on 28 February when this year has
+  // no 29 February.
+  function otdAll(date, today) {
     const { map } = otdIndex();
     const md = date.slice(5);
     const y = today.slice(0, 4);
@@ -7738,8 +7750,12 @@
       const seen = new Set(list.map(key));
       list = list.concat((map.get('02-29') || []).filter((x) => !seen.has(key(x))));
     }
-    return list.filter((x) => x.date.slice(0, 4) < y);
+    return list;
   }
+  // Earlier years only (never this year, so never the future).
+  const otdList = (date, today) => otdAll(date, today).filter((x) => x.date.slice(0, 4) < today.slice(0, 4));
+  // The memories dated this day this year: they show here from next year.
+  const otdThisYear = (date, today) => new Set(otdAll(date, today).filter((x) => x.ev && x.date.slice(0, 4) === today.slice(0, 4)).map((x) => x.ev.id)).size;
   const otdCount = (date, today) => otdList(date, today).length;
   const otdTime = (x) => (x.ev ? String((postsOf(x.ev).map((p) => p.time).filter(Boolean).sort()[0] || '').slice(11)) : '');
   // "Last year", "12 years ago" (only earlier years ever show).
@@ -7849,7 +7865,7 @@
     const prev = otdNorm(msToD(dStart(date) - DAY, 'd'), today);
     const next = otdNorm(msToD(dStart(date) + DAY, 'd'), today);
     const nEv = r.ids.size;
-    const count = r.count ? `${plural(r.count, 'memory', 'memories')} in ${plural(r.years.length, 'year', 'years')}` : 'No memories on this day';
+    const count = r.count ? `${plural(r.count, 'memory', 'memories')} in ${plural(r.years.length, 'year', 'years')}` : 'Nothing from earlier years';
     let body;
     if (r.years.length) {
       body = r.years.map((g) => {
@@ -7863,10 +7879,15 @@
     } else {
       const near = otdNearest(date, today);
       const label = otdDateLabel(date, '');
-      body = `<div class="otd-empty"><p class="otd-empty-h">Nothing is dated ${esc(label)} yet</p>
-        <p class="otd-empty-p">Only memories with a full date (day, month and year) can show here. A memory dated by its year or month alone has no day to match.</p>
+      const now = otdThisYear(date, today);
+      // What you added this year waits for next year; so does its "Add" button (it would add one more).
+      const why = now
+        ? `${now === 1 ? 'One memory is' : `${now} memories are`} dated ${esc(label)} this year. ${now === 1 ? 'It' : 'They'} will show here from next year.`
+        : 'Only memories with a full date (day, month and year) can show here. A memory dated by its year or month alone has no day to match.';
+      body = `<div class="otd-empty"><p class="otd-empty-h">Nothing from earlier years on ${esc(label)}</p>
+        <p class="otd-empty-p">${why}</p>
         ${near.length ? `<p class="otd-near-l">Nearest days with memories</p><div class="otd-near">${near.map((x) => `<button type="button" class="btn small" data-otd-go="${x.date}">${esc(otdDateLabel(x.date, today))} · ${plural(x.n, 'memory', 'memories')}</button>`).join('')}</div>` : ''}
-        <button type="button" class="btn primary otd-add" data-otd-add>${date === today ? 'Add a memory for today' : `Add a memory on ${esc(label)}`}</button></div>`;
+        ${now ? '' : `<button type="button" class="btn primary otd-add" data-otd-add>${date === today ? 'Add a memory for today' : `Add a memory on ${esc(label)}`}</button>`}</div>`;
     }
     return `<header class="ds-head otd-head">
         <div class="ds-top otd-top">
@@ -7884,6 +7905,13 @@
       </header>
       <div class="ds-page otd-page" tabindex="-1">${body}</div>`;
   }
+  // The day's highlight, with its ids (so fading a memory is a lookup).
+  const otdFilter = () => (O.res && O.res.ids.size ? { type: 'otd', id: O.res.date, ids: O.res.ids } : null);
+  // One highlight at a time: this day's, unless a person, tag or colour was picked while the panel is open.
+  function otdTakeHighlight() {
+    if (O.claim || !S.filter || S.filter.type === 'otd') S.filter = otdFilter();
+    O.claim = false;
+  }
   // Draws the day: the list, its count, the faded timeline and the lens bar, all in the same frame.
   function otdShow(date, { focus = null, keepScroll = false } = {}) {
     if (date !== O.cur) O.more = new Set();
@@ -7896,10 +7924,8 @@
     otdEl.hidden = false;
     wireOnThisDay();
     $('.otd-page', otdEl).scrollTop = top;
-    // One highlight at a time: this day's, unless a person, tag or colour was picked while the panel is open.
-    if (O.claim || !S.filter || S.filter.type === 'otd') S.filter = O.res.ids.size ? { type: 'otd', id: date } : null;
-    O.claim = false;
-    const live = `${otdDateLabel(date, O.today)}: ${O.res.count ? `${plural(O.res.count, 'memory', 'memories')} in ${plural(O.res.years.length, 'year', 'years')}` : 'no memories'}`;
+    otdTakeHighlight();
+    const live = `${otdDateLabel(date, O.today)}: ${O.res.count ? `${plural(O.res.count, 'memory', 'memories')} in ${plural(O.res.years.length, 'year', 'years')}` : 'nothing from earlier years'}`;
     if (otdLive.textContent !== live) otdLive.textContent = live;
     renderLensState(); // only the highlight changed: no recount of colours, people and tags
     renderFilterBar();
@@ -7911,6 +7937,7 @@
   }
   // Opens on today (or the day given); never opens by itself.
   function openOnThisDay(date, today) {
+    if (T.on) return; // the tour's card would cover it
     today = otdDay(today) || todayFileStamp();
     date = otdNorm(otdDay(date) || today, today);
     if (O.open && O.back && S.sheet) {
@@ -7944,8 +7971,8 @@
     if (!S.filter || S.filter.type === 'otd') S.filter = O.prevFilter;
     O.prevFilter = null;
     otdLive.textContent = '';
+    renderFilterBar(); // first: it drops a highlight whose person, tag or colour has gone
     renderLensBar();
-    renderFilterBar();
     requestRender();
     if (restoreFocus && had) {
       const back = O.opener && O.opener.isConnected && !otdEl.contains(O.opener) && O.opener.offsetParent !== null ? O.opener : null;
@@ -7989,9 +8016,18 @@
     (row || $('.otd-page', otdEl)).focus({ preventScroll: true });
   }
   // After any change (an edit, an undo): the panel shows the day as the timeline now has it.
+  // Behind a day sheet opened from it, only the day's results (and so the highlight) are worked out again.
   function refreshOnThisDay() {
-    if (!O.open || otdEl.hidden) return;
+    if (!O.open) return;
     if (otdIndex().key === O.stamp && otdCache.data === S.data) return;
+    if (otdEl.hidden) {
+      O.res = otdFor(O.cur, O.today);
+      O.stamp = otdIndex().key;
+      otdTakeHighlight();
+      renderLensState();
+      requestRender();
+      return;
+    }
     const ae = document.activeElement;
     const sel = ae && otdEl.contains(ae) ? ['data-otd-open', 'data-otd-ch', 'data-otd-step', 'data-otd-more'].map((a) => (ae.hasAttribute(a) ? `[${a}="${CSS.escape(ae.getAttribute(a))}"]` : '')).find(Boolean) || '.otd-page' : null;
     otdShow(O.cur, { focus: sel, keepScroll: true });
@@ -8002,7 +8038,7 @@
     const today = $('[data-otd-today]', otdEl);
     if (today) today.addEventListener('click', () => otdShow(O.today, { focus: '[data-otd-step="1"]' }));
     const play = $('[data-otd-play]', otdEl);
-    if (play) play.addEventListener('click', () => playLife({ filter: { type: 'otd', id: O.cur } }));
+    if (play) play.addEventListener('click', () => playLife({ filter: otdFilter() }));
     $$('[data-otd-open]', otdEl).forEach((b) => b.addEventListener('click', () => {
       const ev = eventById(b.dataset.otdOpen);
       if (!ev) return;
@@ -8043,33 +8079,14 @@
     if (cur.slice(5) === '02-29') while (!isLeapYear(y)) y--;
     return otdNorm(cur, String(y));
   }
-  // Today's count for the lens-bar button. While the panel is closed, a change to the timeline
-  // (every edit commits) counts again a moment later, not on every commit.
-  let otdBtnN = { key: '', data: null, n: 0 };
-  let otdBtnTimer = 0;
-  function otdButtonCount(today) {
-    if (otdBtnN.data === S.data && otdBtnN.key === `${otdKey()}|${today}`) return otdBtnN.n;
-    if (otdBtnN.data === S.data && !O.open && otdBtnN.key.endsWith(`|${today}`)) {
-      clearTimeout(otdBtnTimer);
-      otdBtnTimer = setTimeout(() => {
-        otdBtnTimer = 0;
-        if (S.data) renderOtdButton(true);
-      }, 600);
-      return otdBtnN.n;
-    }
-    return otdButtonCountNow(today);
-  }
-  function otdButtonCountNow(today) {
-    const n = otdCount(today, today);
-    otdBtnN = { key: `${otdIndex().key}|${today}`, data: S.data, n };
-    return n;
-  }
   // The lens-bar button: shown with a count when today has memories (checked again when the date changes).
-  function renderOtdButton(now) {
+  // The index is kept until the timeline changes, so counting is a lookup (a rebuild after an edit
+  // takes 15-20 ms with 36,000 memories).
+  function renderOtdButton() {
     const btn = $('#otdBtn');
     if (!btn) return;
     const today = todayFileStamp();
-    const n = now === true ? otdButtonCountNow(today) : otdButtonCount(today);
+    const n = otdCount(today, today);
     btn.hidden = !n && !O.open;
     $('#otdCount').textContent = n || '';
     btn.classList.toggle('on', O.open);
@@ -8092,7 +8109,7 @@
         otdShow(cur, { keepScroll: cur === O.cur, focus: ae && otdEl.contains(ae) ? '.otd-page' : null });
       } else O.cur = cur;
     }
-    renderOtdButton(true);
+    renderOtdButton();
   };
   setInterval(otdDayCheck, 60 * 1000);
   window.addEventListener('focus', otdDayCheck);
@@ -10510,10 +10527,6 @@
         menu.hidden = true;
         return;
       }
-      if (O.open) {
-        closeOnThisDay();
-        return;
-      }
       // Esc closes the import only from the drawer or a From/To edge; elsewhere it clears a search, selection or filter.
       const fbiAe = document.activeElement;
       if (FB.open && (fbiEl.contains(fbiAe) || !!(fbiAe && fbiAe.closest && fbiAe.closest('[data-fbi-edge]')))) {
@@ -10523,6 +10536,10 @@
       // A search goes first (even with the box closed and unfocused), then the picked memories, then a filter.
       if (document.activeElement === searchIn || !searchResults.hidden || S.search.trim()) {
         clearSearch();
+        return;
+      }
+      if (O.open) {
+        closeOnThisDay();
         return;
       }
       if (S.multi.size) {
@@ -10583,6 +10600,7 @@
       case 't':
       case 'T':
         e.preventDefault();
+        if (T.on) break; // not during the tour
         if (O.open && !otdEl.hidden) $('.otd-page', otdEl).focus({ preventScroll: true });
         else openOnThisDay();
         break;
@@ -10822,6 +10840,8 @@
     T.evId = null;
     T.key = '';
     if (!pop.hidden) closePopover(); // saves an open form
+    if (S.sheet) closeDaySheet(); // the tour's card goes where these sit (and ends On this day waiting behind it)
+    closeOnThisDay({ restoreFocus: false });
     if (!T.raf) T.raf = requestAnimationFrame(tourFrame);
     tourGo('add');
   }

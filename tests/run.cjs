@@ -2197,6 +2197,11 @@ function otdSeed(d) {
     ev('o_fb', 'l_fb', 'A day from facebook', '2014-12-13', '', { source: { kind: 'facebook', part: 'posts', day: '2014-12-13' }, posts: [{ id: 'op1', time: '2014-12-13T09:12:00', text: 'I left the kettle out because I still have to make tea tomorrow' }, { id: 'op2', time: '2014-12-13T18:40:00', text: 'Second post' }] }),
   );
   for (let i = 1; i <= 8; i++) d.events.push(ev(`o_busy${i}`, 'l_hobby', `Busy day, part ${i}`, '2012-12-13'));
+  d.events.push(ev('o_onlynow', 'l_hobby', 'Only this year', '2026-03-03')); // 3 March: nothing in earlier years
+  // The real today's month-day last year, so the lens-bar button and the midnight move always have something.
+  const now = new Date();
+  const md = `${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  d.events.push(ev('o_realtoday', 'l_hobby', 'A year ago today', `${now.getFullYear() - 1}-${md === '02-29' ? '02-28' : md}`));
 }
 async function onThisDayCheck() {
   const T0 = '2026-12-13';
@@ -2263,8 +2268,21 @@ async function onThisDayCheck() {
     expect(await b.ev(`document.querySelector('#otdPanel').hidden && !document.querySelector('#otdPanel').contains(document.activeElement)`), 'the panel stayed, or kept the keyboard, after Esc');
     // The lens-bar button shows only when today has memories, with the count.
     const nToday = (await find(realToday.slice(5), realToday)).count;
-    const btn = await b.ev(`({ hidden: document.querySelector('#otdBtn').hidden, n: document.querySelector('#otdCount').textContent })`);
-    expect(btn.hidden === !nToday && (nToday ? btn.n === String(nToday) : true), `the lens-bar button shows ${JSON.stringify(btn)} for ${nToday} memories today`);
+    const btnNow = () => b.ev(`({ hidden: document.querySelector('#otdBtn').hidden, n: document.querySelector('#otdCount').textContent })`);
+    const btn = await btnNow();
+    expect(nToday > 0 && !btn.hidden && btn.n === String(nToday), `the lens-bar button shows ${JSON.stringify(btn)} for ${nToday} memories today`);
+    // An edit with the panel closed counts again at once (these do add Undo steps: counted back below).
+    const md0 = realToday.slice(5) === '02-29' ? '02-28' : realToday.slice(5);
+    await b.ev(`__lifelineUndo.change((d) => { d.events.push({ id: 'o_today2', layerId: 'l_hobby', title: 'Two years ago today', start: '${+realToday.slice(0, 4) - 2}-${md0}', end: '', photos: [], links: [], notes: '' }); }, 'Add'); 1`);
+    await b.ev('new Promise((r) => requestAnimationFrame(() => r(1)))');
+    expect((await btnNow()).n === String(nToday + 1), `after adding a memory on today's date, the lens-bar button says ${(await btnNow()).n}, not ${nToday + 1}`);
+    await b.ev('__lifelineUndo.undo(); 1');
+    await b.ev('new Promise((r) => requestAnimationFrame(() => r(1)))');
+    expect((await btnNow()).n === String(nToday), 'after undoing that memory, the lens-bar button did not count back');
+    await b.ev('__lifelineUndo.save()');
+    const steps1 = await b.ev('__lifelineUndo.steps().past');
+    const stamp1 = await b.ev('__lifelineUndo.data().updatedAt');
+    const mtime1 = fs.statSync(path.join(dir, 'lifeline.json')).mtimeMs;
     // ⋯ → On this day.
     await b.click('#menuBtn');
     await b.click('#menu [data-act="otd"]');
@@ -2397,9 +2415,9 @@ async function onThisDayCheck() {
 
     // Nothing so far saved or added an Undo step.
     await new Promise((res) => setTimeout(res, 1200));
-    expect((await b.ev('__lifelineUndo.steps().past')) === steps0, 'On this day added an Undo step');
-    expect((await b.ev('__lifelineUndo.data().updatedAt')) === stamp0, 'On this day changed the timeline');
-    expect(fs.statSync(path.join(dir, 'lifeline.json')).mtimeMs === mtime0, 'On this day saved the file');
+    expect((await b.ev('__lifelineUndo.steps().past')) === steps1, 'On this day added an Undo step');
+    expect((await b.ev('__lifelineUndo.data().updatedAt')) === stamp1, 'On this day changed the timeline');
+    expect(fs.statSync(path.join(dir, 'lifeline.json')).mtimeMs === mtime1, 'On this day saved the file');
 
     // 8. The empty state: why, the nearest days, and "Add a memory for today".
     let empty = null;
@@ -2410,7 +2428,7 @@ async function onThisDayCheck() {
     expect(empty, 'the test life has no empty day to try');
     await b.ev(`__lifelineOnThisDay.open('${empty.slice(5)}', '${empty}'); 1`);
     const e = await b.ev(`(() => { const p = document.querySelector('#otdPanel'); return { h: (p.querySelector('.otd-empty-h') || {}).textContent || '', why: (p.querySelector('.otd-empty-p') || {}).textContent || '', near: p.querySelectorAll('[data-otd-go]').length, add: (p.querySelector('[data-otd-add]') || {}).textContent || '', play: !!p.querySelector('[data-otd-play]') }; })()`);
-    expect(/^Nothing is dated \d+ [A-Z][a-z]+ yet$/.test(e.h) && /year or month/.test(e.why), `the empty state reads "${e.h}" / "${e.why}"`);
+    expect(/^Nothing from earlier years on \d+ [A-Z][a-z]+$/.test(e.h) && /year or month/.test(e.why), `the empty state reads "${e.h}" / "${e.why}"`);
     expect(e.near > 0 && e.add === 'Add a memory for today' && !e.play, `the empty state: ${JSON.stringify(e)}`);
     await pclick('[data-otd-go]');
     expect((await st()).count > 0, 'a nearest day had nothing on it');
@@ -2458,6 +2476,89 @@ async function onThisDayCheck() {
     await b.waitFor(`!__lifelineOnThisDay.state().ids.includes('o_fb')`, 3000).catch(() => { throw new Error('hiding a layer left its memories in On this day'); });
     const s9 = await st();
     expect(s9.open && s9.filter === `otd:${T0}` && s9.date === T0, `after the changes On this day shows ${JSON.stringify(s9)}`);
+    await b.ev('__lifelineUndo.undo(); 1');
+    await b.waitFor(`__lifelineOnThisDay.state().ids.includes('o_fb')`, 3000);
+
+    // 10. Behind a day sheet opened from it, a change still moves the highlight (not the old day's results).
+    await pclick('[data-otd-open="o_fb"]');
+    await b.waitFor(`!document.querySelector('#daySheet').hidden`, 3000);
+    await b.ev(`__lifelineUndo.change((d) => { d.events = d.events.filter((e) => e.id !== 'o_keys'); }, 'Delete'); 1`);
+    const s10 = await st();
+    expect(!s10.shown && s10.back && !s10.ids.includes('o_keys') && s10.filter === `otd:${T0}`, `behind the day sheet, a deleted memory stays in the highlight: ${JSON.stringify(s10)}`);
+    expect(await b.ev(`(() => { const g = document.querySelector('#lanes [data-ev="o_keys"]'); return !g; })()`), 'the deleted memory is still drawn');
+    await b.ev('__lifelineUndo.undo(); 1');
+    await b.key('Escape');
+    await b.waitFor(`__lifelineOnThisDay.state().shown && __lifelineOnThisDay.state().ids.includes('o_keys')`, 3000).catch(() => { throw new Error('after undo behind the day sheet, On this day came back without the memory'); });
+
+    // 11. Highlights picked while it is open: turning yours off gives back the day's (and the one from
+    // before it opened is not given back on close); a highlight whose person is gone lights nothing.
+    await b.ev(`document.querySelector('[data-otd-close]').click(); 1`);
+    await b.click('#peopleBtn');
+    await b.click('#popover .lens-pop [data-id] [data-pick]');
+    await b.ev(`__lifelineOnThisDay.open('12-13', '${T0}'); 1`);
+    await b.click('#peopleBtn');
+    await b.click('#popover .lens-pop [data-id] [data-pick]');
+    await b.ev(`(document.querySelector('#filterBar [data-fb="clear"]').click(), 1)`);
+    const s11 = await st();
+    expect(s11.filter === `otd:${T0}` && await b.ev(`document.querySelector('#filterBar').hidden`), `turning a person off with the panel open left the highlight "${s11.filter}"`);
+    await b.ev(`document.querySelector('[data-otd-close]').click(); 1`);
+    expect((await st()).filter === '', `closing On this day gave back a highlight you had turned off: "${(await st()).filter}"`);
+    await b.click('#peopleBtn');
+    await b.click('#popover .lens-pop [data-id] [data-pick]');
+    const pid = (await st()).filter.slice(7);
+    await b.ev(`__lifelineOnThisDay.open('12-13', '${T0}'); 1`);
+    await b.ev(`__lifelineUndo.change((d) => { d.people = d.people.filter((p) => p.id !== '${pid}'); }, 'Delete'); 1`);
+    await b.ev(`document.querySelector('[data-otd-close]').click(); 1`);
+    expect((await st()).filter === '' && !(await b.ev(`document.querySelector('#peopleBtn').classList.contains('on')`)), 'after deleting the highlighted person, the People button stays lit');
+    await b.ev('__lifelineUndo.undo(); 1');
+
+    // 12. Esc with a search open clears the search first; the panel stays. The search bar shows over it.
+    await b.ev(`__lifelineOnThisDay.open('12-13', '${T0}'); 1`);
+    await b.ev(`(() => { const s = document.querySelector('#search'); s.value = 'keys'; s.dispatchEvent(new Event('input')); return 1; })()`);
+    await b.waitFor(`!document.querySelector('#filterBar').hidden && /Search: keys/.test(document.querySelector('#filterBar').textContent)`, 3000).catch(() => { throw new Error('a search with On this day open shows no search bar'); });
+    await b.ev(`document.querySelector('#otdPanel .otd-page').focus(); 1`);
+    await b.key('Escape');
+    const s12 = await st();
+    expect(s12.shown && (await b.ev(`document.querySelector('#search').value`)) === '' && s12.filter === `otd:${T0}`, `Esc with a search open: ${JSON.stringify(s12)}`);
+    expect(await b.ev(`document.querySelector('#filterBar').hidden`), 'the search bar stayed after the search was cleared');
+    await b.key('Escape');
+    expect(!(await st()).open, 'the second Esc did not close On this day');
+
+    // 13. The tour closes the panel, and T does nothing while it is on.
+    await b.ev(`__lifelineOnThisDay.open('12-13', '${T0}'); 1`);
+    await b.ev('__lifelineTour.start(); 1');
+    expect(!(await st()).open, 'the tour started over On this day');
+    await b.ev('document.activeElement && document.activeElement.blur(); 1');
+    await b.key('t');
+    expect(!(await st()).open, 'T opened On this day during the tour');
+    await b.ev('__lifelineTour.stop(); 1');
+
+    // 14. A day whose only memory is this year's says so, and offers no "Add" (it would add another).
+    await b.ev(`__lifelineOnThisDay.open('03-03', '${T0}'); 1`);
+    const e14 = await b.ev(`(() => { const p = document.querySelector('#otdPanel'); return { h: p.querySelector('.otd-empty-h').textContent, why: p.querySelector('.otd-empty-p').textContent, add: !!p.querySelector('[data-otd-add]'), count: p.querySelector('.otd-count').textContent }; })()`);
+    if (realToday.slice(5) !== '03-03') expect(e14.h === 'Nothing from earlier years on 3 March' && /^One memory is dated 3 March this year\. It will show here from next year\.$/.test(e14.why) && !e14.add && e14.count === 'Nothing from earlier years', `3 March (only this year's memory): ${JSON.stringify(e14)}`);
+    await b.ev(`document.querySelector('[data-otd-close]').click(); 1`);
+
+    // 15. Midnight with the panel open and Play these playing: the panel moves to the new day, the
+    // lens-bar count follows, and the player's "On this day" scope still plays the old day's memories.
+    await b.ev('__lifelineOnThisDay.open(); 1');
+    await b.click('[data-otd-play]');
+    await b.waitFor(`!document.querySelector('#player').hidden`, 3000);
+    const n15 = (await st()).ids.length;
+    await b.ev(`(() => { const RD = Date; window.__realDate = RD; window.Date = class extends RD { constructor(...a) { if (a.length) super(...a); else super(RD.now() + 864e5); } static now() { return RD.now() + 864e5; } }; window.dispatchEvent(new Event('focus')); return 1; })()`);
+    const tomorrow = await b.ev(`(() => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })()`);
+    const s15 = await st();
+    expect(s15.date === tomorrow && s15.today === tomorrow, `at midnight the panel stayed on ${s15.date} (today ${s15.today}), not ${tomorrow}`);
+    const nTom = (await find(tomorrow.slice(5), tomorrow)).count;
+    expect((await btnNow()).n === (nTom ? String(nTom) : ''), `after midnight the lens-bar button says "${(await btnNow()).n}", not ${nTom}`);
+    const pick = (re) => b.ev(`(() => { const s = document.querySelector('#player .pl-scope'); s.value = [...s.options].find((o) => ${re}.test(o.textContent)).value; s.dispatchEvent(new Event('change', { bubbles: true })); return document.querySelector('#player .pl-count').textContent; })()`);
+    const t15 = Date.now();
+    await pick('/^Your whole life$/');
+    const back15 = await pick('/^On this day/');
+    expect(Date.now() - t15 < 2000 && new RegExp(`of ${n15}\\b`).test(back15), `after midnight, switching Play back to On this day plays "${back15}" (${Date.now() - t15} ms), not the ${n15} memories`);
+    await b.ev(`(() => { window.Date = window.__realDate; window.dispatchEvent(new Event('focus')); return 1; })()`);
+    await b.key('Escape');
+    await b.waitFor(`document.querySelector('#player').hidden`, 3000);
   }, { tweak: otdSeed });
 
   // 10. Speed: a life of 36,000 made-up memories (with periods, chapters and something still going on).
