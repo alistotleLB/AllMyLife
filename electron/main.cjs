@@ -5,11 +5,12 @@
  * then shows it in a window. Memories live in %APPDATA%\LifeLine\data, or in the folder
  * the user chose in Settings (electron/storage.cjs).
  */
-const { app, BrowserWindow, Menu, shell, ipcMain, screen, dialog } = require('electron');
+const { app, BrowserWindow, Menu, shell, ipcMain, screen, dialog, nativeTheme } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const quiet = require('./quiet.cjs');
 const storage = require('./storage.cjs');
+const health = require('./health.cjs');
 
 const TEST_REPORT = !app.isPackaged ? process.env.LIFELINE_TEST_REPORT : null;
 const DESKTOP_PORT = 4767; // the browser version uses 4747, so both can run at once
@@ -169,6 +170,7 @@ async function boot() {
   setUpStorage();
   setUpBackups();
   setUpSnapshots();
+  setUpHealth();
   if (folderMissing) {
     win.loadFile(path.join(__dirname, 'missing-folder.html'), { query: { path: folder.broken ? '' : folder.dataDir } });
   } else if (appUrl) {
@@ -189,7 +191,9 @@ async function boot() {
 
 // Ask the page to save an open form and wait for the last change to reach the disk.
 function askPageToSave() {
-  if (!win || win.webContents.isCrashed()) return Promise.resolve(true);
+  // A page that has stopped can't save anything: closing must never wait for it. (A page that quit with
+  // code 0 doesn't count as crashed, so 1.8.0 waited 8 s for it and then stayed open.)
+  if (!win || win.webContents.isCrashed() || pageHung || pageGone) return Promise.resolve(true);
   const ask = win.webContents
     .executeJavaScript('window.__lifelinePrepareToClose ? window.__lifelinePrepareToClose() : true', true)
     .then((ok) => ok !== false)
@@ -204,6 +208,153 @@ function openOutside(url) {
   if (TEST_REPORT) return;
   shell.openExternal(url);
 }
+
+// ---- when something goes wrong: LifeLine's own message, and a log for next time ----
+// <userData>/lifeline-log.txt (electron/health.cjs) records the window not responding, the page or the
+// graphics part stopping, and the app itself stalling (a worker thread watches it), each with the import's
+// step and file number and the memory in use. Never post words, names or paths from a backup.
+const hlog = health.createLog(USER_DATA);
+let pageHung = false;
+let pageGone = false; // the page's process has ended (until the page loads again)
+let pageImport = null; // { phase, done, total } while the page imports
+let importStarted = 0;
+let trouble = null; // the open message window
+const memoryLine = () => {
+  try {
+    return health.describeMemory(app.getAppMetrics(), process.memoryUsage().heapUsed);
+  } catch {
+    return 'memory: unknown';
+  }
+};
+const stateLine = () => `${health.describeImport(pageImport)}; ${memoryLine()}`;
+function logProblem(what) {
+  hlog.write(`${what}. ${stateLine()}`);
+}
+// kind: 'hang' (Wait / Reopen) or 'gone' (Close LifeLine / Reopen).
+function showTrouble(kind) {
+  if (!win || win.isDestroyed() || shuttingDown) return;
+  if (trouble && !trouble.isDestroyed()) {
+    if (trouble.kind === kind) return trouble.focus();
+    trouble.destroy();
+  }
+  const t = new BrowserWindow({
+    parent: win,
+    width: 460,
+    height: 290,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    frame: false,
+    show: false,
+    title: 'LifeLine',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#1d1f27' : '#ffffff',
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: true },
+  });
+  trouble = t;
+  t.kind = kind;
+  const b = win.getBounds();
+  t.setPosition(Math.round(b.x + (b.width - 460) / 2), Math.round(b.y + Math.max(40, (b.height - 290) / 3)));
+  t.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  t.webContents.on('will-navigate', (e) => e.preventDefault());
+  t.webContents.on('did-navigate-in-page', (_e, url) => {
+    const choice = new URL(url).hash.slice(1);
+    if (choice === 'wait') {
+      hlog.write('Chose Wait.');
+      t.destroy();
+      // Chromium says "unresponsive" once: ask again if it is still stuck a minute later.
+      setTimeout(() => {
+        if (pageHung && !trouble) showTrouble('hang');
+      }, 60000).unref();
+    } else if (choice === 'quit') {
+      hlog.write('Chose Close LifeLine.');
+      t.destroy();
+      if (win && !win.isDestroyed()) win.close(); // the page has gone, so nothing is waited for
+    } else if (choice === 'reopen') {
+      hlog.write('Chose Reopen.');
+      t.destroy();
+      reopenPage();
+    }
+  });
+  t.on('closed', () => {
+    if (trouble === t) trouble = null;
+  });
+  t.once('ready-to-show', () => (TEST_REPORT ? t.showInactive() : t.show()));
+  t.loadFile(path.join(__dirname, 'trouble.html'), { query: { kind } });
+}
+function closeTrouble(kind) {
+  if (trouble && !trouble.isDestroyed() && (!kind || trouble.kind === kind)) trouble.destroy();
+}
+// Reopen: a page that hangs is stopped first, then LifeLine loads again. Everything saved stays.
+function reopenPage() {
+  if (!win || win.isDestroyed() || !appUrl) return;
+  pageHung = false;
+  pageImport = null; // the import in the old page has stopped
+  importStarted = 0;
+  win.webContents.setBackgroundThrottling(true);
+  if (!win.webContents.isCrashed()) {
+    try {
+      win.webContents.forcefullyCrashRenderer();
+    } catch {}
+  }
+  win.webContents.loadURL(appUrl);
+}
+function setUpHealth() {
+  hlog.write(`LifeLine ${require('../package.json').version} started (Electron ${process.versions.electron}, Windows ${process.getSystemVersion ? process.getSystemVersion() : ''}).`);
+  health.watchMainThread(hlog.file, stateLine);
+  let hungAt = 0;
+  win.on('unresponsive', () => {
+    if (pageHung) return;
+    pageHung = true;
+    hungAt = Date.now();
+    logProblem('The window stopped responding');
+    showTrouble('hang');
+  });
+  win.on('responsive', () => {
+    if (!pageHung) return;
+    pageHung = false;
+    hlog.write(`The window responds again, after about ${Math.round((Date.now() - hungAt) / 1000)} s.`);
+    closeTrouble('hang');
+  });
+  // Any reason, even "clean-exit": the page never ends on its own while the window is open (seen in a
+  // large import: the page quit with code 0 and left the window white).
+  win.webContents.on('render-process-gone', (_e, d) => {
+    if (shuttingDown || closeChecked) return;
+    logProblem(`The page stopped (${d.reason}, code ${d.exitCode})`); // with the import's step, before it is cleared
+    pageHung = false;
+    pageGone = true;
+    pageImport = null;
+    importStarted = 0;
+    win.webContents.setBackgroundThrottling(true);
+    showTrouble('gone');
+  });
+  win.webContents.on('did-start-loading', () => closeTrouble('gone'));
+  win.webContents.on('did-finish-load', () => (pageGone = false));
+  ipcMain.on('health-import', (e, s) => {
+    if (!win || e.sender !== win.webContents) return;
+    if (s && typeof s.end === 'string') {
+      win.webContents.setBackgroundThrottling(true);
+      if (importStarted) hlog.write(`Import ended (${String(s.end).replace(/[^a-z-]/g, '').slice(0, 20)}) after ${Math.round((Date.now() - importStarted) / 1000)} s. ${memoryLine()}`);
+      pageImport = null;
+      importStarted = 0;
+      return;
+    }
+    const st = health.importState(s);
+    if (!st) return;
+    if (!importStarted) {
+      importStarted = Date.now();
+      // A covered or minimised window is slowed down by Chromium (its timers and the thumbnails it makes
+      // wait up to a second each): a 10,000-photo import went from 45 photos a second to 3. While an
+      // import runs, the page runs at full speed wherever the window is.
+      win.webContents.setBackgroundThrottling(false);
+      hlog.write(`Import started. ${stateLine().replace('no import running', health.describeImport(st))}`);
+    }
+    pageImport = st;
+  });
+}
+app.on('child-process-gone', (_e, d) => {
+  if (shuttingDown || d.reason === 'clean-exit') return;
+  logProblem(`A part of LifeLine stopped: ${d.type}${d.name ? ` (${String(d.name).slice(0, 40)})` : ''}, ${d.reason}, code ${d.exitCode}`);
+});
 
 // ---- the memories folder (Settings → Move to another folder…) ----
 let storageBusy = false;
@@ -652,6 +803,59 @@ app.on('before-quit', (e) => {
   finish();
 });
 
+// The window stopping and the page quitting, faked, then LifeLine's message, its buttons and the log.
+async function healthSelfTest(js) {
+  const out = {};
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const until = async (fn, ms = 8000) => {
+    for (const end = Date.now() + ms; Date.now() < end; await wait(100)) if (await fn()) return true;
+    return false;
+  };
+  const open = () => !!trouble && !trouble.isDestroyed() && trouble.isVisible();
+  const text = () => trouble.webContents.executeJavaScript('document.body.innerText', true);
+  const click = (id) => trouble.webContents.executeJavaScript(`document.getElementById('${id}').click(); true`, true);
+  const shot = async (name) => {
+    if (!process.env.LIFELINE_TEST_SHOTS) return;
+    fs.mkdirSync(process.env.LIFELINE_TEST_SHOTS, { recursive: true });
+    fs.writeFileSync(path.join(process.env.LIFELINE_TEST_SHOTS, `${name}.png`), (await trouble.webContents.capturePage()).toPNG());
+  };
+  out.throttledBefore = win.webContents.getBackgroundThrottling();
+  await js(`lifelineDesktop.health.report({ phase: 'photos', done: 1234, total: 10000, name: 'not logged' }); true`);
+  await wait(300);
+  out.throttledWhileImporting = win.webContents.getBackgroundThrottling();
+  win.emit('unresponsive');
+  out.hangShown = await until(() => open() && !trouble.webContents.isLoading());
+  if (out.hangShown) {
+    out.hangText = await text();
+    await shot('trouble-hang');
+    out.hangParent = trouble.getParentWindow() === win;
+  }
+  win.emit('responsive');
+  out.hangClosedWhenBack = await until(() => !open(), 3000);
+  win.emit('unresponsive');
+  await until(() => open() && !trouble.webContents.isLoading());
+  await click('wait');
+  out.waitCloses = await until(() => !open(), 3000);
+  win.emit('responsive');
+  win.webContents.forcefullyCrashRenderer();
+  out.goneShown = await until(() => open() && trouble.kind === 'gone' && !trouble.webContents.isLoading());
+  if (out.goneShown) {
+    out.goneText = await text();
+    await shot('trouble-gone');
+    await click('reopen');
+  }
+  out.reopened = await until(async () => !win.webContents.isCrashed() && !!(await js('!!document.querySelector("#lensBar")').catch(() => false)), 15000);
+  out.messageGone = !open();
+  await js(`lifelineDesktop.health.report({ phase: 'videos', done: 3, total: 9 }); true`);
+  await wait(300);
+  out.throttledAfterReopen = win.webContents.getBackgroundThrottling();
+  await js(`lifelineDesktop.health.report({ end: 'done' }); true`);
+  await wait(300);
+  out.throttledAfter = win.webContents.getBackgroundThrottling();
+  out.log = fs.readFileSync(hlog.file, 'utf8');
+  return out;
+}
+
 // ---- self-test (dev runs only, used by tests/run.cjs) ----
 function runSelfTest(port) {
   const report = { checks: {}, error: null };
@@ -683,6 +887,12 @@ function runSelfTest(port) {
       if (folderMissing) {
         report.checks.missing = { text: await js('document.body.innerText'), serverStarted: !!port, folderCreated: fs.existsSync(folder.dataDir) };
         await shotEarly('missing-folder');
+        clearTimeout(timer);
+        return done();
+      }
+      // LIFELINE_TEST_HEALTH: only the "stopped responding" handling (npm test -- --only health).
+      if (process.env.LIFELINE_TEST_HEALTH) {
+        report.checks.health = await healthSelfTest(js);
         clearTimeout(timer);
         return done();
       }

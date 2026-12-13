@@ -6,7 +6,7 @@ A layered timeline of your life: a Windows desktop app (Electron) around a small
 
 - `public/`: the whole app UI (`app.js`, `index.html`, `styles.css`, `map/`).
 - `server.js`: the local server, with saving, photos and backups. It has no dependencies.
-- `electron/`: the desktop shell (`main.cjs`, `preload.cjs`, `quiet.cjs`).
+- `electron/`: the desktop shell (`main.cjs`, `preload.cjs`, `quiet.cjs`; `health.cjs` and `trouble.html` are the problem log and the "stopped responding" message).
 - `tests/run.cjs`: all checks. `scripts/publish.cjs`: release to GitHub.
 
 ## Rules that break things when missed

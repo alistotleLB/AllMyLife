@@ -400,9 +400,25 @@ async function part2(browser) {
     })()`);
     expect(JSON.stringify(viaFiles.posts) === JSON.stringify(scan.posts) && JSON.stringify(viaFiles.media) === JSON.stringify(scan.media), 'picked files and the dev source give different scans');
 
+    // What made 1.8.0 quit in a large import (about 8,000 photos): answers from the server left unread, each
+    // holding a buffer until the garbage collector comes by. Every answer is now read, and every canvas
+    // made for a thumbnail or a video's still is emptied as soon as its picture is made.
+    await b.ev(`(() => {
+      const answers = (window.__answers = []);
+      const f0 = window.fetch;
+      window.fetch = function (...a) { return f0.apply(this, a).then((r) => (answers.push({ url: String(a[0]), r }), r)); };
+      const canvases = (window.__canvases = []);
+      const c0 = Document.prototype.createElement;
+      Document.prototype.createElement = function (t, ...rest) { const el = c0.call(this, t, ...rest); if (String(t).toLowerCase() === 'canvas') canvases.push(el); return el; };
+      return 1;
+    })()`);
+
     // Everything.
     const r = await run({ categories: 'all' });
     expect(r.ok, `the import failed: ${r.reason}`);
+    const left = await b.ev(`({ asked: __answers.length, unread: __answers.filter((x) => /^(api\\/(photos|videos|data|history)|photos\\/)/.test(x.url) && x.r.body && !x.r.bodyUsed).map((x) => x.url), canvases: __canvases.length, full: __canvases.filter((c) => c.width || c.height).length })`);
+    expect(left.asked >= 20 && !left.unread.length, `answers left unread after the import: ${JSON.stringify(left.unread.slice(0, 5))} (of ${left.asked})`);
+    expect(left.canvases >= 8 && !left.full, `canvases left full after the import: ${left.full} of ${left.canvases}`);
     expect(r.posts.added === 16 && r.made.postDays === 13 && r.made.mediaDays === 7, `expected 16 posts on 13 days and 7 photos days, got ${r.posts.added} posts, ${r.made.postDays} and ${r.made.mediaDays} days`);
     // The photo the backup names but doesn't hold is left out and counted (absent), never tried as a failure.
     expect(r.photos.failed === 0 && r.photos.absent === 1 && r.videos.unplayable === 1 && r.photos.copied === 6 && r.videos.copied === 2, `the files: ${JSON.stringify({ photos: r.photos, videos: r.videos })}`);

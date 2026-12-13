@@ -939,6 +939,10 @@
 
   // ═══════════════════════════════════════════════════════════ saving
   // Every change is written to disk right away (a burst of keystrokes becomes one save).
+  // Reads an answer to its end. An unread one keeps its buffer until the garbage collector comes by, and
+  // an import asks thousands of questions: about 24,000 unread answers made Chromium cut the page off and
+  // the window went white (LifeLine 1.8.0, a large Facebook import).
+  const drained = (r) => r.arrayBuffer().then(() => r, () => r);
   const Store = {
     mode: 'local', // 'server' = data/lifeline.json via server.js, 'local' = this browser only
     base: '', // updatedAt of the version this window last loaded or saved
@@ -1013,7 +1017,7 @@
         if (this.mode === 'server') {
           const headers = { 'Content-Type': 'application/json', 'X-LifeLine-Base': this.base || '' };
           if (this.force) headers['X-LifeLine-Force'] = '1';
-          const r = await fetch('api/data', { method: 'PUT', headers, body: json });
+          const r = await drained(await fetch('api/data', { method: 'PUT', headers, body: json }));
           if (r.status === 409) conflict = true;
           else if (!r.ok) throw new Error(`the server answered ${r.status}`);
         } else if (!lsSet(LS_DATA, json)) {
@@ -1483,7 +1487,7 @@
       }
       this.busy = true;
       try {
-        const r = await fetch('api/history', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body });
+        const r = await drained(await fetch('api/history', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body }));
         if (r.status === 409) return; // the timeline was changed elsewhere: this history no longer applies
         if (!r.ok) throw new Error(String(r.status));
       } catch {
@@ -3654,17 +3658,29 @@
     const c = document.createElement('canvas');
     c.width = Math.max(1, Math.round(bmp.width * s));
     c.height = Math.max(1, Math.round(bmp.height * s));
-    const ctx = c.getContext('2d');
+    // Drawn by the processor, and emptied as soon as its picture is made: an import makes thousands of
+    // these, and a graphics-card canvas lives until the garbage collector comes by. About 8,000 waiting
+    // made Chromium cut the page off and the window went white (LifeLine 1.8.0, a large Facebook import).
+    const ctx = c.getContext('2d', { willReadFrequently: true });
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, c.width, c.height);
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(bmp, 0, 0, c.width, c.height);
-    return new Promise((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error('the thumbnail could not be made'))), 'image/jpeg', quality));
+    return canvasJpeg(c, quality).then((b) => b || Promise.reject(new Error('the thumbnail could not be made')));
   }
+  // A canvas's picture as a JPEG Blob (null if it can't be made); the canvas is emptied afterwards.
+  const canvasJpeg = (c, quality) =>
+    new Promise((resolve) =>
+      c.toBlob((b) => {
+        c.width = 0;
+        c.height = 0;
+        resolve(b);
+      }, 'image/jpeg', quality)
+    );
   async function putPhoto(name, blob, type) {
     let r;
     try {
-      r = await fetch(`api/photos/${name}`, { method: 'PUT', headers: { 'Content-Type': type }, body: blob });
+      r = await drained(await fetch(`api/photos/${name}`, { method: 'PUT', headers: { 'Content-Type': type }, body: blob }));
     } catch {
       throw Object.assign(new Error('LifeLine’s black window seems to be closed'), { status: 0 }); // 0: no answer at all
     }
@@ -3673,7 +3689,7 @@
   // Is this file already in photos/? (An import never copies the same picture twice.)
   async function havePhoto(name) {
     try {
-      return (await fetch(photoUrl(name), { method: 'HEAD', cache: 'no-store' })).ok;
+      return (await drained(await fetch(photoUrl(name), { method: 'HEAD', cache: 'no-store' }))).ok;
     } catch {
       return false;
     }
@@ -8998,12 +9014,11 @@
           const name = x.name.split('/').pop();
           prog.textContent = `Putting your ${nVideos ? 'photos and videos' : 'photos'} back… ${i + 1} of ${photoEntries.length}`;
           try {
-            const have = await fetch(photoUrl(name), { method: 'HEAD', cache: 'no-store' });
-            if (have.ok) continue; // already here
+            if (await havePhoto(name)) continue; // already here (havePhoto reads each answer: see drained)
             if (VIDEO_NAME.test(name)) {
               // Streamed in (a video can be far bigger than a photo); blobOf gives a slice of the zip, not a copy.
               const type = /\.webm$/.test(name) ? 'video/webm' : 'video/mp4';
-              const r = await fetch(`api/videos/${name}`, { method: 'PUT', headers: { 'Content-Type': type }, body: await zip.blobOf(x, type) });
+              const r = await drained(await fetch(`api/videos/${name}`, { method: 'PUT', headers: { 'Content-Type': type }, body: await zip.blobOf(x, type) }));
               if (!r.ok) throw new Error(`the upload failed (${r.status})`);
             } else {
               const type = MIME_OF[name.split('.').pop().toLowerCase()] || 'image/jpeg';
@@ -10414,6 +10429,21 @@
   // what needs the page: the guards, the files' trip to photos/, one Undo step and one save.
   // Nothing in the timeline changes until every file is copied, so a cancel or a failure leaves it as it was.
   const importState = { running: false, phase: '', done: 0, total: 0 };
+  // The desktop app keeps the import's step and file number (never names or words), so if LifeLine
+  // stops responding its log can say where the import was (electron/health.cjs). At most once a second.
+  let healthAt = 0;
+  let healthPhase = '';
+  function reportImport(p, end) {
+    const h = window.lifelineDesktop && window.lifelineDesktop.health;
+    if (!h) return;
+    const now = Date.now();
+    if (!end && p.phase === healthPhase && now - healthAt < 1000) return;
+    healthAt = now;
+    healthPhase = end ? '' : p.phase;
+    try {
+      h.report(end ? { end } : { phase: p.phase, done: p.done || 0, total: p.total || 0 });
+    } catch {}
+  }
   // The timeline file's size in bytes (UTF-8), as the server counts it against its limit.
   const dataBytes = () => new Blob([JSON.stringify(S.data)]).size;
   // Waits until the timeline is saved: a slow save for as long as it takes, a failed one tried
@@ -10459,6 +10489,7 @@
     S.importing++;
     const progress = (p) => {
       Object.assign(importState, { phase: p.phase, done: p.done || 0, total: p.total || 0 });
+      if (!o.dryRun) reportImport(p);
       if (o.onProgress) o.onProgress(p);
     };
     Object.assign(importState, { running: true, phase: 'read', done: 0, total: 0 });
@@ -10578,6 +10609,7 @@
     } finally {
       S.importing--;
       importState.running = false;
+      if (!o.dryRun) reportImport(null, res.cancelled ? 'cancelled' : res.ok ? 'done' : res.reason || 'failed');
     }
   }
   // For tests: the engine without the screen (spec 6.4).

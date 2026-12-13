@@ -215,8 +215,15 @@
       const c = document.createElement('canvas');
       c.width = Math.max(1, Math.round(w * s));
       c.height = Math.max(1, Math.round(h * s));
-      c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
-      const still = await new Promise((resolve) => c.toBlob(resolve, 'image/jpeg', 0.85));
+      // Drawn by the processor and emptied right away, like a photo's thumbnail (uploadPhoto in app.js).
+      c.getContext('2d', { willReadFrequently: true }).drawImage(v, 0, 0, c.width, c.height);
+      const still = await new Promise((resolve) =>
+        c.toBlob((b) => {
+          c.width = 0;
+          c.height = 0;
+          resolve(b);
+        }, 'image/jpeg', 0.85)
+      );
       return { poster: still || null, w, h, dur: Math.round(dur * 10) / 10 };
     } catch {
       return null;

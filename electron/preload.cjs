@@ -39,6 +39,13 @@ contextBridge.exposeInMainWorld('lifelineDesktop', {
       ipcRenderer.on('snapshot-state', (_e, state) => cb(state));
     },
   },
+  // What a Facebook import is doing ({ phase, done, total }, or { end } when it stops), kept by the app
+  // for its problem log (electron/health.cjs). Only steps and numbers, never names or words.
+  health: {
+    report(state) {
+      ipcRenderer.send('health-import', state);
+    },
+  },
   // Where memories are saved: { dataDir, custom, defaultDir, missing }
   storage: {
     get: () => ipcRenderer.invoke('storage-get'),

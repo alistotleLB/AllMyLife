@@ -5,7 +5,7 @@
  *   npm test                         every check
  *   npm test -- --only server        one check (syntax, server, tidy, storage, missing, safety, undo, tour, flags,
  *                                    add, dates, drag, undokeys, unsaved, keyboard, view, focus, search, startover, backup,
- *                                    reader, media, import, daysheet, daylayer, importscreen, desktop, dblclick, card, photoimport)
+ *                                    reader, media, import, daysheet, daylayer, importscreen, desktop, health, dblclick, card, photoimport)
  *   node tests/import-reader.cjs     the Facebook reader, the media server and the import also run alone
  *   node tests/server-media.cjs      (import-flow.cjs --alone skips the part that needs the fixture)
  *   node tests/import-flow.cjs
@@ -38,7 +38,7 @@ function expect(cond, msg) {
 
 // ---------- syntax ----------
 async function syntax() {
-  for (const f of ['server.js', 'electron/main.cjs', 'electron/preload.cjs', 'electron/quiet.cjs', 'electron/storage.cjs', 'public/app.js', 'public/fbimport.js', 'public/import.js', 'public/platforms.js', 'scripts/publish.cjs', 'tools/make-fb-fixture.cjs', 'tests/browser.cjs', 'tests/edge.cjs', 'tests/import-reader.cjs', 'tests/server-media.cjs', 'tests/import-flow.cjs', 'tests/day-sheet.cjs', 'tests/day-layer.cjs', 'tests/import-screen.cjs', 'tools/screenshot-shots.cjs']) {
+  for (const f of ['server.js', 'electron/main.cjs', 'electron/preload.cjs', 'electron/quiet.cjs', 'electron/storage.cjs', 'electron/health.cjs', 'public/app.js', 'public/fbimport.js', 'public/import.js', 'public/platforms.js', 'scripts/publish.cjs', 'tools/make-fb-fixture.cjs', 'tools/make-fb-stress.cjs', 'tools/stress-import.cjs', 'tests/browser.cjs', 'tests/edge.cjs', 'tests/import-reader.cjs', 'tests/server-media.cjs', 'tests/import-flow.cjs', 'tests/day-sheet.cjs', 'tests/day-layer.cjs', 'tests/import-screen.cjs', 'tools/screenshot-shots.cjs']) {
     execFileSync(process.execPath, ['--check', path.join(ROOT, f)], { stdio: 'pipe' });
   }
   // Two functions with the same name in one scope pass --check, but the later one silently replaces the
@@ -469,6 +469,67 @@ async function desktop() {
   expect(fs.existsSync(path.join(dir, 'data', 'lifeline.json')), 'nothing saved to disk');
   // Only the test windows count (the dev Electron binary is "electron"); your own installed LifeLine may be in front.
   expect(!front.split(",").some((n) => /^electron$/i.test(n.trim())), `a test window came to the front (seen: ${front})`);
+}
+
+// ---------- health: the problem log, the watch on the app, and "LifeLine stopped responding" ----------
+async function healthCheck() {
+  const h = require('../electron/health.cjs');
+  const dir = tmpDir('health');
+  // The log: one line each, no line breaks, moved aside when full.
+  const log = h.createLog(dir, { max: 400 });
+  for (let i = 0; i < 12; i++) log.write(`line ${i}\nsecond half`);
+  const text = fs.readFileSync(log.file, 'utf8');
+  expect(fs.existsSync(path.join(dir, h.OLD_NAME)), 'the log was not moved to lifeline-log.old.txt when full');
+  expect(text.split('\n').filter(Boolean).every((l) => /^\d{4}-\d\d-\d\dT[\d:.]+Z  line \d+ second half$/.test(l)), `log lines: ${text}`);
+  // Only known steps and numbers from the page.
+  expect(h.describeImport({ phase: 'photos', done: 2345, total: 10000 }) === 'import: copying photos, file 2,345 of 10,000', h.describeImport({ phase: 'photos', done: 2345, total: 10000 }));
+  expect(h.importState({ phase: '<b>x</b>', done: 1 }) === null && h.describeImport(null) === 'no import running', 'an unknown import step was accepted');
+  expect(JSON.stringify(h.importState({ phase: 'videos', done: 'x', total: 3.6, name: 'Maya' })) === '{"phase":"videos","done":0,"total":4}', 'the import state kept something it should not');
+  expect(/^memory: app 100 MB, page 200 MB, graphics 50 MB, app heap 8 MB$/.test(h.describeMemory([{ type: 'Browser', memory: { privateBytes: 102400 } }, { type: 'Tab', memory: { privateBytes: 204800 } }, { type: 'GPU', memory: { workingSetSize: 51200 } }], 8 * 1048576)), 'memory line');
+  // The watch: this thread stuck for 1.5 s is written down by the worker, with the last known step.
+  const file = path.join(dir, 'watch.txt');
+  const w = h.watchMainThread(file, () => 'import: copying photos, file 7 of 9', { stallMs: 400 });
+  await new Promise((r) => setTimeout(r, 1300));
+  for (const end = Date.now() + 1500; Date.now() < end; );
+  await new Promise((r) => setTimeout(r, 1300));
+  w.stop();
+  const watched = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+  expect(/The app stopped answering .*Last known: import: copying photos, file 7 of 9/.test(watched) && /The app answered again after [12] s/.test(watched), `the watch wrote: "${watched}"`);
+
+  // The desktop app: the window stopping (faked) and the page quitting (really), with LifeLine's own message.
+  const electronExe = require('electron');
+  const report = path.join(dir, 'report.json');
+  fs.mkdirSync(path.join(dir, 'data'));
+  fs.writeFileSync(path.join(dir, 'data', 'lifeline.json'), JSON.stringify({ version: 2, updatedAt: 'seed', settings: { seenVersion: VERSION, tourDone: true }, layers: [{ id: 'l1', name: 'Home', color: '#e8892d', kind: 'period' }], events: [] }));
+  const child = spawn(electronExe, [ROOT], {
+    env: { ...process.env, LIFELINE_TEST_QUIET: '1', LIFELINE_DATA_DIR: path.join(dir, 'data'), LIFELINE_TEST_REPORT: report, LIFELINE_TEST_HEALTH: '1', ELECTRON_ENABLE_LOGGING: '' },
+    stdio: 'ignore',
+    windowsHide: true,
+  });
+  await new Promise((resolve) => {
+    const t = setTimeout(() => (child.kill(), resolve()), 60000);
+    child.on('exit', () => (clearTimeout(t), resolve()));
+  });
+  expect(fs.existsSync(report), 'the app wrote no report (it may have crashed)');
+  const r = JSON.parse(fs.readFileSync(report, 'utf8'));
+  if (r.error) throw new Error(r.error);
+  const c = r.checks.health || {};
+  expect(c.hangShown && c.hangParent && /LifeLine stopped responding/.test(c.hangText) && /Wait/.test(c.hangText) && /Reopen/.test(c.hangText), `the message when the window stops responding: ${JSON.stringify(c.hangText)}`);
+  expect(c.hangClosedWhenBack, 'the message stayed when the window responded again');
+  expect(c.waitCloses, 'Wait did not close the message');
+  // While an import runs, a covered or minimised window isn't slowed down (it was 45 photos a second against 3).
+  expect(c.throttledBefore === true && c.throttledWhileImporting === false && c.throttledAfterReopen === false && c.throttledAfter === true, `slowing down a hidden window: ${JSON.stringify([c.throttledBefore, c.throttledWhileImporting, c.throttledAfterReopen, c.throttledAfter])}`);
+  expect(c.goneShown && /LifeLine stopped/.test(c.goneText) && /Close LifeLine/.test(c.goneText) && /Reopen/.test(c.goneText) && !/responding|Wait/.test(c.goneText), `the message when the page stops: ${JSON.stringify(c.goneText)}`);
+  expect(c.reopened && c.messageGone, `Reopen did not bring LifeLine back: ${JSON.stringify({ reopened: c.reopened, messageGone: c.messageGone })}`);
+  const l = c.log || '';
+  expect(/LifeLine \d+\.\d+\.\d+ started/.test(l), `log: no start line\n${l}`);
+  expect(/Import started\. import: copying photos, file 1,234 of 10,000; memory: app \d+ MB/.test(l), `log: no import start\n${l}`);
+  expect(/The window stopped responding\. import: copying photos, file 1,234 of 10,000; memory: .*page \d+ MB/.test(l), `log: no hang line\n${l}`);
+  expect(/The window responds again/.test(l) && /Chose Wait\./.test(l), `log: no "responds again" or Wait\n${l}`);
+  expect(/The page stopped \([a-z-]+, code -?\d+\)\. import: copying photos, file 1,234 of 10,000/.test(l) && /Chose Reopen\./.test(l), `log: no "page stopped" or Reopen\n${l}`);
+  expect(/Import ended \(done\) after \d+ s/.test(l), `log: no import end\n${l}`);
+  expect(!/not logged/.test(l), 'the log kept a field it should not');
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
 
 // ---------- tour (headless Edge, nothing opens on screen) ----------
@@ -2077,7 +2138,7 @@ async function backupCheck() {
     daylayer: () => require('./day-layer.cjs').check(),
     // The guided import screen (⋯ → Import from Facebook…): the drawer, the preview, Cancel, Done and Undo.
     importscreen: () => require('./import-screen.cjs').check(),
-    desktop, dblclick: dblclickFlow, photoimport: photoImportFlow };
+    desktop, health: healthCheck, dblclick: dblclickFlow, photoimport: photoImportFlow };
   for (const [name, fn] of Object.entries(checks)) {
     if (only && only !== name) continue;
     const t = Date.now();

@@ -1,8 +1,17 @@
 # LifeLine: where things stand
 
-*Updated 11 December 2026*
+*Updated 13 December 2026*
 
 ## Now
+
+- **Fix for the tester's frozen import (13 Dec 2026, branch `claude/gifted-torvalds-f7d9cf`, not merged, not released; a 1.8.1 candidate).** The tester saw a white window that didn't respond during a large Facebook import.
+  - **Reproduced** in the real desktop app with a made-up backup of 5,000 posts, 10,000 full-size photos and 100 videos (`tools/make-fb-stress.cjs`, `tools/stress-import.cjs`). 1.8.0's page process ended at photo 8,132, then again at 8,137 (8,073 and 8,116 with small photos). The window was left white. Electron counts that kind of exit as "clean-exit, code 0", not a crash, so the first click on × waited 8 s for the dead page and did nothing.
+  - **Cause:** for each photo the page asked LifeLine's server three questions and never read the answers. Each unread answer holds a buffer until the garbage collector runs, which it hardly does during an import. At about 24,000 Chromium cut the page off. Restoring a backup with more than about 8,000 photos had the same problem. Thumbnail canvases also waited for the collector, which cost 600 MB or more of graphics memory, but they weren't the cause: freeing them alone still crashed at 8,116.
+  - **Why it took so long:** with the window covered or minimised, Chromium slowed the import from 45 photos a second to 3. Measured with 1.8.0 and the window covered: the page ended at photo 8,182 after 40 minutes, which fits "when I came back". A second import worked because it reused the copied files and had fewer than 8,000 left to copy.
+  - **Fixed:** every answer is read (`drained`), canvases are drawn by the processor and emptied at once, and the page runs at full speed while an import is running. The full backup now comes in in 127 s with the window minimised for most of it. Peaks: app 345 MB, page 324 MB, graphics 208 MB, against 700 MB+ each before. The app's longest stall is 56 ms, so the server stays in the main process (no `utilityProcess` needed).
+  - **Evidence for next time:** `<userData>/lifeline-log.txt` records the window not responding, a part of LifeLine stopping, and the app stalling (a worker thread watches it), with the import's step, file number and memory. It holds nothing personal. LifeLine shows its own message: "LifeLine stopped responding" with Wait and Reopen, or "LifeLine stopped" with Close LifeLine and Reopen. Closing never waits for a stopped page.
+  - **Tests:** new `health` check; `import` now fails if an import leaves an answer unread or a canvas full (it fails on 1.8.0's code).
+  - **Not done:** the timeline file of the full test backup is 11.6 MB, and the server takes 25 MB. A backup of roughly twice that size gets the import's "too big" message (not a freeze), so a raised limit may be worth a look. The Codex review of the fix is due on 15 Dec.
 
 - **Version 1.8.0 RELEASED 11 Dec 2026** (https://github.com/alistotleLB/LifeLine/releases/tag/v1.8.0)**: the Facebook import (import screen, diary-page day sheet, crowded day layer, start-up clean-up) and the UX audit's Groups A–C.** Released before the planned Codex review of the import screen (Ali's choice; Codex back 15 Dec): run that review on main afterwards.
 - **Facebook import, groundwork (on main since 11 Dec 2026, with the import screen; pushed up to 6ec2fb0, the import screen and its fixes not pushed yet; not released).** Plan: `docs/plans/facebook-import.md`. Build spec: `docs/plans/facebook-import-spec.md`. How it works: the ARCHITECTURE section "Importing from Facebook".
