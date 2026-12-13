@@ -2,6 +2,11 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. A fix-only release raises the last number, new features raise the middle one, and a big change, such as a new saved-file layout that older versions can't open, raises the first. 1.0.0 is the first Windows app published on GitHub.
 
+## 1.11.0 (13 December 2026)
+
+- On this day: press T to see what happened on today's date in earlier years, beside your timeline.
+- General performance and stability improvements.
+
 ## 1.10.0 (13 December 2026)
 
 - Instagram import: ⋯ → Import from social media… now brings in Facebook or Instagram: your posts, reels and stories.

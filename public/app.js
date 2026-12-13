@@ -872,6 +872,8 @@
     if (f.type === 'person') return evPeopleIds(ev).includes(f.id);
     if (f.type === 'tag') return evTags(ev).includes(f.id);
     if (f.type === 'color') return evCodeIds(ev).includes(f.id);
+    // On this day: that day's memories (the panel says what and why, so there is no filter bar).
+    if (f.type === 'otd') return (O.res && O.res.date === f.id ? O.res : otdFor(f.id, O.today || todayFileStamp())).ids.has(ev.id);
     return true;
   }
 
@@ -2838,6 +2840,13 @@
       p.push(`<line x1="${x}" x2="${x}" y1="${bot + 1}" y2="${bot + 6}" stroke="${t.faint}"/>`);
       if (x + 3 + textW(String(tk.y), `500 11px ${FONT}`) <= W - 2) p.push(`<text x="${x + 3}" y="${OV_H - 5}" font-size="11" font-weight="500" fill="${t.faint}">${tk.y}</text>`);
     }
+    // On this day: a tick on the Whole life strip at each of the day's memories.
+    if (S.filter && S.filter.type === 'otd' && O.res && O.res.date === S.filter.id) {
+      for (const yr of O.res.years) {
+        const x = xOf(dStart(yr.day) + DAY / 2);
+        if (x >= g && x <= W) p.push(`<line class="otd-tick" x1="${r1(x)}" x2="${r1(x)}" y1="0" y2="${bot + 2}" stroke="${t.accent}" stroke-width="2"/>`);
+      }
+    }
     const xt = xOf(Date.now());
     if (xt >= g && xt <= W) p.push(`<line x1="${r1(xt)}" x2="${r1(xt)}" y1="${top - 3}" y2="${bot + 2}" stroke="${t.today}" stroke-width="1.5"/>`);
     p.push(`<line x1="${g - 0.5}" x2="${g - 0.5}" y1="0" y2="${OV_H}" stroke="${t.border}"/>`);
@@ -2959,6 +2968,7 @@
     renderHeader();
     if (!searchResults.hidden) renderSearchResults();
     refreshDaySheet();
+    refreshOnThisDay();
     fbiDataChanged();
     requestRender();
   }
@@ -2999,6 +3009,7 @@
     const nUn = S.data.events.filter((e) => !e.start).length;
     $('#unplacedBtn').hidden = !nUn;
     $('#unplacedCount').textContent = nUn || '';
+    renderOtdButton();
 
     // Hidden layers: listed under the timeline, click one to show it again.
     const hid = S.data.layers.filter((l) => l.hidden);
@@ -3141,6 +3152,7 @@
     $('#peopleBtn').addEventListener('click', (e) => openPeopleMenu(e.currentTarget));
     $('#tagsBtn').addEventListener('click', (e) => openTagsMenu(e.currentTarget));
     $('#unplacedBtn').addEventListener('click', (e) => openUnplacedMenu(e.currentTarget));
+    $('#otdBtn').addEventListener('click', () => (O.open && !otdEl.hidden ? closeOnThisDay() : openOnThisDay()));
     new ResizeObserver(() => fitChips()).observe($('#colorChips'));
   }
 
@@ -5001,7 +5013,7 @@
     if (isNew && !preset.layerId && isCountryLayer(layerById(layerId)) && otherLayers.length) layerId = (visibleLayers().find((l) => !isCountryLayer(l)) || otherLayers[0]).id;
     const layer = layerById(layerId);
     const countryMode = !detailsOnly && isCountryLayer(layer);
-    const start = ev ? parseD(ev.start) : preset.t != null ? parseD(msToD(preset.t, clickPrecision())) : null;
+    const start = ev ? parseD(ev.start) : preset.start ? parseD(preset.start) : preset.t != null ? parseD(msToD(preset.t, clickPrecision())) : null;
     const end = ev && ev.end ? parseD(ev.end) : null;
     // Add memory (no preset layer) always starts as a moment; a layer row starts as that layer's kind.
     const period = ev ? isPeriod(ev) : preset.kind ? preset.kind === 'period' : preset.layerId ? layer.kind === 'period' : false;
@@ -6134,6 +6146,7 @@
     const nav = sheetNeighbours(ev);
     return `<header class="ds-head">
         <div class="ds-top">
+          ${O.open && O.back ? '<button type="button" class="btn small ds-back" data-ds-otd title="Back to On this day (Esc)">‹ On this day</button>' : ''}
           <button type="button" class="ds-btn" data-ds-step="-1" ${nav.prev ? `title="${esc(longDay(nav.prev.start))} (←)" aria-label="The day before: ${esc(longDay(nav.prev.start))}"` : 'disabled aria-label="No earlier day"'}>${DS_IC.prev}</button>
           <h2 class="ds-date" id="dsDate">${esc(longDay(ev.start))}</h2>
           <button type="button" class="ds-btn" data-ds-step="1" ${nav.next ? `title="${esc(longDay(nav.next.start))} (→)" aria-label="The day after: ${esc(longDay(nav.next.start))}"` : 'disabled aria-label="No later day"'}>${DS_IC.next}</button>
@@ -6178,9 +6191,12 @@
     document.body.classList.add('sheet-open');
     wireDaySheet();
   }
-  function openDaySheet(id, { focus = true } = {}) {
+  // fromOtd: opened from On this day, which waits behind it; step: the ‹ › arrows (On this day still waits).
+  // Any other day sheet closes On this day: there is one slot on the right.
+  function openDaySheet(id, { focus = true, fromOtd = false, step = false } = {}) {
     const ev = eventById(id);
     if (!ev || !sheetEl) return;
+    if (O.open && !fromOtd && !(step && O.back)) closeOnThisDay({ restoreFocus: false });
     closePopover();
     hideTooltip();
     S.sheet = id;
@@ -6189,10 +6205,12 @@
     requestRender();
     if (focus) $('.ds-page', sheetEl).focus({ preventScroll: true });
   }
-  function closeDaySheet() {
+  // toOtd: going back to On this day (it takes the slot and the keyboard). Any other close ends it too.
+  function closeDaySheet(opts) {
     if (!S.sheet) return;
+    const toOtd = !!(opts && opts.toOtd === true);
     const id = S.sheet;
-    const hadFocus = sheetEl.contains(document.activeElement);
+    const hadFocus = sheetEl.contains(document.activeElement) && !toOtd;
     S.sheet = null;
     sheetSig = '';
     sheetEl.querySelectorAll('video').forEach((v) => v.pause());
@@ -6200,6 +6218,7 @@
     sheetEl.innerHTML = '';
     document.body.classList.remove('sheet-open');
     if (S.sel === id) S.sel = null;
+    if (!toOtd && O.open && O.back) closeOnThisDay({ restoreFocus: false });
     requestRender();
     // The keyboard goes back to the day's mark on the timeline (drawn on the next frame), else to the timeline.
     if (hadFocus) {
@@ -6230,7 +6249,7 @@
     if (!ev) return;
     const nb = sheetNeighbours(ev)[dir < 0 ? 'prev' : 'next'];
     if (!nb) return;
-    openDaySheet(nb.id, { focus: false });
+    openDaySheet(nb.id, { focus: false, step: true });
     $('.ds-page', sheetEl).scrollTop = 0;
     // Keep the keyboard in the sheet: on the same arrow, or on the page when that arrow is now off.
     const btn = $(`[data-ds-step="${dir}"]`, sheetEl);
@@ -6248,6 +6267,8 @@
     const cur = () => eventById(S.sheet);
     $$('[data-ds-step]', sheetEl).forEach((b) => b.addEventListener('click', () => stepDaySheet(+b.dataset.dsStep)));
     $('[data-ds-close]', sheetEl).addEventListener('click', closeDaySheet);
+    const otdBack = $('[data-ds-otd]', sheetEl);
+    if (otdBack) otdBack.addEventListener('click', otdBackFromSheet);
     // A photos day: its pictures and details, for the whole day (its album groups aren't saved records).
     const dayEdit = $('[data-ds-edit]', sheetEl);
     if (dayEdit) {
@@ -6730,6 +6751,10 @@
   function renderFilterBar() {
     const f = S.filter;
     let html = '';
+    if (f && f.type === 'otd') {
+      filterBar.hidden = true;
+      return;
+    }
     if (f && f.type === 'person') {
       const p = personById(f.id);
       if (!p) S.filter = null;
@@ -7583,6 +7608,426 @@
     });
     svg.addEventListener('pointerleave', hideTooltip);
   }
+
+  // ═══════════════════════════════════════════════════════════ on this day
+  // What happened on this calendar day in earlier years (Direction B, "side by side"): a reading panel
+  // docked on the right in the day sheet's place, the timeline narrowed beside it with everything but
+  // that day's memories faded. Read-only: it never commits, saves or adds an Undo step.
+  // What matches a day: a full-day moment (or imported day) on it; a span whose full-day start or end
+  // is that day; every day of a span of 14 days or fewer; a chapter's full-day start or end. Chapters,
+  // longer periods and countries that certainly covered the day add one quiet line per year. Never:
+  // year- or month-only dates, a span's fuzzy edge, the "now" of something still going on, a future
+  // day, or a hidden layer. On 28 February of a non-leap year, 29 February shows too.
+  const otdEl = $('#otdPanel');
+  const O = { open: false, cur: '', today: '', res: null, more: new Set(), back: null, opener: null, stamp: '' };
+  const OTD_SHORT = 14; // a span this many days or shorter shows on each of its days
+  const OTD_PER_YEAR = 6; // then "Show N more"
+  const OTD_IC = {
+    play: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6.5 4.6v10.8L15.4 10z"/></svg>',
+  };
+  const isLeapYear = (y) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+  const otdDay = (s) => {
+    const p = parseD(s);
+    return p && p.m && p.d ? buildD(p.y, p.m, p.d) : '';
+  };
+  // "13 December", with the year when it isn't this year's.
+  function otdDateLabel(date, today) {
+    const p = parseD(date);
+    return `${p.d} ${MONTHS_LONG[p.m - 1]}${today && date.slice(0, 4) !== today.slice(0, 4) ? ` ${p.y}` : ''}`;
+  }
+  let otdCache = { key: '', data: null, map: null, ctx: null };
+  // One pass over the timeline: month-day ("12-13") → what is dated that day; plus the chapters and
+  // periods that can give a year its context line. Kept until the timeline changes.
+  function otdIndex() {
+    const key = `${S.data.updatedAt || ''}|${S.data.events.length}|${S.data.chapters.length}|${S.data.layers.map((l) => `${l.id}${l.hidden ? '-' : '+'}`).join(',')}`;
+    if (otdCache.data === S.data && otdCache.key === key) return otdCache;
+    const map = new Map();
+    const ctx = [];
+    const add = (date, x) => {
+      const md = date.slice(5);
+      let a = map.get(md);
+      if (!a) map.set(md, (a = []));
+      a.push({ ...x, date });
+    };
+    for (const ev of S.data.events) {
+      const lay = ev.start && layerById(ev.layerId);
+      if (!lay || lay.hidden) continue;
+      const s = otdDay(ev.start);
+      if (!isPeriod(ev)) {
+        if (s) add(s, { ev, how: 'day' });
+        continue;
+      }
+      const e = ev.ongoing ? '' : otdDay(ev.end);
+      if (s && e) {
+        const a = dStart(s);
+        const n = Math.round((dStart(e) - a) / DAY) + 1;
+        if (n >= 1 && n <= OTD_SHORT) {
+          for (let i = 0; i < n; i++) add(msToD(a + i * DAY, 'd'), n === 1 ? { ev, how: 'day' } : { ev, how: i === 0 ? 'began' : i === n - 1 ? 'ended' : 'during', k: i + 1, n });
+          continue;
+        }
+      }
+      if (s) add(s, { ev, how: 'began' });
+      if (e && e !== s) add(e, { ev, how: 'ended' });
+      ctx.push({ o: ev, name: ev.title, rank: isCountryLayer(lay) ? 1 : 2 });
+    }
+    for (const c of S.data.chapters) {
+      if (!parseD(c.start)) continue;
+      const s = otdDay(c.start);
+      const e = c.ongoing ? '' : otdDay(c.end);
+      if (s) add(s, { ch: c, how: 'began' });
+      if (e && e !== s) add(e, { ch: c, how: 'ended' });
+      ctx.push({ o: c, name: c.name, rank: 0 });
+    }
+    otdCache = { key, data: S.data, map, ctx };
+    return otdCache;
+  }
+  // Did this chapter or period certainly cover day t (its latest possible start is on or before it,
+  // its earliest possible end on or after it)?
+  function coversDay(o, t, todayMs) {
+    if (!parseD(o.start) || dEnd(o.start) - DAY > t) return false;
+    if (o.ongoing) return t <= todayMs;
+    return !!parseD(o.end) && dStart(o.end) >= t;
+  }
+  // What is dated on this month-day, up to today: the list, with 29 February on 28 February of a non-leap year.
+  function otdList(date, today) {
+    const { map } = otdIndex();
+    const md = date.slice(5);
+    let list = map.get(md) || [];
+    if (md === '02-28' && !isLeapYear(+date.slice(0, 4))) list = list.concat(map.get('02-29') || []);
+    return list.filter((x) => x.date <= today);
+  }
+  const otdCount = (date, today) => otdList(date, today).length;
+  const otdTime = (x) => (x.ev ? String((postsOf(x.ev).map((p) => p.time).filter(Boolean).sort()[0] || '').slice(11)) : '');
+  // "Last year", "12 years ago" (counted from the day on show).
+  function otdAgo(y, date, today) {
+    const d = +date.slice(0, 4) - y;
+    if (d === 0) return date === today ? 'Today' : 'This year';
+    if (d === 1) return 'Last year';
+    if (d === -1) return 'A year later';
+    return d > 0 ? `${d} years ago` : `${-d} years later`;
+  }
+  function otdAge(date) {
+    const a = ageAt(dStart(date));
+    if (a == null) return '';
+    if (a < 0) return 'before you were born';
+    if (date === otdDay(S.data.settings.birth)) return 'the day you were born';
+    return `age ${a}`;
+  }
+  // The day's results, grouped by year (newest first), each year in time order.
+  function otdFor(date, today) {
+    const list = otdList(date, today);
+    const { ctx } = otdIndex();
+    const todayMs = dStart(today);
+    const byYear = new Map();
+    for (const x of list) {
+      const y = +x.date.slice(0, 4);
+      let g = byYear.get(y);
+      if (!g) byYear.set(y, (g = []));
+      const o = x.ev || x.ch;
+      if (!g.some((z) => (z.ev || z.ch) === o)) g.push(x); // a trip over 28 and 29 February shows once
+    }
+    const ids = new Set();
+    const years = [...byYear.keys()].sort((a, b) => b - a).map((y) => {
+      const items = byYear.get(y).sort((a, b) => a.date.localeCompare(b.date) || otdTime(a).localeCompare(otdTime(b)) || String((a.ev || a.ch).title || (a.ch || {}).name || '').localeCompare(String((b.ev || b.ch).title || (b.ch || {}).name || '')));
+      items.forEach((x) => x.ev && ids.add(x.ev.id));
+      const day = items[0].date;
+      const t = dStart(day);
+      const own = new Set(items.map((x) => x.ev || x.ch));
+      const around = ctx.filter((c) => !own.has(c.o) && coversDay(c.o, t, todayMs)).sort((a, b) => a.rank - b.rank || dStart(b.o.start) - dStart(a.o.start));
+      const names = [...new Set(around.map((c) => c.name))];
+      return {
+        year: y,
+        day,
+        ago: otdAgo(y, date, today),
+        age: otdAge(day),
+        weekday: WEEKDAYS[new Date(t).getUTCDay()],
+        context: names.slice(0, 3).join(' · '),
+        items,
+      };
+    });
+    return { date, today, years, count: years.reduce((n, g) => n + g.items.length, 0), ids };
+  }
+  // The days nearest to this one (within half a year) that have memories: up to two before and two after.
+  function otdNearest(date, today) {
+    const t = dStart(date);
+    const out = [];
+    for (const dir of [-1, 1]) {
+      let found = 0;
+      for (let i = 1; i <= 183 && found < 2; i++) {
+        const d = msToD(t + dir * i * DAY, 'd');
+        const n = otdCount(d, today);
+        if (n) {
+          out.push({ date: d, n });
+          found++;
+        }
+      }
+    }
+    return out.sort((a, b) => a.date.localeCompare(b.date));
+  }
+
+  // ── The panel
+  const otdHow = (x) => {
+    if (x.how === 'began') return 'Began this day';
+    if (x.how === 'ended') return 'Ended this day';
+    if (x.how === 'during') return `day ${x.k} of ${x.n}`;
+    return '';
+  };
+  function otdItemHtml(x, date) {
+    const leapNote = x.date.slice(5) !== date.slice(5) ? `${otdDateLabel(x.date, '')}` : '';
+    if (x.ch) {
+      const c = x.ch;
+      const meta = ['Chapter', otdHow(x), leapNote].filter(Boolean).join(' · ');
+      return `<article class="otd-item" style="--otd-c:${c.color}"><button type="button" class="otd-open" data-otd-ch="${esc(c.id)}"><span class="otd-t" dir="auto">${esc(c.name)}</span><span class="otd-meta">${esc(meta)}</span></button></article>`;
+    }
+    const ev = x.ev;
+    const lay = layerById(ev.layerId);
+    const plat = isSheetDay(ev) ? sheetPlatform(ev) : null;
+    const posts = postsOf(ev);
+    let title = ev.title;
+    let note = String(ev.notes || '').trim();
+    if (plat) {
+      const np = (ev.photos || []).length;
+      const nv = (ev.videos || []).length;
+      title = posts.length ? `${plural(posts.length, 'post', 'posts')} from ${plat.name}` : `${[np ? plural(np, 'photo', 'photos') : '', nv ? plural(nv, 'video', 'videos') : ''].filter(Boolean).join(' and ') || 'A day'} from ${plat.name}`;
+      const first = [...posts].sort((a, b) => String(a.time || '').localeCompare(String(b.time || ''))).find((p) => (p.text || p.title || '').trim());
+      note = first ? String(first.text || first.title).trim() : '';
+    }
+    const who = evPeopleIds(ev).map(personById).filter(Boolean).map((p) => p.name);
+    const meta = [lay ? lay.name : '', otdHow(x), leapNote, who.slice(0, 3).join(', ') + (who.length > 3 ? ` and ${who.length - 3} more` : '')].filter(Boolean).join(' · ');
+    const photos = ev.photos || [];
+    const shown = photos.slice(0, 4);
+    const rest = photos.length - shown.length + (ev.videos || []).length;
+    const thumbs = shown.length
+      ? `<div class="otd-thumbs">${shown.map((p) => `<button type="button" class="otd-th" data-otd-photo="${esc(p.id)}" data-otd-ev="${esc(ev.id)}" aria-label="${esc(p.cap ? `See it large: ${p.cap}` : `See the photo from “${ev.title}” large`)}"><img src="${photoUrl(p.thumb)}" alt="" loading="lazy"></button>`).join('')}${rest > 0 ? `<span class="otd-plus" aria-label="${esc(`${rest} more`)}">+${rest}</span>` : ''}</div>`
+      : '';
+    const color = evColor(ev);
+    return `<article class="otd-item" style="--otd-c:${color}"><button type="button" class="otd-open" data-otd-open="${esc(ev.id)}" title="${esc(plat ? 'Open the day' : 'Show it on the timeline')}"><span class="otd-t" dir="auto">${plat ? plat.svg : ''}<span>${esc(title)}</span></span>${meta ? `<span class="otd-meta">${lay ? layerMark(lay, 'lmark sm') : ''}<span>${esc(meta)}</span></span>` : ''}${note ? `<span class="otd-note" dir="auto">${esc(note)}</span>` : ''}</button>${thumbs}</article>`;
+  }
+  function otdHtml(r) {
+    const { date, today } = r;
+    const prev = msToD(dStart(date) - DAY, 'd');
+    const next = msToD(dStart(date) + DAY, 'd');
+    const nEv = r.ids.size;
+    const count = r.count ? `${plural(r.count, 'memory', 'memories')} in ${plural(r.years.length, 'year', 'years')}` : 'No memories on this day';
+    let body;
+    if (r.years.length) {
+      body = r.years.map((g) => {
+        const all = O.more.has(g.year);
+        const items = all ? g.items : g.items.slice(0, OTD_PER_YEAR);
+        const left = g.items.length - items.length;
+        const ago = [g.ago, g.age].filter(Boolean).join(' · ');
+        const agoHtml = [g.ago, g.age].filter(Boolean).map((s) => `<span class="otd-nw">${esc(s)}</span>`).join(' · ');
+        return `<section class="otd-year" aria-label="${esc(`${g.year}, ${ago}`)}"><div class="ds-margin otd-margin"><p class="otd-y">${g.year}</p><p class="otd-ago">${agoHtml}</p><p class="otd-wd">${esc(g.weekday)}</p>${g.context ? `<p class="otd-ctx" dir="auto">${esc(g.context)}</p>` : ''}</div><div class="otd-items">${items.map((x) => otdItemHtml(x, date)).join('')}${left ? `<button type="button" class="btn small otd-more" data-otd-more="${g.year}">Show ${left} more</button>` : ''}</div></section>`;
+      }).join('');
+    } else {
+      const near = otdNearest(date, today);
+      const label = otdDateLabel(date, '');
+      body = `<div class="otd-empty"><p class="otd-empty-h">Nothing is dated ${esc(label)} yet</p>
+        <p class="otd-empty-p">Only memories with a full date (day, month and year) can show here. A memory dated by its year or month alone has no day to match.</p>
+        ${near.length ? `<p class="otd-near-l">Nearest days with memories</p><div class="otd-near">${near.map((x) => `<button type="button" class="btn small" data-otd-go="${x.date}">${esc(otdDateLabel(x.date, today))} · ${plural(x.n, 'memory', 'memories')}</button>`).join('')}</div>` : ''}
+        <button type="button" class="btn primary otd-add" data-otd-add>${date === today ? 'Add a memory for today' : `Add a memory on ${esc(label)}`}</button></div>`;
+    }
+    return `<header class="ds-head otd-head">
+        <div class="ds-top otd-top">
+          <h2 class="otd-title" id="otdTitle">On this day</h2>
+          <div class="otd-nav">
+            <button type="button" class="ds-btn" data-otd-step="-1" title="${esc(otdDateLabel(prev, today))} (←)" aria-label="${esc(`The day before: ${otdDateLabel(prev, today)}`)}">${DS_IC.prev}</button>
+            <p class="ds-date otd-date" aria-live="polite">${esc(otdDateLabel(date, today))}</p>
+            <button type="button" class="ds-btn" data-otd-step="1" title="${esc(otdDateLabel(next, today))} (→)" aria-label="${esc(`The day after: ${otdDateLabel(next, today)}`)}">${DS_IC.next}</button>
+          </div>
+          ${date !== today ? '<button type="button" class="btn small" data-otd-today>Today</button>' : ''}
+          <span class="sp"></span>
+          <button type="button" class="ds-btn ghost" data-otd-close title="Close (Esc)" aria-label="Close On this day">${DS_IC.close}</button>
+        </div>
+        <div class="ds-subrow"><p class="ds-sub otd-count">${esc(count)}</p>${nEv ? `<button type="button" class="btn small otd-play" data-otd-play title="Play only these memories">${OTD_IC.play}Play these</button>` : ''}</div>
+      </header>
+      <div class="ds-page otd-page" tabindex="-1">${body}</div>`;
+  }
+  // Draws the day: the list, its count, the faded timeline and the lens bar, all in the same frame.
+  function otdShow(date, { focus = null, keepScroll = false } = {}) {
+    if (date !== O.cur) O.more = new Set();
+    const page0 = $('.otd-page', otdEl);
+    const top = keepScroll && page0 ? page0.scrollTop : 0;
+    O.cur = date;
+    O.res = otdFor(date, O.today);
+    O.stamp = otdIndex().key;
+    otdEl.innerHTML = otdHtml(O.res);
+    otdEl.hidden = false;
+    wireOnThisDay();
+    $('.otd-page', otdEl).scrollTop = top;
+    S.filter = O.res.ids.size ? { type: 'otd', id: date } : null; // one highlight at a time: this day's
+    renderLensBar();
+    renderFilterBar();
+    requestRender();
+    if (focus) {
+      const el = typeof focus === 'string' ? $(focus, otdEl) : null;
+      (el && !el.disabled ? el : $('.otd-page', otdEl)).focus({ preventScroll: true });
+    }
+  }
+  // Opens on today (or the day given); never opens by itself.
+  function openOnThisDay(date, today) {
+    today = otdDay(today) || todayFileStamp();
+    date = otdDay(date) || today;
+    if (O.open && O.back && S.sheet) {
+      otdBackFromSheet();
+      return;
+    }
+    if (!O.open) O.opener = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
+    closePopover();
+    hideTooltip();
+    hideCtx();
+    menu.hidden = true;
+    if (S.sheet) closeDaySheet();
+    O.open = true;
+    O.today = today;
+    O.back = null;
+    otdShow(date, { focus: '.otd-page' });
+  }
+  function closeOnThisDay({ restoreFocus = true } = {}) {
+    if (!O.open) return;
+    const had = otdEl.contains(document.activeElement) || document.activeElement === document.body;
+    O.open = false;
+    O.back = null;
+    O.res = null;
+    O.cur = '';
+    otdEl.hidden = true;
+    otdEl.innerHTML = '';
+    if (S.filter && S.filter.type === 'otd') S.filter = null;
+    renderLensBar();
+    renderFilterBar();
+    requestRender();
+    if (restoreFocus && had) {
+      const back = O.opener && O.opener.isConnected && !otdEl.contains(O.opener) && O.opener.offsetParent !== null ? O.opener : null;
+      (back || lanesSvg).focus({ preventScroll: true });
+    }
+    O.opener = null;
+  }
+  // The day before or after; the keyboard stays on the same arrow.
+  function otdStep(dir) {
+    if (!O.open) return;
+    otdShow(msToD(dStart(O.cur) + dir * DAY, 'd'), { focus: otdEl.contains(document.activeElement) ? `[data-otd-step="${dir}"]` : null });
+  }
+  // An imported day opens in the day sheet, in this slot, with "‹ On this day" to come back.
+  function otdToSheet(id) {
+    const ev = eventById(id);
+    if (!ev) return;
+    const page = $('.otd-page', otdEl);
+    O.back = { date: O.cur, scroll: page ? page.scrollTop : 0, id };
+    otdEl.hidden = true;
+    openDaySheet(id, { fromOtd: true });
+    const ex = extent(ev);
+    const span = S.view.end - S.view.start;
+    if (ex.a < S.view.start + span * 0.06 || ex.b > S.view.end - span * 0.06) {
+      const c = (ex.a + ex.b) / 2;
+      animateTo({ start: c - span / 2, end: c + span / 2 });
+    }
+  }
+  function otdBackFromSheet() {
+    const back = O.back;
+    if (!O.open || !back) return;
+    O.back = null;
+    closeDaySheet({ toOtd: true });
+    O.cur = '';
+    otdShow(back.date);
+    O.more = new Set();
+    $('.otd-page', otdEl).scrollTop = back.scroll;
+    const row = $(`[data-otd-open="${CSS.escape(back.id)}"]`, otdEl);
+    (row || $('.otd-page', otdEl)).focus({ preventScroll: true });
+  }
+  // After any change (an edit, an undo): the panel shows the day as the timeline now has it.
+  function refreshOnThisDay() {
+    if (!O.open || otdEl.hidden) return;
+    if (otdIndex().key === O.stamp && otdCache.data === S.data) return;
+    const ae = document.activeElement;
+    const sel = ae && otdEl.contains(ae) ? ['data-otd-open', 'data-otd-ch', 'data-otd-step', 'data-otd-more'].map((a) => (ae.hasAttribute(a) ? `[${a}="${CSS.escape(ae.getAttribute(a))}"]` : '')).find(Boolean) || '.otd-page' : null;
+    otdShow(O.cur, { focus: sel, keepScroll: true });
+  }
+  function wireOnThisDay() {
+    $$('[data-otd-step]', otdEl).forEach((b) => b.addEventListener('click', () => otdStep(+b.dataset.otdStep)));
+    $('[data-otd-close]', otdEl).addEventListener('click', () => closeOnThisDay());
+    const today = $('[data-otd-today]', otdEl);
+    if (today) today.addEventListener('click', () => otdShow(O.today, { focus: '[data-otd-step="1"]' }));
+    const play = $('[data-otd-play]', otdEl);
+    if (play) play.addEventListener('click', () => playLife({ filter: { type: 'otd', id: O.cur } }));
+    $$('[data-otd-open]', otdEl).forEach((b) => b.addEventListener('click', () => {
+      const ev = eventById(b.dataset.otdOpen);
+      if (!ev) return;
+      if (isSheetDay(ev)) otdToSheet(ev.id);
+      else focusEvent(ev.id); // the timeline glides to it and its card opens; the panel stays
+    }));
+    $$('[data-otd-ch]', otdEl).forEach((b) => b.addEventListener('click', () => {
+      const c = chapterById(b.dataset.otdCh);
+      if (c) zoomToChapter(c);
+    }));
+    $$('[data-otd-photo]', otdEl).forEach((b) => b.addEventListener('click', () => {
+      const ev = eventById(b.dataset.otdEv);
+      if (ev) openLightbox(ev, b.dataset.otdPhoto);
+    }));
+    $$('[data-otd-more]', otdEl).forEach((b) => b.addEventListener('click', () => {
+      const y = +b.dataset.otdMore;
+      const n = $$('[data-otd-open], [data-otd-ch]', b.parentElement).length;
+      O.more.add(y);
+      otdShow(O.cur, { keepScroll: true });
+      const sec = $$('.otd-year', otdEl).find((s) => $('.otd-y', s).textContent === String(y));
+      const first = sec && $$('[data-otd-open], [data-otd-ch]', sec)[n];
+      (first || $('.otd-page', otdEl)).focus({ preventScroll: true });
+    }));
+    $$('[data-otd-go]', otdEl).forEach((b) => b.addEventListener('click', () => otdShow(b.dataset.otdGo, { focus: '.otd-page' })));
+    const add = $('[data-otd-add]', otdEl);
+    if (add) add.addEventListener('click', () => openEventForm(null, { start: O.cur }, null));
+  }
+  // The lens-bar button: shown with a count when today has memories (checked again when the date changes).
+  function renderOtdButton() {
+    const btn = $('#otdBtn');
+    if (!btn) return;
+    const today = todayFileStamp();
+    const n = otdCount(today, today);
+    btn.hidden = !n && !O.open;
+    $('#otdCount').textContent = n || '';
+    btn.classList.toggle('on', O.open);
+    btn.setAttribute('aria-pressed', String(O.open));
+    btn.title = n ? `${plural(n, 'memory', 'memories')} from this day in earlier years (T)` : 'On this day (T)';
+  }
+  let otdLastDay = todayFileStamp();
+  const otdDayCheck = () => {
+    const d = todayFileStamp();
+    if (d === otdLastDay || !S.data) return;
+    otdLastDay = d;
+    renderOtdButton();
+  };
+  setInterval(otdDayCheck, 60 * 1000);
+  window.addEventListener('focus', otdDayCheck);
+
+  // Tests: open the panel on a month-day ("12-13") as if today were the date given, so no check
+  // depends on the clock; find() returns what it would show; state() what it shows now.
+  window.__lifelineOnThisDay = {
+    open(md, today) {
+      today = otdDay(today) || todayFileStamp();
+      openOnThisDay(md ? `${today.slice(0, 4)}-${md}` : today, today);
+    },
+    find(md, today) {
+      today = otdDay(today) || todayFileStamp();
+      const r = otdFor(otdDay(`${today.slice(0, 4)}-${md}`) || today, today);
+      return {
+        date: r.date,
+        count: r.count,
+        years: r.years.map((g) => ({
+          year: g.year, ago: g.ago, age: g.age, weekday: g.weekday, context: g.context,
+          items: g.items.map((x) => ({ id: (x.ev || x.ch).id, title: x.ev ? x.ev.title : x.ch.name, chapter: !!x.ch, date: x.date, how: otdHow(x) })),
+        })),
+      };
+    },
+    state: () => ({
+      open: O.open,
+      shown: O.open && !otdEl.hidden,
+      date: O.cur,
+      today: O.today,
+      count: O.res ? O.res.count : 0,
+      ids: O.res ? [...O.res.ids] : [],
+      back: !!O.back,
+      filter: S.filter ? `${S.filter.type}:${S.filter.id}` : '',
+    }),
+  };
 
   // ═══════════════════════════════════════════════════════════ chapters
   function zoomToChapter(c) {
@@ -8753,17 +9198,19 @@
       <h3 class="help-h">See and keep your story</h3>
       <ul class="help-tips">
         <li><b>Play</b> shows your life as a slideshow — all of it, a chapter, a layer, or the times with one person. <b>⋯ → Your life in numbers</b> has your life in weeks and where the time went.</li>
+        <li><b>On this day</b> (press <b>T</b>, or ⋯ → On this day) shows what happened on today’s date in earlier years. Only memories with a full date can show there. ‹ and › go to the day before and after.</li>
         <li><b>Settings → Back up now</b> saves your timeline and all your photos in one file. <b>Restore from backup</b> puts it all back.</li>
       </ul>
       <h3 class="help-h">Keyboard shortcuts</h3>
       <div class="help-grid">
         <kbd>N</kbd><span>New memory</span>
         <kbd>F</kbd><span>Whole life</span>
+        <kbd>T</kbd><span>On this day</span>
         <kbd>+</kbd><span>Zoom in</span>
         <kbd>−</kbd><span>Zoom out</span>
         <kbd>Alt + scroll</kbd><span>Zoom in and out</span>
         <kbd>Shift + scroll</kbd><span>Move between layers</span>
-        <kbd>← →</kbd><span>Move through time (or between photos)</span>
+        <kbd>← →</kbd><span>Move through time (or between photos and days)</span>
         <kbd>/</kbd><span>Search</span>
         <kbd>Ctrl Z</kbd><span>Undo</span>
         <kbd>Ctrl Y</kbd><span>Redo</span>
@@ -9952,11 +10399,16 @@
         return;
       }
       if (S.sheet) {
-        closeDaySheet();
+        if (O.open && O.back) otdBackFromSheet(); // a day opened from On this day goes back to it
+        else closeDaySheet();
         return;
       }
       if (!menu.hidden) {
         menu.hidden = true;
+        return;
+      }
+      if (O.open) {
+        closeOnThisDay();
         return;
       }
       // Esc closes the import only from the drawer or a From/To edge; elsewhere it clears a search, selection or filter.
@@ -9984,6 +10436,12 @@
     if (typing || !modal.hidden) return;
     // In the day sheet, ← and → go to the day before and after (a playing video keeps its own keys).
     if (e.target.closest && e.target.closest('video')) return; // a video's own keys (seek, volume)
+    // In On this day, ← and → go to the day before and after.
+    if (O.open && !otdEl.hidden && pop.hidden && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.altKey && !e.ctrlKey && !e.metaKey && otdEl.contains(e.target)) {
+      e.preventDefault();
+      otdStep(e.key === 'ArrowLeft' ? -1 : 1);
+      return;
+    }
     if (S.sheet && pop.hidden && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.altKey && !e.ctrlKey && !e.metaKey && sheetEl.contains(e.target)) {
       e.preventDefault();
       stepDaySheet(e.key === 'ArrowLeft' ? -1 : 1);
@@ -9997,7 +10455,7 @@
     // Delete removes the memory that's selected (or open in its card) straight away; Undo brings it back.
     // In the day sheet, that is the open day, whatever else was picked on the timeline.
     const delId = S.sheet && sheetEl.contains(e.target) ? S.sheet : S.sel;
-    if (e.key === 'Delete' && delId && eventById(delId) && (pop.hidden || $('.ev-card', pop)) && !T.on) {
+    if (e.key === 'Delete' && delId && eventById(delId) && (pop.hidden || $('.ev-card', pop)) && !T.on && !otdEl.contains(e.target)) {
       e.preventDefault();
       deleteEvent(delId);
       return;
@@ -10018,6 +10476,12 @@
       case 'f':
       case 'F':
         fitLife();
+        break;
+      case 't':
+      case 'T':
+        e.preventDefault();
+        if (O.open && !otdEl.hidden) $('.otd-page', otdEl).focus({ preventScroll: true });
+        else openOnThisDay();
         break;
       case '+':
       case '=':
@@ -10094,6 +10558,7 @@
     else if (act === 'photos') $('#photoImportFile').click();
     else if (act === 'social') openFbImport();
     else if (act === 'stats') openStats();
+    else if (act === 'otd') openOnThisDay();
     else if (act === 'map') openMap({});
   });
   $('#photoImportFile').addEventListener('change', (e) => {
