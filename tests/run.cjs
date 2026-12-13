@@ -533,7 +533,7 @@ async function desktop() {
   const shown = c.updateButton || {};
   for (const s of Object.keys(want)) expect(shown[s] === ['available', 'downloading', 'ready'].includes(s), `"Update available" button ${shown[s] ? 'shown' : 'hidden'} when "${s}"`);
   const st = c.settings || {};
-  expect(!st.hasX && st.heads && st.heads.join('|') === 'Profile|Timeline|Appearance|Your files|Backup|Updates|Start over', `Settings rows: ${JSON.stringify(st.heads)}, × shown: ${st.hasX}`);
+  expect(!st.hasX && st.heads && st.heads.join('|') === 'Profile|Timeline|Appearance|Facebook and Instagram|Your files|Backup|Updates|Start over', `Settings rows: ${JSON.stringify(st.heads)}, × shown: ${st.hasX}`);
   expect(/All changes saved/.test(st.status || ''), `Settings header: "${st.status}"`);
   expect(st.update && st.update.includes(`LifeLine ${VERSION} is up to date`) && /Checked 5 minutes ago/.test(st.update) && /Check for updates/.test(st.update), `Settings, updates: "${st.update}"`);
   expect(/No backup yet/.test(st.backupBefore || '') && /Back up now/.test(st.backupBefore), `Settings, backup before: "${st.backupBefore}"`);

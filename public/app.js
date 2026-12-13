@@ -540,6 +540,9 @@
     if (typeof st.tourDone === 'boolean') out.settings.tourDone = st.tourDone;
     // The last version whose What's new was shown (or skipped on a fresh start).
     if (/^\d+\.\d+\.\d+$/.test(st.seenVersion || '')) out.settings.seenVersion = st.seenVersion;
+    // Imported Facebook and Instagram memories: on layers of their own ('own', also when missing) or
+    // sharing two layers ('shared'). Added in 1.10.0.
+    if (st.socialLayers === 'shared' || st.socialLayers === 'own') out.settings.socialLayers = st.socialLayers;
     const layerId = idFixer();
     const colorId = idFixer();
     const chapterId = idFixer();
@@ -8334,6 +8337,9 @@
         <section class="set-row"><h3>Appearance</h3><div><div class="seg" data-theme-seg>${['auto', 'light', 'dark']
           .map((v) => `<button type="button" data-v="${v}" class="${(st.theme || 'auto') === v ? 'on' : ''}">${v === 'auto' ? 'Match system' : v === 'light' ? 'Light' : 'Dark'}</button>`)
           .join('')}</div></div></section>
+        ${server || S.data.events.some((ev) => ev.source) ? `<section class="set-row"><h3 id="setSocialH">Facebook and Instagram</h3><div><div class="seg" role="radiogroup" aria-labelledby="setSocialH" data-social-seg>${[['own', 'Own layers'], ['shared', 'Shared layers']]
+          .map(([v, t]) => `<button type="button" role="radio" data-v="${v}" class="${(socialShared() ? 'shared' : 'own') === v ? 'on' : ''}" aria-checked="${(socialShared() ? 'shared' : 'own') === v}">${t}</button>`)
+          .join('')}</div><p class="set-note" data-social-note>${socialNote()}</p></div></section>` : ''}
         <section class="set-row"><h3>Your files</h3><div>${storageRowHtml()}</div></section>
         <section class="set-row"><h3>Backup</h3><div data-backup-row>${backupRowHtml()}</div></section>
         ${Desk ? `<section class="set-row"><h3>Updates</h3><div><div data-set-update>${settingsUpdateHtml()}</div>${autoUpdateHtml()}</div></section>` : server ? '<section class="set-row"><h3>Version</h3><div><p class="set-line" data-version>LifeLine</p></div></section>' : ''}
@@ -8435,6 +8441,27 @@
         theme = btn.dataset.v;
         $$('[data-theme-seg] button', form).forEach((x) => x.classList.toggle('on', x === btn));
         apply();
+      })
+    );
+    // Facebook and Instagram on their own layers or shared: memories already imported move at once, as their own Undo step.
+    $$('[data-social-seg] [data-v]', form).forEach((btn) =>
+      btn.addEventListener('click', () => {
+        const shared = btn.dataset.v === 'shared';
+        if (shared === socialShared()) return;
+        apply();
+        const mv = socialMoves(shared);
+        setSocialLayers(shared);
+        commit(socialLabel(shared));
+        if (FB.open) {
+          FB.shared = shared; // an open import screen follows
+          fbiFill();
+        }
+        $$('[data-social-seg] button', form).forEach((x) => {
+          x.classList.toggle('on', x === btn);
+          x.setAttribute('aria-checked', String(x === btn));
+        });
+        $('[data-social-note]', form).textContent = socialNote();
+        if (mv.length) toast(`Moved ${andList(mv.map((m) => fpl(m.n, `${m.name} memory`, `${m.name} memories`)))} to ${shared ? 'the shared layers' : 'their own layers'}`, { label: 'Undo', fn: undo });
       })
     );
     modalOnClose = () => apply();
@@ -8611,7 +8638,7 @@
         <li><b>Click anywhere on a layer</b> to add a memory at that point in time. Everything you type is saved as you go — there’s no Save button to forget.</li>
         <li><b>Can’t remember when?</b> Leave the year empty and the memory waits in <b>Unplaced</b>. Only know the year? That’s enough — month and day are optional.</li>
         <li><b>Photos:</b> drop a whole batch on the timeline (or ⋯ → Add photos) and each lands on the day it was taken — with its place, if your phone recorded it. Photos taken close together become one memory.</li>
-        <li><b>Facebook and Instagram:</b> ⋯ → Import from Facebook (or Instagram) brings the posts, photos and videos in your backup onto two new layers. You see where they’ll land on the timeline before anything is added.</li>
+        <li><b>Facebook and Instagram:</b> ⋯ → Import from social media lets you pick Facebook or Instagram, then brings the posts, photos and videos in your backup onto two new layers. Instagram can have layers of its own or share Facebook’s; you can change that later in Settings. You see where they’ll land on the timeline before anything is added.</li>
         <li><b>Chapters</b> are the big stretches of your life (“University”, “Canada”). Add them in the strip under the dates, or right-click the timeline; click one to zoom to it.</li>
         <li><b>People and tags:</b> add them in a memory’s form. Click a person or a tag (on a memory or in the bar under the timeline) to light up everything with them.</li>
         <li><b>Places:</b> give a memory a town or country, or pick a spot on the map. <b>⋯ → Your map</b> shows everywhere your life has been — it works without the internet.</li>
@@ -9967,7 +9994,7 @@
     else if (act === 'tour') tourStart();
     else if (act === 'about') openAbout();
     else if (act === 'photos') $('#photoImportFile').click();
-    else if (act === 'facebook' || act === 'instagram') openFbImport(act);
+    else if (act === 'social') openFbImport();
     else if (act === 'stats') openStats();
     else if (act === 'map') openMap({});
   });
@@ -10488,13 +10515,37 @@
       }));
   // The files an earlier import couldn't use, while they still count (written by this version).
   const failedNow = (r, ver) => (r && Array.isArray(r.failed) && String(r.failedIn || '') === ver ? r.failed : []);
+  // Facebook and Instagram on layers of their own, or sharing two (settings.socialLayers, LLImport.regroup).
+  const socialShared = () => !!(S.data && S.data.settings.socialLayers === 'shared');
+  const socialLabel = (shared) => (shared ? 'Put Facebook and Instagram on shared layers' : 'Put Facebook and Instagram on their own layers');
+  // Changes the setting and moves memories already imported to match (no commit: the caller's step).
+  // Returns whether anything changed.
+  function setSocialLayers(shared) {
+    if (socialShared() === !!shared) return false;
+    S.data.settings.socialLayers = shared ? 'shared' : 'own';
+    if (window.LLImport) LLImport.regroup(S.data, !!shared, { uid });
+    return true;
+  }
+  // How many imported memories a change of the setting would move, by platform name.
+  function socialMoves(shared) {
+    if (!window.LLImport || !S.data) return [];
+    const r = LLImport.regroup(S.data, !!shared, { uid }, true);
+    return Object.entries(r.moved).filter(([, n]) => n).map(([k, n]) => ({ name: LLImport.platform(k).name, n }));
+  }
+
+  function socialNote() {
+    if (!socialShared()) return 'Instagram gets two layers of its own, next to Facebook’s.';
+    const n = window.LLImport ? LLImport.layerNames(S.data, 'instagram', true) : { posts: 'Social media posts', media: 'Social media photos' };
+    return `Facebook and Instagram share two layers: ${n.posts} and ${n.media}.`;
+  }
+
   async function runImport(source, opts = {}) {
     const L = window.LLImport;
     if (!L) throw new Error('the import part of LifeLine (import.js) is missing');
     const t0 = performance.now();
     const res = L.result();
     const version = Store.mode === 'server' ? await appVersion() : '';
-    const o = L.options({ ...opts, version });
+    const o = L.options({ shared: socialShared(), ...opts, version }); // the layers as set, unless the screen chose
     const lap = (k, since) => (res.ms[k] = Math.round(performance.now() - since));
     const stop = (reason) => {
       res.reason = reason;
@@ -10573,7 +10624,11 @@
       const before = snap(S.data);
       const stamp0 = S.data.updatedAt;
       let made;
+      let regrouped = false;
       try {
+        // Layers chosen differently on the import screen: the setting follows, and memories already
+        // imported move to match, in the import's own Undo step.
+        if (o.shared !== socialShared()) regrouped = setSocialLayers(o.shared);
         made = L.build(S.data, filtered, copied.stored, o, { uid, now: nowIso }); // o carries the version
       } catch (err) {
         console.error(err);
@@ -10602,13 +10657,14 @@
         // A list from another version is replaced: its files were just tried again.
         S.data.removedImports = { posts: [], media: [], postMedia: [], ...r, failed: [...new Set([...failedNow(r, version), ...never])].slice(-REMOVED_MAX), failedIn: version };
       }
-      if (made.days || never.length) {
+      if (made.days || never.length || regrouped) {
         t = performance.now();
         progress({ phase: 'save', done: 0, total: 1 });
         const stepBefore = Hist.past[Hist.past.length - 1] || null;
         try {
           const from = L.platform(o.kind).name;
           if (made.days) commit(`Import ${plural(made.days, 'day', 'days')} from ${from}`); // one Undo step, one save, one draw
+          else if (regrouped) commit(socialLabel(o.shared)); // nothing new, but memories moved layers
           else commit(`Note ${from} files that couldn’t be imported`); // not the screen's Undo: nothing was added
         } catch (err) {
           // The memories are in (and saving was asked for) but drawing them failed: said on Done.
@@ -10669,14 +10725,16 @@
   };
 
   // ═══════════════════════════════════════════════════════════ Facebook and Instagram import screen
-  // ⋯ → Import from Facebook… (or Instagram…, FB.kind): a drawer docked under the timeline (#fbDrawer) in four steps. Backup: pick
-  // or drop the unzipped folder, read once. Choose: kinds, months and videos; every change is a dry run of
+  // ⋯ → Import from social media…: a drawer docked under the timeline (#fbDrawer) in four steps. Backup: pick
+  // Facebook or Instagram (FB.kind; '' until picked, and a folder of either kind sets it), then pick
+  // or drop the unzipped folder, read once. Choose: kinds, months, videos and (once Instagram is in
+  // play) whether the platforms share layers (FB.shared, settings.socialLayers); every change is a dry run of
   // runImport on the records already read, and the numbers and the two preview layers on the timeline
   // (previewMarkup, drawn under the real layers through computeLayout's opts.preview) are redrawn in the
   // same frame. Import: one bar and Cancel. Done: what happened, Show me, and Undo while the import is
   // still the latest change. Nothing on the timeline changes before Import.
   const fbiEl = $('#fbDrawer');
-  const FB = { open: false, step: 'backup', state: '', seq: 0, kind: 'facebook' };
+  const FB = { open: false, step: 'backup', state: '', seq: 0, kind: '', shared: false };
   const fnum = (n) => Math.round(Number(n) || 0).toLocaleString('en-GB');
   const fpl = (n, one, many) => `${fnum(n)} ${n === 1 ? one : many}`;
   // Months are counted as year * 12 + month (0–11).
@@ -10713,11 +10771,18 @@
       how: ['On Instagram, open <b>Settings</b>, then <b>Accounts Center</b>, then <b>Your information and permissions</b>.', 'Choose <b>Download your information</b>, then <b>Download or transfer information</b> and your Instagram account.', 'Pick <b>HTML</b> as the format and <b>All time</b> as the dates. Instagram tells you when the file is ready.'],
       folder: 'instagram-yourname-2025',
       inside: '<b>your_instagram_activity</b> or <b>media</b>',
-      stories: { key: 'stories', label: 'Stories', hint: 'Photos and videos you shared as stories, on a layer of their own', default: true },
+      stories: { key: 'stories', label: 'Stories', hint: 'Photos and videos you shared as stories', default: true },
+    },
+    // Before Facebook or Instagram is picked.
+    '': {
+      never: 'Messages are never imported.',
+      folder: 'facebook-yourname-2025</b> or <b>instagram-yourname-2025',
+      inside: '<b>your_activity_across_facebook</b> or <b>your_instagram_activity</b>',
     },
   };
-  const fbiPf = () => FBI_PLATFORMS[FB.kind] || FBI_PLATFORMS.facebook;
-  const fbiName = () => LLImport.platform(FB.kind).name;
+  const FBI_KINDS = ['facebook', 'instagram'];
+  const fbiPf = () => FBI_PLATFORMS[FB.kind] || FBI_PLATFORMS[''];
+  const fbiName = () => (FB.kind ? LLImport.platform(FB.kind).name : 'Facebook or Instagram');
   const fbiNote = () => `<div class="fbi-note"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4.5" y="9" width="11" height="8" rx="2"/><path d="M7 9V6.8a3 3 0 0 1 6 0V9"/></svg>${fbiPf().never} Nothing leaves this computer.</div>`;
   const FBI_STEPS = [['backup', 'Backup'], ['choose', 'Choose'], ['import', 'Import'], ['done', 'Done']];
   // Problems with the backup (step 1), each with "Choose another folder".
@@ -10726,7 +10791,7 @@
     unreadable: ['Some pages in this backup can’t be read', `The backup may have been cut short while it downloaded or unzipped. Download it again from ${n}, unzip it, then choose the new folder.`],
     dates: ['LifeLine can’t tell the dates in this backup', `Too many posts have dates LifeLine can’t read, so it won’t bring in only half of them. Download the backup again with ${n} set to English, then choose it here.`],
     nothing: ['There’s nothing to bring in from this backup', 'LifeLine read it but found no posts, photos or videos with a date. Check that you chose the right folder.'],
-    'needs-server': [`${n} import works in the LifeLine app`, 'This is LifeLine in a web browser, which can’t keep your photos and videos. Open the LifeLine app on your computer and import from there.'],
+    'needs-server': [`${FB.kind ? n : 'Social media'} import works in the LifeLine app`, 'This is LifeLine in a web browser, which can’t keep your photos and videos. Open the LifeLine app on your computer and import from there.'],
   });
   // Problems while importing (step 3). [title, words, what the timeline holds now]
   const FBI_RUN_ERRORS = {
@@ -10766,7 +10831,7 @@
     const body = FB.step === 'choose' ? fbiChooseHtml() : FB.step === 'import' ? fbiImportHtml() : FB.step === 'done' ? fbiDoneHtml() : fbiBackupHtml();
     fbiEl.innerHTML = `<div class="fbi-grab" aria-hidden="true"></div>
       <div class="fbi-head"><div class="fbi-icon" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M2.8 6.2a1.5 1.5 0 0 1 1.5-1.5h3.4l1.6 1.8h6.4a1.5 1.5 0 0 1 1.5 1.5v6.8a1.5 1.5 0 0 1-1.5 1.5H4.3a1.5 1.5 0 0 1-1.5-1.5z"/><path d="M10 9v4.4M8 11.4l2 2 2-2"/></svg></div>
-        <div class="fbi-titles"><h2 class="fbi-title" id="fbiTitle">Bring in your ${fbiName()} posts</h2><div class="fbi-sub" id="fbiSub">${fbiSubHtml()}</div></div>${fbiStepsHtml()}</div>
+        <div class="fbi-titles"><h2 class="fbi-title" id="fbiTitle">Bring in your ${FB.kind ? fbiName() : 'social media'} posts</h2><div class="fbi-sub" id="fbiSub">${fbiSubHtml()}</div></div>${fbiStepsHtml()}</div>
       <div class="fbi-body">${body.main}</div>
       <div class="fbi-foot">${body.foot}</div>`;
     const sub = $('#fbiSub', fbiEl);
@@ -10789,9 +10854,17 @@
         foot: `${foot}<button type="button" class="btn" data-fbi="cancel-read">Cancel</button>`,
       };
     }
-    const how = `<div><h3>How to get your backup</h3><ol class="fbi-how">
+    const plats = FBI_KINDS.map((k) => {
+      const on = FB.kind === k;
+      const logo = window.LLPlatforms ? LLPlatforms.platform(k).icon : '';
+      return `<button type="button" role="radio" class="${on ? 'on' : ''}" data-fbi="plat" data-kind="${k}" aria-checked="${on}" tabindex="${on || (!FB.kind && k === FBI_KINDS[0]) ? 0 : -1}">${logo}<span>${LLImport.platform(k).name}</span></button>`;
+    }).join('');
+    const steps = FB.kind
+      ? `<h3>How to get your backup</h3><ol class="fbi-how">
       ${fbiPf().how.map((x) => `<li>${x}</li>`).join('\n      ')}
-      <li>Download it and <b>unzip</b> it, then choose that folder here.</li></ol></div>`;
+      <li>Download it and <b>unzip</b> it, then choose that folder here.</li></ol>`
+      : '<p class="fbi-text">Pick one to see how to download your backup from it.</p>';
+    const how = `<div><h3 id="fbiPlatH">Where is your backup from?</h3><div class="seg fbi-plats" role="radiogroup" aria-labelledby="fbiPlatH">${plats}</div>${steps}</div>`;
     const err = fbiReadErrors()[FB.state];
     let pick;
     if (FB.state === 'needs-server') pick = `<div class="fbi-pick" role="alert"><p class="fbi-msg">${err[0]}</p><p>${err[1]}</p></div>`;
@@ -10803,6 +10876,14 @@
         <button type="button" class="btn primary" data-fbi="choose">Choose your backup folder…</button></div>`;
     }
     return { main: `<div class="fbi-pane">${how}${pick}</div>`, foot: `${foot}<button type="button" class="btn" data-fbi="close">Cancel</button>` };
+  }
+  // Facebook or Instagram, picked on the backup step: its own how-to; a problem with the other's folder doesn't carry over.
+  function fbiPickPlatform(k) {
+    if (!FBI_KINDS.includes(k) || !FB.open || FB.step !== 'backup' || FB.state === 'reading' || k === FB.kind) return;
+    Object.assign(FB, { kind: k, state: FB.state === 'needs-server' ? FB.state : '', name: '', path: '' });
+    fbiDraw();
+    const b = $(`[data-fbi="plat"][data-kind="${k}"]`, fbiEl);
+    if (b) b.focus({ preventScroll: true });
   }
   const fbiReadText = () => (FB.read.total ? `${fnum(FB.read.done)} of ${fpl(FB.read.total, 'page', 'pages')}` : 'Finding the pages in your backup…');
   function fbiReadProgress() {
@@ -10841,17 +10922,21 @@
         },
       });
     try {
-      rec = await readAs(FB.kind);
+      // Not picked yet: read as Facebook first.
+      const first = FB.kind || FBI_KINDS[0];
+      rec = await readAs(first);
+      let got = first;
       // The other platform's backup, chosen here: it is read as what it is, and the screen follows
       // (with that platform's own words, also for a problem with it).
-      const other = FB.kind === 'instagram' ? 'facebook' : 'instagram';
+      const other = first === 'instagram' ? 'facebook' : 'instagram';
       if (rec && rec.problem === 'no-backup' && LLImport.platform(other).reader() && FB.ctl === ctl) {
         const alt = await readAs(other);
-        if (alt && alt.problem !== 'no-backup' && FB.ctl === ctl) {
+        if (alt && alt.problem !== 'no-backup') {
           rec = alt;
-          FB.kind = other;
+          got = other;
         }
       }
+      if (FB.ctl === ctl && rec && rec.problem !== 'no-backup') FB.kind = got;
     } catch (err) {
       rec = err && err.aborted ? null : { ok: false, problem: 'unreadable' };
     }
@@ -10978,6 +11063,7 @@
     const st = fbiPf().stories;
     return {
       kind: FB.kind,
+      shared: FB.shared,
       records: FB.records,
       categories: [...FB.cats].filter((k) => !st || k !== st.key),
       // Instagram: the stories layer comes when Stories is ticked. Facebook: nothing ticked, nothing comes
@@ -11043,6 +11129,16 @@
       bytes: planned.bytes, already: planned.already, chosen: filtered.posts.length, chosenMedia: filtered.media.length,
     };
   }
+  // Shared or own layers: offered once both platforms are in play (an Instagram import, Instagram
+  // memories already in, or layers already shared). The words below say where it goes (fbiFill).
+  function fbiLayersHtml() {
+    const other = FB.kind === 'instagram' ? 'facebook' : 'instagram';
+    const show = FB.kind === 'instagram' || FB.shared || S.data.events.some((ev) => ev.source && ev.source.kind === other);
+    if (!show) return '';
+    return `<div class="fbi-sep tight"></div><div class="fbi-lay"><h3 id="fbiLayH">Layers</h3>
+      <div class="seg" role="radiogroup" aria-labelledby="fbiLayH"><button type="button" role="radio" data-fbi="lay-own">Own layers</button><button type="button" role="radio" data-fbi="lay-shared">Shared with ${LLImport.platform(other).name}</button></div></div>
+      <p class="fbi-hint" id="fbiLayS"></p>`;
+  }
   function fbiChooseHtml() {
     const kinds = FB.kinds.map((c) => `<label class="fbi-kind" title="${esc(c.hint || '')}"><input type="checkbox" value="${esc(c.key)}"${FB.cats.has(c.key) ? ' checked' : ''}><span class="fbi-box">${FBI_TICK}</span><span class="nm">${esc(c.label)}</span><span class="tr" aria-hidden="true"><b></b></span><span class="n"></span></label>`).join('');
     const mOpts = MONTHS_LONG.map((m, i) => `<option value="${i}">${m}</option>`).join('');
@@ -11052,7 +11148,7 @@
       ? `<div class="fbi-sep"></div><div class="fbi-swrow"><button type="button" class="fbi-tog" id="fbiVid" data-fbi="vid" role="switch" aria-checked="${FB.videos}" aria-labelledby="fbiVidT" aria-describedby="fbiVidS"></button><div><div class="t" id="fbiVidT">Bring in videos too</div><div class="s" id="fbiVidS"></div></div></div>`
       : '';
     const main = `<div class="fbi-cols">
-      <div class="fbi-col"><div class="fbi-ch"><h3 id="fbiKindsH">What kinds</h3><span id="fbiKindsHead"></span></div><div role="group" aria-labelledby="fbiKindsH">${kinds || `<p class="fbi-text">This backup has no posts to bring in, only photos and videos. They all come in, on the ${LLImport.platform(FB.kind).layers.media} layer.</p>`}</div></div>
+      <div class="fbi-col"><div class="fbi-ch"><h3 id="fbiKindsH">What kinds</h3><span id="fbiKindsHead"></span></div><div role="group" aria-labelledby="fbiKindsH">${kinds || `<p class="fbi-text">This backup has no posts to bring in, only photos and videos. They all come in, on the ${LLImport.layerNames(S.data, FB.kind, FB.shared).media} layer.</p>`}</div>${fbiLayersHtml()}</div>
       <div class="fbi-col"><div class="fbi-ch"><h3>When</h3><span>Your posts: ${monthShort(FB.K0)} – ${monthShort(FB.K1)}</span></div>
         <div class="seg" role="radiogroup" aria-label="When"><button type="button" role="radio" data-fbi="all">All time</button><button type="button" role="radio" data-fbi="months">Choose months</button></div>
         <div class="fbi-when">
@@ -11089,6 +11185,17 @@
       const b = $(`[data-fbi="${act}"]`, fbiEl);
       b.classList.toggle('on', on);
       b.setAttribute('aria-checked', String(on));
+    }
+    if (q('fbiLayS')) {
+      for (const [act, on] of [['lay-own', !FB.shared], ['lay-shared', FB.shared]]) {
+        const b = $(`[data-fbi="${act}"]`, fbiEl);
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-checked', String(on));
+      }
+      const n = LLImport.layerNames(S.data, FB.kind, FB.shared);
+      const mv = FB.shared !== socialShared() ? socialMoves(FB.shared) : [];
+      const moving = mv.length ? ` ${andList(mv.map((m) => fpl(m.n, `${m.name} memory`, `${m.name} memories`)))} already in move ${FB.shared ? 'there' : 'back'} too.` : '';
+      q('fbiLayS').innerHTML = `On <b>${esc(n.posts)}</b>${FB.hasMedia ? ` and <b>${esc(n.media)}</b>` : ''}.${moving} Change it any time in Settings.`;
     }
     q('fbiFromM').value = String(FB.from % 12);
     q('fbiFromY').value = String(Math.floor(FB.from / 12));
@@ -11311,20 +11418,17 @@
   }
 
   // ── open, close
-  // kind: 'facebook' or 'instagram'. Open on the backup step, the other platform's menu item switches it.
-  function openFbImport(kind = 'facebook') {
-    const want = kind === 'instagram' ? 'instagram' : 'facebook';
+  // Opens on the backup step with no platform picked (kind: 'facebook' or 'instagram' picks one).
+  function openFbImport(kind = '') {
+    const want = FBI_KINDS.includes(kind) ? kind : '';
     if (FB.open) {
-      if (want !== FB.kind && FB.step === 'backup' && FB.state !== 'reading') {
-        // A problem with the other platform's folder doesn't carry over.
-        Object.assign(FB, { kind: want, state: FB.state === 'needs-server' ? FB.state : '', name: '', path: '' });
-        fbiDraw();
-      }
+      if (want) fbiPickPlatform(want);
       fbiFocus();
       return;
     }
     FB.kind = want;
-    const can = Store.mode === 'server' && window.LLImport && LLImport.platform(want).reader();
+    FB.shared = socialShared();
+    const can = Store.mode === 'server' && window.LLImport && LLImport.platform(want || FBI_KINDS[0]).reader();
     if (can) appVersion().then((v) => (FB.ver = v));
     Object.assign(FB, { open: true, step: 'backup', state: can ? '' : 'needs-server', name: '', path: '', source: null, records: null, sum: null, calc: null, result: null, undoStep: null, prevView: null, ctl: null });
     closePopover();
@@ -11363,7 +11467,12 @@
     if (!b || b.disabled) return;
     const a = b.dataset.fbi;
     if (a === 'choose') $('#fbFolderInput').click();
-    else if (a === 'close') fbiClose(true);
+    else if (a === 'plat') fbiPickPlatform(b.dataset.kind);
+    else if (a === 'lay-own' || a === 'lay-shared') {
+      FB.shared = a === 'lay-shared';
+      fbiFill();
+      render(); // the preview layers' names
+    } else if (a === 'close') fbiClose(true);
     else if (a === 'cancel-read' || a === 'stop') {
       if (FB.ctl) FB.ctl.abort();
       b.disabled = true;
@@ -11383,6 +11492,14 @@
       fbiPlan().then(fbiFocus);
     } else if (a === 'undo') fbiUndo();
     else if (a === 'show') fbiShowMe();
+  });
+  fbiEl.addEventListener('keydown', (e) => {
+    const b = e.target.closest && e.target.closest('[data-fbi="plat"]');
+    if (!b || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
+    e.preventDefault();
+    e.stopPropagation(); // not also a move of the timeline
+    const i = FBI_KINDS.indexOf(b.dataset.kind);
+    fbiPickPlatform(FBI_KINDS[(i + (e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? FBI_KINDS.length - 1 : 1)) % FBI_KINDS.length]);
   });
   fbiEl.addEventListener('change', (e) => {
     const t = e.target;
@@ -11468,7 +11585,7 @@
     q.push('<defs><pattern id="fbiH" patternUnits="userSpaceOnUse" width="3.4" height="3.4" patternTransform="rotate(45)"><rect width="3.4" height="3.4" style="fill:var(--preview)" opacity="0.26"/><rect width="1.25" height="3.4" style="fill:var(--preview)"/></pattern>' +
       '<pattern id="fbiHs" patternUnits="userSpaceOnUse" width="4" height="4" patternTransform="rotate(45)"><rect width="4" height="4" style="fill:var(--preview)" opacity="0.14"/><rect width="1.2" height="4" style="fill:var(--preview)" opacity="0.75"/></pattern>' +
       `<pattern id="fbiShade" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(-45)"><rect width="6" height="6" fill="${t.shade}"/><rect width="1" height="6" fill="${t.shade}"/></pattern></defs>`);
-    const names = LLImport.platform(FB.kind).layers;
+    const names = LLImport.layerNames(S.data, FB.kind, FB.shared);
     const lanes = [['posts', names.posts, yP, P.hP, c.posts], ...(P.hM ? [['photos', names.media, yM, P.hM, c.media]] : [])];
     lanes.forEach(([, , y, h], i) => {
       q.push(`<rect x="0" y="${y}" width="${W}" height="${h}" fill="${(L.lanes.length + i) % 2 ? t.laneAlt : t.lane}"/><rect x="${g}" y="${y}" width="${W - g}" height="${h}" style="fill:var(--preview)" opacity="0.035"/>`);

@@ -53,10 +53,12 @@ async function check({ shots = null } = {}) {
     await browser.sleep(500);
     await b.shot(path.join(shots, `${name}.png`));
   };
-  const open = async () => {
+  // ⋯ → Import from social media…, then Facebook picked (pick: false leaves the platform unpicked).
+  const open = async (pick = true) => {
     await b.click('#menuBtn');
-    await b.click('#menu [data-act="facebook"]');
-    await b.waitFor(`!document.querySelector('#fbDrawer').hidden && document.querySelector('#fbDrawer [data-fbi="choose"]')`, 3000).catch(() => { throw new Error('⋯ → Import from Facebook… did not open the drawer on its first step'); });
+    await b.click('#menu [data-act="social"]');
+    await b.waitFor(`!document.querySelector('#fbDrawer').hidden && document.querySelector('#fbDrawer [data-fbi="choose"]')`, 3000).catch(() => { throw new Error('⋯ → Import from social media… did not open the drawer on its first step'); });
+    if (pick) await b.click('#fbDrawer [data-fbi="plat"][data-kind="facebook"]');
   };
   // The fixture's files, as File objects with their paths inside the picked folder.
   const feed = async (which = 'fixture') => {
@@ -74,8 +76,19 @@ async function check({ shots = null } = {}) {
     const view0 = (await st()).view;
 
     // Step 1, and one error: a folder that isn't a backup.
-    await open();
-    expect(/Import from Facebook/.test(await text('#menu [data-act="facebook"]')), 'the menu item is not called “Import from Facebook…”');
+    // One menu item; the window asks which platform first, and shows its how-to once picked.
+    expect(await b.ev(`!document.querySelector('#menu [data-act="facebook"]') && !document.querySelector('#menu [data-act="instagram"]')`), 'the ⋯ menu still has a Facebook or Instagram item of its own');
+    await open(false);
+    expect((await text('#menu [data-act="social"]')) === 'Import from social media…', 'the menu item is not called “Import from social media…”');
+    const plats = await b.ev(`[...document.querySelectorAll('#fbDrawer [role="radiogroup"] [data-fbi="plat"]')].map((x) => x.textContent.trim() + ':' + x.getAttribute('aria-checked') + ':' + !!x.querySelector('svg.plat-logo'))`);
+    expect(JSON.stringify(plats) === JSON.stringify(['Facebook:false:true', 'Instagram:false:true']), `the platform choice: ${JSON.stringify(plats)}`);
+    expect((await text('#fbiTitle')) === 'Bring in your social media posts' && !(await b.ev(`!!document.querySelector('#fbDrawer .fbi-how')`)), `before a platform is picked: ${await text('#fbDrawer .fbi-head')} / ${await text('#fbDrawer .fbi-pane')}`);
+    await b.click('#fbDrawer [data-fbi="plat"][data-kind="facebook"]');
+    expect((await st()).kind === 'facebook' && (await text('#fbiTitle')) === 'Bring in your Facebook posts' && (await b.ev(`document.activeElement.dataset.kind`)) === 'facebook', 'picking Facebook did not show its how-to (or lost the focus)');
+    await b.key('ArrowRight');
+    expect((await st()).kind === 'instagram' && /Accounts Center/.test(await text('#fbDrawer .fbi-how')), 'the arrow key did not move the platform choice to Instagram');
+    await b.key('ArrowLeft');
+    expect((await st()).kind === 'facebook', 'the arrow key did not move the platform choice back to Facebook');
     const steps = await text('#fbDrawer .fbi-steps');
     expect(/Backup.*Choose.*Import.*Done/.test(steps), `the step line reads “${steps}”`);
     expect(/Download your information/.test(await text('#fbDrawer .fbi-how')), 'step 1 does not say how to get the backup');

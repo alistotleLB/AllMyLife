@@ -2096,6 +2096,13 @@ select.fbi-sel:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .fbi-pane { padding: 18px 24px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 40px; align-items: start; }
 .fbi-pane.one { grid-template-columns: minmax(0, 760px); }
 .fbi-pane h3 { margin: 0 0 10px; font-size: 13px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.fbi .fbi-plats { margin-bottom: 20px; }
+.fbi-sep.tight { margin: 11px 0 10px; }
+.fbi-lay { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.fbi-lay h3 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+.fbi-lay + .fbi-hint { margin-top: 7px; }
+.fbi .fbi-plats button { gap: 8px; }
+.fbi-plats .plat-logo { width: 16px; height: 16px; fill: currentColor; }
 .fbi-how { margin: 0; padding: 0; list-style: none; counter-reset: how; }
 .fbi-how li { counter-increment: how; position: relative; padding: 0 0 9px 32px; font-size: 14px; line-height: 1.45; }
 .fbi-how li::before { content: counter(how); position: absolute; left: 0; top: 0; width: 21px; height: 21px; border-radius: 50%; border: 1.5px solid var(--not-coming-cap); display: grid; place-items: center; font-size: 13px; font-weight: 700; color: var(--muted); }

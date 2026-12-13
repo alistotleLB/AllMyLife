@@ -4,7 +4,8 @@ Version numbers follow MAJOR.MINOR.PATCH. A fix-only release raises the last num
 
 ## 1.10.0 (13 December 2026)
 
-- Instagram import: ⋯ → Import from Instagram… brings your posts, reels and stories onto your timeline.
+- Instagram import: ⋯ → Import from social media… now brings in Facebook or Instagram: your posts, reels and stories.
+- Your choice of layers: Instagram can have layers of its own or share Facebook's. Change it any time in Settings.
 - Right day, right place: Instagram posts land on the day you posted them here, with the place they were taken.
 - General performance and stability improvements.
 
