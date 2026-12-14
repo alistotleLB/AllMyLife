@@ -60,6 +60,7 @@ Everything stays on this computer. The server only accepts connections from this
 | Find something | Type in the search box: words, people, places, tags — or a time: `2011`, `1990s`, `June 2011`, `age 15`, a chapter's name |
 | See your whole life | **Whole life** button, or **F** |
 | Watch your life as a slideshow | **Play** — all of it, one chapter, one layer, or the times with one person |
+| See what happened on this day in earlier years | **On this day** in the bar under the timeline (it shows a count when today has memories), **⋯ → On this day**, or press **T**. **‹ ›** or **← / →** go to the day before or after; click a memory to find it on the timeline. Only memories with a full date (day, month and year) can show |
 | See your life in numbers | **⋯ → Your life in numbers**: your life in weeks, where the time went, memories by decade |
 | Limit the timeline to certain years | **⋯ → Settings → Timeline starts in / ends in** |
 | Get a picture of your whole life | **Snapshot** → Save picture… or Copy image |

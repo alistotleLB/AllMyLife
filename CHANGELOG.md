@@ -2,12 +2,19 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. A fix-only release raises the last number, new features raise the middle one, and a big change, such as a new saved-file layout that older versions can't open, raises the first. 1.0.0 is the first Windows app published on GitHub.
 
-## 1.11.0 (14 December 2026)
+## 1.12.0 (14 December 2026)
 
 - Songs in memories: add the songs that go with a memory. Type a name and pick it from Apple's song search as you type.
 - Your music: ⋯ → Your music lists every song on your timeline and the memories it's in.
 - A music note on the timeline shows which memories have songs.
 - Search finds songs too: type a song or an artist to find its memories.
+
+## 1.11.0 (13 December 2026)
+
+- On this day: press T to see what happened on today's date in earlier years, beside your timeline.
+- Today button: fill in a memory's date with one click, right beside the date boxes.
+- Clearer import start: a backup folder shows that it is opening the moment you pick or drop it.
+- General performance and stability improvements.
 
 ## 1.10.0 (13 December 2026)
 

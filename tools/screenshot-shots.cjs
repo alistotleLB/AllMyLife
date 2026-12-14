@@ -69,7 +69,7 @@ const NOTE = 'We filled the garden with fairy lights and Grandma danced with eve
 // (tests/fixtures, through the dev source), or a folder that isn't a backup.
 const fbScreen = (then, folder = 'backup') => async (t) => {
   await t.ev(`(async () => { for (let i = 0; i < 20; i++) { const m = document.querySelector('#modal'); if (m && !m.hidden) { const b = [...m.querySelectorAll('button')].find((x) => /^Done$/.test(x.textContent.trim())); if (b) b.click(); return 1; } await new Promise((r) => setTimeout(r, 150)); } return 0; })()`);
-  await menu(t, 'facebook');
+  await menu(t, 'social');
   await t.ev(folder === 'backup'
     ? `(async () => { const dev = await LLImport.devSource(); const files = []; for (const x of await dev.list()) { const f = new File([await dev.file(x.path)], x.path.split('/').pop()); Object.defineProperty(f, 'webkitRelativePath', { value: 'facebook-mayaokafor-2025/' + x.path }); files.push(f); } __lifelineImportScreen.files(files); for (let i = 0; i < 80 && !(__lifelineImportScreen.state().step === 'choose' && __lifelineImportScreen.state().calc); i++) await new Promise((r) => setTimeout(r, 100)); return 1; })()`
     : `(() => { const f = new File(['hello'], 'list.txt'); Object.defineProperty(f, 'webkitRelativePath', { value: 'Holiday notes/list.txt' }); __lifelineImportScreen.files([f]); return 1; })()`);
@@ -139,6 +139,23 @@ module.exports = [
   { name: '60-day-layer-months', check: true, steps: dayLayer(Date.UTC(1988, 0, 1), Date.UTC(2026, 0, 1)) },
   { name: '61-day-layer-beads', check: true, steps: dayLayer(Date.UTC(2014, 8, 1), Date.UTC(2015, 0, 1)) },
   { name: '62-day-layer-dark', check: true, dark: true, steps: dayLayer(Date.UTC(2014, 10, 28), Date.UTC(2015, 0, 3)) },
+  // On this day (1.11.0): the panel beside the timeline, its empty state, a small window, and imported posts.
+  { name: '63-on-this-day', check: true, steps: async (t) => { await t.key('f'); await t.ev(`__lifelineOnThisDay.open('03-14')`); await t.sleep(900); } },
+  { name: '64-on-this-day-empty', check: true, steps: async (t) => { await t.key('f'); await t.ev(`__lifelineOnThisDay.open('08-08')`); await t.sleep(900); } },
+  { name: '67-on-this-day-dark', check: true, dark: true, steps: async (t) => { await t.key('f'); await t.ev(`__lifelineOnThisDay.open('03-14')`); await t.sleep(900); } },
+  // Today beside the date boxes of a new memory, and a picked import folder while it opens.
+  { name: '68-add-form-today', check: true, steps: async (t) => { await t.click('#addBtn', { wait: 700 }); await t.ev("(document.querySelector('.ev-form [data-kind=\"period\"]').click(), 1)"); await t.sleep(400); } },
+  // Where the backup is from, in dark mode, Facebook chosen and the pointer over Instagram (each in its colour).
+  { name: '70-fb-import-platforms', check: true, dark: true, steps: async (t) => { await t.ev("(async () => { for (let i = 0; i < 20; i++) { const m = document.querySelector('#modal'); if (m && !m.hidden) { const b = [...m.querySelectorAll('button')].find((x) => /^Done$/.test(x.textContent.trim())); if (b) b.click(); return 1; } await new Promise((r) => setTimeout(r, 150)); } return 0; })()"); await menu(t, 'social'); await t.click('#fbDrawer [data-kind="facebook"]'); const r = await t.ev("(() => { const b = document.querySelector('#fbDrawer [data-kind=\"instagram\"]').getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()"); await t.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: r.x, y: r.y }); await t.sleep(400); } },
+  { name: '69-fb-import-opening', check: true, steps: async (t) => { await t.ev("(async () => { for (let i = 0; i < 20; i++) { const m = document.querySelector('#modal'); if (m && !m.hidden) { const b = [...m.querySelectorAll('button')].find((x) => /^Done$/.test(x.textContent.trim())); if (b) b.click(); return 1; } await new Promise((r) => setTimeout(r, 150)); } return 0; })()"); await menu(t, 'social'); await t.ev("(() => { document.querySelector('#fbFolderInput').click = () => {}; document.querySelector('#fbDrawer [data-fbi=\"choose\"]').click(); window.dispatchEvent(new Event('focus')); return 1; })()"); await t.sleep(900); } },
+  { name: '65-on-this-day-small', check: true, small: true, steps: async (t) => { await t.key('f'); await t.ev(`__lifelineOnThisDay.open('03-14')`); await t.sleep(900); } },
+  { name: '66-on-this-day-posts', check: true, steps: async (t) => {
+    await t.ev(`__lifelineImport.run(null, { categories: 'all' }).then((r) => r.ok)`);
+    await t.sleep(600);
+    await t.key('f');
+    await t.ev(`(() => { let best = ['01-01', 0]; for (let m = 1; m <= 12; m++) for (let d = 1; d <= 31; d++) { const md = String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0'); const r = __lifelineOnThisDay.find(md); if (r.years.length > best[1]) best = [md, r.years.length]; } __lifelineOnThisDay.open(best[0]); return best; })()`);
+    await t.sleep(1200);
+  } },
 ];
 
 // Adds two imported layers of made-up days (tests/day-layer.cjs makeDays, with pictures drawn here),

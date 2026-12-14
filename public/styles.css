@@ -412,6 +412,7 @@ kbd {
 .timeline {
   flex: 1;
   min-width: 0;
+  container: timeline / inline-size; /* the lens bar folds up when a panel narrows the timeline */
   display: flex;
   flex-direction: column;
   background: var(--lane);
@@ -438,6 +439,7 @@ kbd {
   padding: 6px 12px 6px 10px;
   border-top: 1px solid var(--border);
   background: var(--panel);
+  overflow: hidden; /* never under a panel docked beside the timeline */
 }
 .lens-bar svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .lens-title, .lens-menu, .lens-add, .lchip {
@@ -483,6 +485,12 @@ kbd {
   .lens-sep { display: none; }
   .lens-bar { gap: 2px; flex-wrap: wrap; }
   .lens-menu svg:not(.chev) { display: none; }
+}
+/* When the day sheet or On this day narrows the timeline in a wide window: the chips stay (they fold
+   behind "+N more" by themselves), the menus lose their icons, and nothing pokes under the panel. */
+@container timeline (max-width: 720px) {
+  .lens-menu svg:not(.chev) { display: none; }
+  .lens-title, .lens-menu { padding: 0 7px; }
 }
 
 /* Under the last layer: add a layer, and the hidden layers (click one to show it again). */
@@ -765,6 +773,9 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
   margin-bottom: 12px;
 }
 .date-row { display: grid; grid-template-columns: 1.1fr 1fr 0.8fr; gap: 6px; }
+/* The memory form: the three boxes give up a little room for Today, on the same row. */
+.date-row.has-today { grid-template-columns: 1fr 1fr 0.75fr auto; }
+.date-row .date-today { align-self: stretch; padding-inline: 10px; }
 .check { display: flex; align-items: center; gap: 7px; font-size: 14px; color: var(--muted); margin: 0 0 11px; cursor: pointer; width: fit-content; }
 .check input { width: 15px; height: 15px; accent-color: var(--accent); margin: 0; }
 .field .check { margin: 4px 0 0; }
@@ -2101,8 +2112,16 @@ select.fbi-sel:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .fbi-lay { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .fbi-lay h3 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
 .fbi-lay + .fbi-hint { margin-top: 7px; }
-.fbi .fbi-plats button { gap: 8px; }
-.fbi-plats .plat-logo { width: 16px; height: 16px; fill: currentColor; }
+/* Where the backup is from: two separate outlined buttons (one tray read as a single box in dark mode).
+   Each takes its platform's own colour on hover and when chosen: the logo, the edge and a faint tint. */
+.fbi .fbi-plats { background: none; border: 0; padding: 0; gap: 8px; }
+.fbi .fbi-plats button { --plat: var(--text); gap: 8px; height: 36px; border: 1px solid var(--border); background: var(--panel); color: var(--text); transition: border-color 0.12s, background-color 0.12s; }
+.fbi .fbi-plats button[data-kind="facebook"] { --plat: #0866ff; }
+.fbi .fbi-plats button[data-kind="instagram"] { --plat: #ff0069; }
+.fbi .fbi-plats button:hover { border-color: var(--plat); background: color-mix(in srgb, var(--plat) 8%, var(--panel)); }
+.fbi .fbi-plats button.on { border-color: var(--plat); background: color-mix(in srgb, var(--plat) 12%, var(--panel)); box-shadow: inset 0 0 0 1px var(--plat); }
+.fbi-plats .plat-logo { width: 16px; height: 16px; fill: currentColor; transition: fill 0.12s; }
+.fbi-plats button:hover .plat-logo, .fbi-plats button.on .plat-logo { fill: var(--plat); }
 .fbi-how { margin: 0; padding: 0; list-style: none; counter-reset: how; }
 .fbi-how li { counter-increment: how; position: relative; padding: 0 0 9px 32px; font-size: 14px; line-height: 1.45; }
 .fbi-how li::before { content: counter(how); position: absolute; left: 0; top: 0; width: 21px; height: 21px; border-radius: 50%; border: 1.5px solid var(--not-coming-cap); display: grid; place-items: center; font-size: 13px; font-weight: 700; color: var(--muted); }
@@ -2116,6 +2135,10 @@ select.fbi-sel:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .fbi-text b { color: var(--text); font-weight: 600; }
 .fbi-progress { margin-top: 14px; height: 8px; border-radius: 4px; background: var(--grid); overflow: hidden; position: relative; }
 .fbi-progress b { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 4px; background: repeating-linear-gradient(135deg, var(--preview) 0 1.4px, var(--preview-soft) 1.4px 3.4px); box-shadow: inset 0 0 0 1px var(--preview-line); }
+/* No total yet (the folder is opening, or its pages are being found): a short bar slides along. */
+.fbi-progress.busy b { width: 30%; animation: fbi-busy 1.3s ease-in-out infinite; }
+@keyframes fbi-busy { from { left: -30%; } to { left: 100%; } }
+@media (prefers-reduced-motion: reduce) { .fbi-progress.busy b { animation: none; left: 0; width: 100%; opacity: 0.45; } }
 .fbi-phase { font-size: 14px; font-weight: 600; margin-top: 10px; }
 .fbi-lines { margin: 10px 0 0; padding: 0; list-style: none; }
 .fbi-lines li { font-size: 14px; color: var(--muted); padding: 3px 0 3px 19px; position: relative; line-height: 1.45; }
@@ -2356,7 +2379,7 @@ body.fbi-dragging, body.fbi-dragging * { cursor: ew-resize !important; user-sele
 /* No timeline beside the drawer in a small window, so no edges to drag. */
 @media (max-width: 720px) { .fbi-hint { display: none; } }
 
-/* ── Songs in memories (1.11.0; mockup A in docs/mockups/song-search) ─────────────────────────── */
+/* ── Songs in memories (1.12.0; mockup A in docs/mockups/song-search) ─────────────────────────── */
 .song-cover {
   position: relative; flex: none; overflow: hidden;
   background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px;
@@ -2461,3 +2484,52 @@ body.fbi-dragging, body.fbi-dragging * { cursor: ew-resize !important; user-sele
 .ml-ids dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .ml-empty { margin: 8px 0 16px; font-size: 14px; color: var(--muted); }
 .music-lib .song-credit { margin-top: 10px; }
+
+/* ═══════════════════════════════════════════════════════════ On this day (Direction B, "side by side")
+   Earlier years on today's date, in the day sheet's slot and with its tokens: the year in the margin,
+   the memories on the right. No colours of its own (each memory's bar is its layer's colour). */
+.otd-head { padding-bottom: 8px; }
+.otd-top { flex-wrap: wrap; row-gap: 6px; }
+.otd-title { margin: 0; font-family: var(--serif-head); font-size: 22px; font-weight: 700; line-height: 1.2; }
+.otd-nav { display: flex; align-items: center; gap: 8px; }
+.otd-date { min-width: 6.6em; text-align: center; font-variant-numeric: lining-nums; }
+.otd-count { font-variant-numeric: tabular-nums; }
+.otd-play svg { width: 13px; height: 13px; margin-right: 5px; fill: currentColor; stroke: none; }
+.otd-head .btn.small, .otd-near .btn.small, .ds-back { font-size: 13px; height: 32px; padding: 0 11px; }
+.otd-head .btn.small:focus-visible, .otd-page .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.otd-page:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.otd-year { display: grid; grid-template-columns: 160px minmax(0, 1fr); padding: 16px 0 18px; border-bottom: 1px solid var(--grid-major); }
+.otd-year:last-child { border-bottom: 0; }
+.otd-y { margin: 0; font-family: var(--serif-head); font-size: 32px; font-weight: 600; line-height: 1.05; font-variant-numeric: lining-nums tabular-nums; }
+.otd-ago { margin: 6px 0 0; font-family: var(--serif); font-size: 15px; line-height: 1.35; color: var(--muted); }
+.otd-margin { min-width: 0; }
+.otd-nw { display: inline-block; max-width: 100%; } /* "36 years ago" and "the day you were born" each move down whole */
+.otd-wd { margin: 2px 0 0; font-size: 13px; line-height: 1.35; color: var(--muted); }
+.otd-ctx { margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--grid-major); font-size: 13px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
+.otd-items { min-width: 0; display: flex; flex-direction: column; gap: 14px; padding-left: 16px; border-left: 1px solid var(--grid-major); }
+.otd-item { min-width: 0; padding-left: 12px; border-left: 4px solid var(--otd-c); }
+.otd-open { display: block; width: 100%; padding: 2px 6px 4px; margin-left: -6px; border: 0; border-radius: 7px; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.otd-open:hover { background: var(--hover); }
+.otd-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.otd-t { display: flex; align-items: center; gap: 8px; font-family: var(--serif); font-size: 19px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.otd-t .plat-logo { width: 18px; height: 18px; }
+.otd-meta { display: flex; align-items: center; gap: 6px; margin-top: 2px; font-family: var(--serif); font-size: 15px; line-height: 1.4; color: var(--muted); }
+.otd-meta .lmark { flex: none; width: 15px; height: 15px; }
+.otd-meta .lmark.emo { font-size: 13px; line-height: 15px; }
+.otd-note { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 4px; font-family: var(--serif); font-size: 16px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
+.otd-thumbs { display: flex; gap: 6px; margin-top: 8px; align-items: stretch; }
+.otd-th { flex: 1 1 0; min-width: 0; max-width: 260px; height: 112px; padding: 0; border: 0; border-radius: 6px; overflow: hidden; background: var(--panel-2); cursor: zoom-in; }
+.otd-th img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform 0.25s ease; }
+.otd-th:hover img { transform: scale(1.02); }
+.otd-th:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.otd-plus { flex: none; display: grid; place-items: center; min-width: 52px; border-radius: 6px; background: var(--panel-2); border: 1px solid var(--grid-major); font-size: 15px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.otd-more { align-self: flex-start; }
+.otd-empty { max-width: 34em; margin: 28px 0; font-family: var(--serif); }
+.otd-empty-h { margin: 0 0 8px; font-family: var(--serif-head); font-size: 24px; font-weight: 700; line-height: 1.25; }
+.otd-empty-p { margin: 0 0 18px; font-size: 17px; line-height: 1.5; color: var(--muted); }
+.otd-near-l { margin: 0 0 8px; font-family: var(--font); font-size: 13px; font-weight: 600; color: var(--muted); }
+.otd-near { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+.ds-back { flex: none; }
+.ds-back:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 1100px) { .otd-year { grid-template-columns: 124px minmax(0, 1fr); } .otd-y { font-size: 28px; } }
+@media (max-width: 720px) { .otd-year { grid-template-columns: 1fr; } .otd-items { border-left: 0; padding-left: 0; margin-top: 8px; } .otd-margin { flex-wrap: wrap; row-gap: 2px; } .otd-ctx { flex-basis: 100%; margin-top: 6px; } }

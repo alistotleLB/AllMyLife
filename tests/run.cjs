@@ -6,7 +6,7 @@
  *   npm test -- --only server        one check (syntax, server, tidy, storage, missing, safety, undo, tour, flags,
  *                                    add, dates, drag, undokeys, unsaved, keyboard, view, focus, search, startover, backup,
  *                                    reader, media, import, daysheet, daylayer, importscreen, instagram, desktop, health, dblclick, card, photoimport,
- *                                    bigsave, songs)
+ *                                    bigsave, songs, onthisday)
  *   node tests/import-reader.cjs     the Facebook reader, the media server and the import also run alone
  *   node tests/server-media.cjs      (import-flow.cjs --alone skips the part that needs the fixture)
  *   node tests/import-flow.cjs
@@ -1385,6 +1385,28 @@ async function datesCheck() {
     const y1 = String(bar.start).slice(0, 4);
     const y2 = String(bar.end).slice(0, 4);
     expect(when.includes(y1) && when.includes(y2) && when.includes('–') && !/Invalid|NaN/.test(when), `the card of "${bar.title}" (${bar.start} to ${bar.end}) says "${when}"`);
+    await b.key('Escape');
+    // Today, beside the date boxes of a new memory: fills them with today's date, on the same row.
+    await b.click('#addBtn');
+    await b.waitFor(`document.querySelector('.ev-form [data-today="s"]')`, 4000).catch(() => { throw new Error('the new memory form has no Today button'); });
+    const today = await b.ev(`(() => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].join('-'); })()`);
+    const row = await b.ev(`(() => {
+      const r = (el) => el.getBoundingClientRect();
+      const f = document.querySelector('.ev-form');
+      const y = r(f.querySelector('[name="sy"]')), t = r(f.querySelector('[data-today="s"]')), row = r(f.querySelector('[data-today="s"]').parentElement);
+      return { same: Math.abs(y.top - t.top) < 4, inside: t.right <= row.right + 0.5 && t.left > y.right };
+    })()`);
+    expect(row.same && row.inside, `Today is not beside the date boxes on their row: ${JSON.stringify(row)}`);
+    await b.click('.ev-form [data-today="s"]');
+    const val = (p) => b.ev(`['${p}y', '${p}m', '${p}d'].map((n) => document.querySelector('.ev-form [name="' + n + '"]').value).join('-')`);
+    expect((await val('s')) === today, `Today filled in ${await val('s')}, not ${today}`);
+    await b.click('.ev-form [data-kind="period"]');
+    await b.click('.ev-form [name="ongoing"]');
+    expect(await b.ev(`document.querySelector('.ev-form [data-today="e"]').disabled`), "Until's Today stays usable while 'Still going on' is ticked");
+    await b.click('.ev-form [name="ongoing"]');
+    await b.click('.ev-form [data-today="e"]');
+    expect((await val('e')) === today, `Until's Today filled in ${await val('e')}, not ${today}`);
+    await b.key('Escape');
   });
 }
 
@@ -2169,6 +2191,589 @@ async function searchFlow() {
 
 // ---------- backup: LifeLine.exe --backup-to <file> saves the same .zip as Settings → Back up now ----------
 // The files in a .zip, from its table of contents: name, checksum and size of each.
+// ---------- On this day ----------
+// The panel docked on the right: what matches a day (and what never does), 29 February, the order and
+// labels, its ways in (T, ⋯ menu, lens bar), the keyboard, click-through to the timeline and the day
+// sheet (and back), the empty state, and that it never saves or adds an Undo step. "Today" is passed
+// in, so nothing depends on the clock (except the midnight move, which fakes it). Then the speed with
+// 36,000 made-up memories.
+function otdSeed(d) {
+  const ev = (id, layerId, title, start, end = '', extra = {}) => ({ id, layerId, title, start, end, photos: [], links: [], notes: '', ...extra });
+  d.layers.push({ id: 'l_hid', name: 'Hidden things', color: '#888888', kind: 'moment', hidden: true });
+  d.layers.push({ id: 'l_fb', name: 'Facebook posts', icon: '💬', color: '#6b7fd7', kind: 'moment' });
+  d.events.push(
+    ev('o_market', 'l_hobby', 'Winter market on Southbank', '2025-12-13', '', { notes: 'Mulled wine with Tobi.' }),
+    ev('o_keys', 'l_home', 'Got the keys to the Peckham flat', '2019-12-13', '2021-05-01'),
+    ev('o_choir', 'l_travel', 'Choir trip to Accra', '2010-12-10', '2010-12-16'),
+    ev('o_year', 'l_hobby', 'Dated by its year only', '2014'),
+    ev('o_month', 'l_hobby', 'Dated by its month only', '2014-12'),
+    ev('o_fuzzyend', 'l_work', 'Temp job ended', '2016-11', '2016-12-13'),
+    ev('o_fuzzy', 'l_work', 'Fuzzy start, ends next day', '2017-12', '2017-12-14'), // read as 1–14 Dec, it would cover the 13th
+    ev('o_ongoing', 'l_hobby', 'Still learning Portuguese', '2015-06-01', '', { ongoing: true }),
+    ev('o_ongoing2', 'l_hobby', 'Started running', '2018-12-13', '', { ongoing: true }), // began that day, still going on
+    ev('o_thisyear', 'l_hobby', 'Added today', '2026-12-13'), // this year: never "an earlier year"
+    ev('o_hidden', 'l_hid', 'On a hidden layer', '2014-12-13'),
+    ev('o_future', 'l_hobby', 'A plan for next week', '2026-12-20'),
+    ev('o_past20', 'l_hobby', 'Carols at the Albert Hall', '2019-12-20'),
+    ev('o_leap', 'l_hobby', 'Leap day party', '2016-02-29'),
+    ev('o_leaptrip', 'l_travel', 'Weekend in Bath', '2024-02-28', '2024-02-29'), // over 28 and 29 February: counts once
+    ev('o_fb2', 'l_fb', 'A late day from facebook', '2012-12-13', '', { source: { kind: 'facebook', part: 'posts', day: '2012-12-13' }, posts: [{ id: 'op3', time: '2012-12-13T23:10:00', text: 'Late post' }] }), // the 9th that day, behind "Show 3 more"
+    ev('o_fb', 'l_fb', 'A day from facebook', '2014-12-13', '', { source: { kind: 'facebook', part: 'posts', day: '2014-12-13' }, posts: [{ id: 'op1', time: '2014-12-13T09:12:00', text: 'I left the kettle out because I still have to make tea tomorrow' }, { id: 'op2', time: '2014-12-13T18:40:00', text: 'Second post' }] }),
+  );
+  for (let i = 1; i <= 8; i++) d.events.push(ev(`o_busy${i}`, 'l_hobby', `Busy day, part ${i}`, '2012-12-13'));
+  d.events.push(ev('o_onlynow', 'l_hobby', 'Only this year', '2026-03-03')); // 3 March: nothing in earlier years
+  d.events.push(ev('o_anniv', 'l_work', 'Two years at the paper', '2020-06-05', '2022-06-05')); // began and ended on 5 June: one memory
+  d.chapters.push({ id: 'ch_only', name: 'Summer in Porto', start: '2011-07-09', end: '2011-09-30', ongoing: false, color: '#5a8f6a', notes: '' }); // 9 July: a chapter alone
+  // The real today's month-day last year, so the lens-bar button and the midnight move always have something.
+  const now = new Date();
+  const md = `${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  d.events.push(ev('o_realtoday', 'l_hobby', 'A year ago today', `${now.getFullYear() - 1}-${md === '02-29' ? '02-28' : md}`));
+}
+async function onThisDayCheck() {
+  const T0 = '2026-12-13';
+  await withDemo('onthisday', async (b, dir) => {
+    const find = (md, today = T0) => b.ev(`__lifelineOnThisDay.find(${JSON.stringify(md)}, ${JSON.stringify(today)})`);
+    const st = () => b.ev('__lifelineOnThisDay.state()');
+    const ids = (r) => r.years.flatMap((g) => g.items.map((x) => x.id));
+    // A click on something in the panel, scrolled into view first (the page scrolls on its own).
+    const pclick = async (sel) => {
+      await b.ev(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); const page = el.closest('.otd-page'); if (page) { const a = el.getBoundingClientRect(); const p = page.getBoundingClientRect(); page.scrollTop += a.top - p.top - p.height / 3; } return 1; })()`);
+      await b.click(sel);
+    };
+    // 1. What matches 13 December, and what never does.
+    const r = await find('12-13');
+    const got = ids(r);
+    for (const id of ['o_market', 'o_keys', 'o_choir', 'o_fuzzyend', 'o_fb', 'o_busy1', 'o_busy8', 'o_ongoing2']) expect(got.includes(id), `On this day (13 December) left out ${id}: ${got.join(', ')}`);
+    for (const id of ['o_year', 'o_month', 'o_fuzzy', 'o_ongoing', 'o_hidden', 'o_thisyear']) expect(!got.includes(id), `On this day (13 December) showed ${id}, which can't match a day`);
+    const item = (id) => r.years.flatMap((g) => g.items).find((x) => x.id === id);
+    expect(item('o_keys').how === 'Began this day', `a period starting that day says "${item('o_keys').how}"`);
+    expect(item('o_choir').how === 'day 4 of 7', `a 7-day trip on its fourth day says "${item('o_choir').how}"`);
+    expect(item('o_ongoing2').how === 'Began this day' && !ids(await find('12-14')).includes('o_ongoing2'), 'something still going on should show on the day it began, and on no other day');
+    expect(item('o_fuzzyend').how === 'Ended this day', `a span ending that day (with a fuzzy start) says "${item('o_fuzzyend').how}"`);
+    // Order and labels: newest year first, "Last year", "N years ago", the weekday and the age.
+    const ys = r.years.map((g) => g.year);
+    expect(JSON.stringify(ys) === JSON.stringify([...ys].sort((a, c) => c - a)), `the years are not newest first: ${ys.join(', ')}`);
+    const y = (n) => r.years.find((g) => g.year === n);
+    expect(y(2025).ago === 'Last year' && y(2025).age === 'age 35', `2025 is labelled "${y(2025).ago} · ${y(2025).age}"`);
+    expect(y(2019).ago === '7 years ago' && y(2019).age === 'age 29', `2019 is labelled "${y(2019).ago} · ${y(2019).age}"`);
+    expect(y(2014).weekday === 'Saturday', `13 December 2014 should be a Saturday, not ${y(2014).weekday}`);
+    expect(/Lisbon years/.test(y(2019).context) && /Portugal/.test(y(2019).context), `2019's context line misses the chapter or the country: "${y(2019).context}"`);
+    expect(!/Got the keys/.test(y(2019).context), 'a memory listed that year also shows in its context line');
+    const born = await find('03-14');
+    const y1990 = born.years.find((g) => g.year === 1990);
+    expect(y1990 && y1990.age === 'the day you were born' && y1990.items.some((x) => x.chapter && x.how === 'Began this day'), `the day of birth reads wrong: ${JSON.stringify(y1990 || null).slice(0, 200)}`);
+    // Never a future day; 29 February shows on 28 February of a non-leap year only.
+    const dec20 = ids(await find('12-20'));
+    expect(dec20.includes('o_past20') && !dec20.includes('o_future'), `20 December: ${dec20.join(', ')} (a future memory must not show)`);
+    const feb = await find('02-28');
+    const leap = feb.years.flatMap((g) => g.items).find((x) => x.id === 'o_leap');
+    expect(leap && leap.date === '2016-02-29', 'on 28 February of a non-leap year, 29 February memories should show (under their own date)');
+    expect(!ids(await find('02-28', '2028-12-13')).includes('o_leap'), 'in a leap year, 29 February memories should wait for 29 February');
+    const tripN = ids(feb).filter((x) => x === 'o_leaptrip').length;
+    const febN = await b.ev(`__lifelineOnThisDay.count('02-28', '${T0}')`);
+    expect(tripN === 1 && febN === feb.count, `a trip over 28 and 29 February shows ${tripN} times, and 28 February counts ${febN} on the lens bar against ${feb.count} in the panel`);
+    // Counts are memories, not rows; chapters are counted apart.
+    const jun5 = await find('06-05');
+    expect(jun5.count === 1 && ids(jun5).filter((x) => x === 'o_anniv').length === 2, `5 June (a span that began and ended that day) counts ${jun5.count} memories`);
+    const jul9 = await find('07-09');
+    expect(jul9.count === 0 && jul9.chapters === 1, `9 July (a chapter alone) counts ${jul9.count} memories and ${jul9.chapters} chapters`);
+    // "Add a memory" on 29 February before this year's: the most recent real 29 February.
+    const add29 = await b.ev(`__lifelineOnThisDay.addDay('2028-02-29', '2028-01-10')`);
+    expect(add29 === '2024-02-29', `"Add a memory" on 29 February 2028 (before it comes) starts on ${add29}, not 2024-02-29`);
+
+    // 2. Read-only: nothing below may save or add an Undo step.
+    await b.ev('__lifelineUndo.save()');
+    const steps0 = await b.ev('__lifelineUndo.steps().past');
+    const stamp0 = await b.ev('__lifelineUndo.data().updatedAt');
+    const mtime0 = fs.statSync(path.join(dir, 'lifeline.json')).mtimeMs;
+
+    // 3. T opens it on the real today; Esc closes it and the keyboard comes back.
+    await b.ev('document.activeElement && document.activeElement.blur(); 1');
+    await b.key('t');
+    await b.waitFor('__lifelineOnThisDay.state().shown', 3000).catch(() => { throw new Error('T did not open On this day'); });
+    expect(await b.ev(`document.querySelector('#otdPanel').contains(document.activeElement)`), 'T did not put the keyboard in the panel');
+    const realToday = await b.ev(`(() => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })()`);
+    expect((await st()).date === realToday, `T opened on ${(await st()).date}, not today (${realToday})`);
+    await b.key('Escape');
+    await b.waitFor('!__lifelineOnThisDay.state().open', 3000).catch(() => { throw new Error('Esc did not close On this day'); });
+    expect(await b.ev(`document.querySelector('#otdPanel').hidden && !document.querySelector('#otdPanel').contains(document.activeElement)`), 'the panel stayed, or kept the keyboard, after Esc');
+    // The lens-bar button shows only when today has memories, with the count.
+    const nToday = (await find(realToday.slice(5), realToday)).count;
+    const btnNow = () => b.ev(`({ hidden: document.querySelector('#otdBtn').hidden, n: document.querySelector('#otdCount').textContent })`);
+    const btn = await btnNow();
+    expect(nToday > 0 && !btn.hidden && btn.n === String(nToday), `the lens-bar button shows ${JSON.stringify(btn)} for ${nToday} memories today`);
+    // An edit with the panel closed counts again at once (these do add Undo steps: counted back below).
+    const md0 = realToday.slice(5) === '02-29' ? '02-28' : realToday.slice(5);
+    await b.ev(`__lifelineUndo.change((d) => { d.events.push({ id: 'o_today2', layerId: 'l_hobby', title: 'Two years ago today', start: '${+realToday.slice(0, 4) - 2}-${md0}', end: '', photos: [], links: [], notes: '' }); }, 'Add'); 1`);
+    await b.ev('new Promise((r) => requestAnimationFrame(() => r(1)))');
+    expect((await btnNow()).n === String(nToday + 1), `after adding a memory on today's date, the lens-bar button says ${(await btnNow()).n}, not ${nToday + 1}`);
+    await b.ev('__lifelineUndo.undo(); 1');
+    await b.ev('new Promise((r) => requestAnimationFrame(() => r(1)))');
+    expect((await btnNow()).n === String(nToday), 'after undoing that memory, the lens-bar button did not count back');
+    await b.ev('__lifelineUndo.save()');
+    const steps1 = await b.ev('__lifelineUndo.steps().past');
+    const stamp1 = await b.ev('__lifelineUndo.data().updatedAt');
+    const mtime1 = fs.statSync(path.join(dir, 'lifeline.json')).mtimeMs;
+    // ⋯ → On this day.
+    await b.click('#menuBtn');
+    await b.click('#menu [data-act="otd"]');
+    await b.waitFor('__lifelineOnThisDay.state().shown', 3000).catch(() => { throw new Error('⋯ → On this day did not open it'); });
+    await b.click('[data-otd-close]');
+    await b.waitFor('!__lifelineOnThisDay.state().open', 3000).catch(() => { throw new Error('✕ did not close On this day'); });
+    // A person highlight picked before opening comes back on close, and one picked while open stays.
+    await b.click('#peopleBtn');
+    await b.click('#popover .lens-pop [data-id] [data-pick]');
+    const pf = (await st()).filter;
+    expect(/^person:/.test(pf), `picking a person gave the highlight "${pf}"`);
+    await b.ev(`__lifelineOnThisDay.open('12-13', '${T0}'); 1`);
+    expect((await st()).filter === `otd:${T0}`, 'opening On this day did not take the highlight');
+    await b.ev(`document.querySelector('[data-otd-close]').click(); 1`);
+    expect((await st()).filter === pf, `closing On this day did not give back the person highlight (got "${(await st()).filter}")`);
+    await b.ev(`__lifelineOnThisDay.open('12-13', '${T0}'); 1`);
+    await b.click('#peopleBtn');
+    await b.click('#popover .lens-pop [data-id] [data-pick]');
+    await b.ev(`document.querySelector('#otdPanel [data-otd-step="1"]').click(); 1`);
+    expect((await st()).filter === pf, `stepping a day swapped the person picked while the panel was open for "${(await st()).filter}"`);
+    await b.ev(`document.querySelector('[data-otd-close]').click(); 1`);
+    expect((await st()).filter === pf, 'closing On this day dropped the person picked while it was open');
+    await b.ev(`(document.querySelector('#filterBar [data-fb="clear"]').click(), 1)`);
+    expect((await st()).filter === '', 'the highlight did not clear');
+
+    // 4. The panel on 13 December 2026: years, labels, the count, the highlight.
+    await b.ev(`__lifelineOnThisDay.open('12-13', '${T0}'); 1`);
+    await b.waitFor('__lifelineOnThisDay.state().shown', 3000);
+    const panel = await b.ev(`(() => { const p = document.querySelector('#otdPanel'); return { years: [...p.querySelectorAll('.otd-y')].map((e) => e.textContent), date: p.querySelector('.otd-date').textContent, count: p.querySelector('.otd-count').textContent, today: !!p.querySelector('[data-otd-today]'), play: !!p.querySelector('[data-otd-play]'), more: (p.querySelector('[data-otd-more]') || {}).textContent || '', ago: p.querySelector('.otd-ago').textContent }; })()`);
+    expect(panel.date === '13 December' && panel.years[0] === '2025' && panel.years.length === r.years.length, `the panel shows ${JSON.stringify(panel)}`);
+    expect(panel.count === `${r.count} memories in ${r.years.length} years`, `the count reads "${panel.count}"`);
+    expect(panel.ago === 'Last year · age 35', `the first year's line reads "${panel.ago}"`);
+    expect(!panel.today && panel.play, 'on today, the panel should have Play these and no Today button');
+    expect(panel.more === 'Show 3 more', `a year with 9 memories should show 6, then "Show 3 more" (got "${panel.more}")`);
+    await pclick('[data-otd-more]');
+    const rows2012 = `[...document.querySelectorAll('#otdPanel .otd-year')].find((s) => s.querySelector('.otd-y').textContent === '2012').querySelectorAll('[data-otd-open]').length`;
+    expect(await b.ev(rows2012) === 9, '"Show 3 more" did not show the other three');
+    // Picked memories can't be deleted from the panel (it is read-only): Delete and Backspace do nothing there.
+    await b.ev(`__lifelineOnThisDay.multi(['o_market', 'o_keys']); document.querySelector('#otdPanel .otd-page').focus(); 1`);
+    await b.key('Delete');
+    await b.key('Backspace');
+    expect(await b.ev(`['o_market', 'o_keys'].every((id) => __lifelineUndo.data().events.some((e) => e.id === id))`), 'Delete in On this day deleted the picked memories');
+    await b.ev(`__lifelineOnThisDay.multi([]); 1`);
+    // The 9th (imported) memory opens in the day sheet; "‹ On this day" comes back with the year still open.
+    await pclick('[data-otd-open="o_fb2"]');
+    await b.waitFor(`!document.querySelector('#daySheet').hidden`, 3000).catch(() => { throw new Error('the 9th memory of a year did not open the day sheet'); });
+    await b.click('#daySheet [data-ds-otd]');
+    await b.waitFor(`__lifelineOnThisDay.state().shown`, 3000);
+    expect(await b.ev(rows2012) === 9 && await b.ev(`document.activeElement === document.querySelector('#otdPanel [data-otd-open="o_fb2"]')`), 'coming back from a day opened under "Show 3 more" closed the year or lost the keyboard');
+    const s1 = await st();
+    expect(s1.filter === `otd:${T0}` && s1.ids.includes('o_keys'), `the timeline highlight is "${s1.filter}"`);
+    await b.waitFor(`(() => { const g = document.querySelector('#lanes [data-ev="o_keys"]'); return g && g.getAttribute('opacity') !== '0.16'; })()`, 3000).catch(() => { throw new Error('a memory from that day is faded on the timeline'); });
+    expect(await b.ev(`[...document.querySelectorAll('#lanes [data-ev]')].some((g) => g.getAttribute('opacity') === '0.16')`), 'the rest of the timeline is not faded while On this day is open');
+    expect(await b.ev(`document.querySelector('#filterBar').hidden`), 'the filter bar shows over the panel');
+    expect(await b.ev(`document.querySelectorAll('#overview .otd-tick').length`) > 0, 'the Whole life strip does not show where the day\'s memories are');
+
+    // 5. Keyboard: ← → step days (list, count and highlight together); Today comes back.
+    await b.ev(`document.querySelector('#otdPanel .otd-page').focus(); 1`);
+    await b.key('ArrowRight');
+    let s2 = await st();
+    expect(s2.date === '2026-12-14' && s2.filter === (s2.ids.length ? 'otd:2026-12-14' : ''), `→ went to ${s2.date} (highlight "${s2.filter}")`);
+    expect(await b.ev(`document.querySelector('#otdPanel .otd-date').textContent`) === '14 December', '→ did not change the date shown');
+    expect(await b.ev(`!!document.querySelector('#otdPanel [data-otd-today]')`), 'away from today there is no Today button');
+    await b.key('ArrowLeft');
+    await b.key('ArrowLeft');
+    expect((await st()).date === '2026-12-12', '← did not go to the day before');
+    await b.click('[data-otd-today]');
+    expect((await st()).date === T0, 'Today did not come back to today');
+    expect(await b.ev(`document.querySelector('#otdLive').textContent`) === `13 December: ${r.count} memories in ${r.years.length} years`, `the screen reader line reads "${await b.ev(`document.querySelector('#otdLive').textContent`)}"`);
+    // ‹ › wrap round the year: never a year in the header, never a future year.
+    await b.ev(`__lifelineOnThisDay.open('01-01', '${T0}'); 1`);
+    await b.ev(`document.querySelector('#otdPanel .otd-page').focus(); 1`);
+    await b.key('ArrowLeft');
+    const wrap = await b.ev(`({ s: __lifelineOnThisDay.state(), d: document.querySelector('#otdPanel .otd-date').textContent })`);
+    expect(wrap.s.date === '2026-12-31' && wrap.d === '31 December', `← from 1 January went to ${wrap.s.date} ("${wrap.d}")`);
+    await b.key('ArrowRight');
+    await b.key('ArrowRight');
+    expect((await st()).date === '2026-01-02', `→ past 31 December went to ${(await st()).date}`);
+    await b.ev(`__lifelineOnThisDay.open('12-13', '${T0}'); 1`);
+
+    // 6. Click-through: a memory glides into view and opens its card; the panel stays.
+    await pclick('[data-otd-open="o_keys"]');
+    await b.waitFor(`document.querySelector('#popover .ev-card')`, 4000).catch(() => { throw new Error('clicking a memory in On this day did not open its card'); });
+    expect((await st()).shown, 'the panel closed when a memory was opened from it');
+    await b.key('Escape');
+    await b.waitFor(`document.querySelector('#popover').hidden`, 3000);
+    expect((await st()).shown, 'Esc on the card also closed On this day');
+    // An imported day opens the day sheet in the same slot, with the way back (button and Esc).
+    await b.ev(`document.querySelector('#otdPanel .otd-page').scrollTop = 120; 1`);
+    await pclick('[data-otd-open="o_fb"]');
+    await b.waitFor(`!document.querySelector('#daySheet').hidden`, 3000).catch(() => { throw new Error('an imported day did not open the day sheet'); });
+    let s3 = await st();
+    expect(s3.open && !s3.shown && s3.back, `with the day sheet open, On this day should wait behind it: ${JSON.stringify(s3)}`);
+    await b.click('#daySheet [data-ds-otd]');
+    await b.waitFor(`__lifelineOnThisDay.state().shown && document.querySelector('#daySheet').hidden`, 3000).catch(() => { throw new Error('"‹ On this day" did not come back'); });
+    expect((await st()).date === T0, 'the way back came to another day');
+    await pclick('[data-otd-open="o_fb"]');
+    await b.waitFor(`!document.querySelector('#daySheet').hidden`, 3000);
+    await b.key('Escape');
+    await b.waitFor(`__lifelineOnThisDay.state().shown && document.querySelector('#daySheet').hidden`, 3000).catch(() => { throw new Error('Esc in a day opened from On this day did not go back to it'); });
+    // A memory, then quickly an imported day: the first one's card must not open over (and close) the day sheet.
+    await b.ev(`(() => { document.querySelector('[data-otd-open="o_keys"]').click(); document.querySelector('[data-otd-open="o_fb"]').click(); return 1; })()`);
+    await new Promise((res) => setTimeout(res, 900));
+    const race = await b.ev(`({ sheet: !document.querySelector('#daySheet').hidden, card: !!document.querySelector('#popover:not([hidden]) .ev-card'), s: __lifelineOnThisDay.state() })`);
+    expect(race.sheet && !race.card && race.s.open && race.s.back, `a memory then an imported day, clicked quickly: ${JSON.stringify(race)}`);
+    await b.key('Escape');
+    await b.waitFor(`__lifelineOnThisDay.state().shown && document.querySelector('#daySheet').hidden`, 3000);
+    // The day sheet's ✕ ends both: one slot on the right.
+    await pclick('[data-otd-open="o_fb"]');
+    await b.waitFor(`!document.querySelector('#daySheet').hidden`, 3000);
+    await b.click('#daySheet [data-ds-close]');
+    s3 = await st();
+    expect(!s3.open && s3.filter === '', `closing the day sheet left On this day open: ${JSON.stringify(s3)}`);
+
+    // 7. Play these plays only the matches.
+    await b.ev(`__lifelineOnThisDay.open('12-13', '${T0}'); 1`);
+    await b.click('[data-otd-play]');
+    await b.waitFor(`!document.querySelector('#player').hidden`, 3000).catch(() => { throw new Error('Play these did not start Play'); });
+    const count = await b.ev(`document.querySelector('#player .pl-count').textContent`);
+    const nIds = (await st()).ids.length;
+    expect(new RegExp(`of ${nIds}\\b`).test(count), `Play these plays "${count}", not the day's ${nIds} memories`);
+    // The scope list says what is playing, and "Your whole life" switches to everything.
+    const scope = await b.ev(`(() => { const s = document.querySelector('#player .pl-scope'); return s.options[s.selectedIndex].textContent; })()`);
+    expect(scope === 'On this day: 13 December', `while playing On this day, the scope list says "${scope}"`);
+    await b.ev(`(() => { const s = document.querySelector('#player .pl-scope'); s.value = [...s.options].find((o) => o.textContent === 'Your whole life').value; s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
+    const all = await b.ev(`({ c: document.querySelector('#player .pl-count').textContent, otd: [...document.querySelector('#player .pl-scope').options].some((o) => /^On this day/.test(o.textContent)) })`);
+    expect(!new RegExp(`of ${nIds}\\b`).test(all.c) && all.otd, `"Your whole life" still plays "${all.c}" (On this day still offered: ${all.otd})`);
+    await b.key('Escape');
+    await b.waitFor(`document.querySelector('#player').hidden`, 3000);
+
+    // Nothing so far saved or added an Undo step.
+    await new Promise((res) => setTimeout(res, 1200));
+    expect((await b.ev('__lifelineUndo.steps().past')) === steps1, 'On this day added an Undo step');
+    expect((await b.ev('__lifelineUndo.data().updatedAt')) === stamp1, 'On this day changed the timeline');
+    expect(fs.statSync(path.join(dir, 'lifeline.json')).mtimeMs === mtime1, 'On this day saved the file');
+
+    // 8. The empty state: why, the nearest days, and "Add a memory for today".
+    let empty = null;
+    for (let i = 0; i < 366 && !empty; i++) {
+      const dt = new Date(Date.UTC(2026, 0, 1) + i * 864e5).toISOString().slice(0, 10);
+      if (!(await find(dt.slice(5), T0)).count && dt < T0) empty = dt;
+    }
+    expect(empty, 'the test life has no empty day to try');
+    await b.ev(`__lifelineOnThisDay.open('${empty.slice(5)}', '${empty}'); 1`);
+    const e = await b.ev(`(() => { const p = document.querySelector('#otdPanel'); return { h: (p.querySelector('.otd-empty-h') || {}).textContent || '', why: (p.querySelector('.otd-empty-p') || {}).textContent || '', near: p.querySelectorAll('[data-otd-go]').length, add: (p.querySelector('[data-otd-add]') || {}).textContent || '', play: !!p.querySelector('[data-otd-play]') }; })()`);
+    expect(/^Nothing from earlier years on \d+ [A-Z][a-z]+$/.test(e.h) && /year or month/.test(e.why), `the empty state reads "${e.h}" / "${e.why}"`);
+    expect(e.near > 0 && e.add === 'Add a memory for today' && !e.play, `the empty state: ${JSON.stringify(e)}`);
+    await pclick('[data-otd-go]');
+    expect((await st()).count > 0, 'a nearest day had nothing on it');
+    await b.ev(`__lifelineOnThisDay.open('${empty.slice(5)}', '${empty}'); 1`);
+    await pclick('[data-otd-add]');
+    await b.waitFor(`document.querySelector('#popover form.ev-form')`, 3000).catch(() => { throw new Error('"Add a memory for today" did not open the form'); });
+    const pre = await b.ev(`(() => { const f = document.querySelector('#popover form.ev-form'); return [f.sy.value, f.sm.value, f.sd.value].join('-'); })()`);
+    const [py, pm, pd] = empty.split('-').map(Number);
+    expect(pre === `${py}-${pm}-${pd}`, `"Add a memory for today" started on ${pre}, not ${empty}`);
+    await b.key('Escape');
+    // A day still to come this year starts the new memory last year, never in the future.
+    await b.ev(`__lifelineOnThisDay.open('12-31', '${T0}'); 1`);
+    if (await b.ev(`!!document.querySelector('#otdPanel [data-otd-add]')`)) {
+      await pclick('[data-otd-add]');
+      await b.waitFor(`document.querySelector('#popover form.ev-form')`, 3000);
+      const pre2 = await b.ev(`(() => { const f = document.querySelector('#popover form.ev-form'); return [f.sy.value, f.sm.value, f.sd.value].join('-'); })()`);
+      expect(pre2 === '2025-12-31', `"Add a memory on 31 December" started on ${pre2}, a day still to come`);
+      await b.key('Escape');
+    }
+
+    // T in an ordinary day sheet: On this day takes the slot and keeps the keyboard.
+    await b.ev(`localStorage.setItem('lifeline.view.v1', JSON.stringify({ start: Date.UTC(2014, 10, 27), end: Date.UTC(2015, 0, 4) })); 1`);
+    await b.reload();
+    await b.waitFor(`document.querySelector('#lanes [data-ev="o_fb"] .shape')`, 10000).catch(() => { throw new Error('the imported day is not on the timeline'); });
+    await b.ev(`document.querySelector('#lanes [data-ev="o_fb"] .shape').scrollIntoView({ block: 'center' }); 1`);
+    await new Promise((res) => setTimeout(res, 150));
+    await b.click('#lanes [data-ev="o_fb"] .shape');
+    await b.waitFor(`!document.querySelector('#daySheet').hidden`, 3000).catch(() => { throw new Error('clicking an imported day on the timeline did not open the day sheet'); });
+    await b.ev(`document.querySelector('#daySheet .ds-page').focus(); 1`);
+    await b.key('t');
+    await b.waitFor(`__lifelineOnThisDay.state().shown && document.querySelector('#daySheet').hidden`, 3000).catch(() => { throw new Error('T in a day sheet did not open On this day'); });
+    await new Promise((res) => setTimeout(res, 150));
+    expect(await b.ev(`document.querySelector('#otdPanel').contains(document.activeElement)`), 'T in a day sheet opened On this day without the keyboard');
+    await b.key('Escape');
+
+    // 9. Changes while the panel is open (these do add Undo steps): delete, undo, redo, hide a layer.
+    await b.ev(`__lifelineOnThisDay.open('12-13', '${T0}'); 1`);
+    await b.ev(`__lifelineUndo.change((d) => { d.events = d.events.filter((e) => e.id !== 'o_market'); }, 'Delete'); 1`);
+    await b.waitFor(`!__lifelineOnThisDay.state().ids.includes('o_market')`, 3000).catch(() => { throw new Error('a deleted memory stayed in On this day'); });
+    await b.ev('__lifelineUndo.undo(); 1');
+    await b.waitFor(`__lifelineOnThisDay.state().ids.includes('o_market')`, 3000).catch(() => { throw new Error('undoing the delete did not bring the memory back to On this day'); });
+    await b.ev('__lifelineUndo.redo(); 1');
+    await b.waitFor(`!__lifelineOnThisDay.state().ids.includes('o_market')`, 3000).catch(() => { throw new Error('redoing the delete left the memory in On this day'); });
+    await b.ev(`__lifelineUndo.change((d) => { d.layers.find((l) => l.id === 'l_fb').hidden = true; }, 'Hide'); 1`);
+    await b.waitFor(`!__lifelineOnThisDay.state().ids.includes('o_fb')`, 3000).catch(() => { throw new Error('hiding a layer left its memories in On this day'); });
+    const s9 = await st();
+    expect(s9.open && s9.filter === `otd:${T0}` && s9.date === T0, `after the changes On this day shows ${JSON.stringify(s9)}`);
+    await b.ev('__lifelineUndo.undo(); 1');
+    await b.waitFor(`__lifelineOnThisDay.state().ids.includes('o_fb')`, 3000);
+
+    // 10. Behind a day sheet opened from it, a change still moves the highlight (not the old day's results).
+    await pclick('[data-otd-open="o_fb"]');
+    await b.waitFor(`!document.querySelector('#daySheet').hidden`, 3000);
+    await b.ev(`__lifelineUndo.change((d) => { d.events = d.events.filter((e) => e.id !== 'o_keys'); }, 'Delete'); 1`);
+    const s10 = await st();
+    expect(!s10.shown && s10.back && !s10.ids.includes('o_keys') && s10.filter === `otd:${T0}`, `behind the day sheet, a deleted memory stays in the highlight: ${JSON.stringify(s10)}`);
+    expect(await b.ev(`(() => { const g = document.querySelector('#lanes [data-ev="o_keys"]'); return !g; })()`), 'the deleted memory is still drawn');
+    const same = (a, c) => JSON.stringify([...a].sort()) === JSON.stringify([...c].sort());
+    expect(same(s10.filterIds, s10.ids), `behind the day sheet, the highlight lights ${s10.filterIds.length} memories, not the day's ${s10.ids.length}`);
+    await b.ev('__lifelineUndo.undo(); 1');
+    const s10u = await st();
+    expect(s10u.filterIds.includes('o_keys') && same(s10u.filterIds, s10u.ids), `behind the day sheet, undo did not light the memory again: ${JSON.stringify(s10u.filterIds)}`);
+    const search = (q) => b.ev(`(() => { const i = document.querySelector('#search'); i.value = ${JSON.stringify(q)}; i.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+    const matches = async () => { const t = await b.ev(`(() => { const f = document.querySelector('#filterBar'); return f.hidden ? '' : f.innerText; })()`); const m = /(\d+) memor(?:y matches|ies match)/.exec(t); return m ? +m[1] : /No memories match/.test(t) ? 0 : -1; };
+    await search('Peckham');
+    const n10 = await matches();
+    await b.ev(`__lifelineUndo.change((d) => { d.events.find((e) => e.id === 'o_keys').start = '2019-12-20'; }, 'Move'); 1`);
+    const n10m = await matches();
+    expect(n10 >= 1 && n10m === n10 - 1, `behind the day sheet, moving "Got the keys" off the day left the search bar at ${n10m} (was ${n10})`);
+    await b.ev('__lifelineUndo.undo(); 1');
+    expect((await matches()) === n10, `behind the day sheet, undoing the move left the search bar at ${await matches()}, not ${n10}`);
+    await search('');
+    await b.key('Escape');
+    await b.waitFor(`__lifelineOnThisDay.state().shown && __lifelineOnThisDay.state().ids.includes('o_keys')`, 3000).catch(() => { throw new Error('after undo behind the day sheet, On this day came back without the memory'); });
+
+    // 11. Highlights picked while it is open: turning yours off gives back the day's (and the one from
+    // before it opened is not given back on close); a highlight whose person is gone lights nothing.
+    await b.ev(`document.querySelector('[data-otd-close]').click(); 1`);
+    await b.click('#peopleBtn');
+    await b.click('#popover .lens-pop [data-id] [data-pick]');
+    await b.ev(`__lifelineOnThisDay.open('12-13', '${T0}'); 1`);
+    await b.click('#peopleBtn');
+    await b.click('#popover .lens-pop [data-id] [data-pick]');
+    await b.ev(`(document.querySelector('#filterBar [data-fb="clear"]').click(), 1)`);
+    const s11 = await st();
+    expect(s11.filter === `otd:${T0}` && await b.ev(`document.querySelector('#filterBar').hidden`), `turning a person off with the panel open left the highlight "${s11.filter}"`);
+    await b.ev(`document.querySelector('[data-otd-close]').click(); 1`);
+    expect((await st()).filter === '', `closing On this day gave back a highlight you had turned off: "${(await st()).filter}"`);
+    await b.click('#peopleBtn');
+    await b.click('#popover .lens-pop [data-id] [data-pick]');
+    const pid = (await st()).filter.slice(7);
+    await b.ev(`__lifelineOnThisDay.open('12-13', '${T0}'); 1`);
+    await b.ev(`__lifelineUndo.change((d) => { d.people = d.people.filter((p) => p.id !== '${pid}'); }, 'Delete'); 1`);
+    await b.ev(`document.querySelector('[data-otd-close]').click(); 1`);
+    expect((await st()).filter === '' && !(await b.ev(`document.querySelector('#peopleBtn').classList.contains('on')`)), 'after deleting the highlighted person, the People button stays lit');
+    await b.ev('__lifelineUndo.undo(); 1');
+
+    // 12. Esc with a search open clears the search first; the panel stays. The search bar shows over it.
+    await b.ev(`__lifelineOnThisDay.open('12-13', '${T0}'); 1`);
+    await b.ev(`(() => { const s = document.querySelector('#search'); s.value = 'keys'; s.dispatchEvent(new Event('input')); return 1; })()`);
+    await b.waitFor(`!document.querySelector('#filterBar').hidden && /Search: keys/.test(document.querySelector('#filterBar').textContent)`, 3000).catch(() => { throw new Error('a search with On this day open shows no search bar'); });
+    await b.ev(`document.querySelector('#otdPanel .otd-page').focus(); 1`);
+    await b.key('Escape');
+    const s12 = await st();
+    expect(s12.shown && (await b.ev(`document.querySelector('#search').value`)) === '' && s12.filter === `otd:${T0}`, `Esc with a search open: ${JSON.stringify(s12)}`);
+    expect(await b.ev(`document.querySelector('#filterBar').hidden`), 'the search bar stayed after the search was cleared');
+    await b.key('Escape');
+    expect(!(await st()).open, 'the second Esc did not close On this day');
+
+    // 13. The tour closes the panel, and T does nothing while it is on.
+    await b.ev(`__lifelineOnThisDay.open('12-13', '${T0}'); 1`);
+    await b.ev('__lifelineTour.start(); 1');
+    expect(!(await st()).open, 'the tour started over On this day');
+    await b.ev('document.activeElement && document.activeElement.blur(); 1');
+    await b.key('t');
+    expect(!(await st()).open, 'T opened On this day during the tour');
+    await b.ev('__lifelineTour.stop(); 1');
+
+    // 13b. The count line: one memory over two years; a chapter alone; memories and a chapter.
+    const countOn = async (md) => {
+      await b.ev(`__lifelineOnThisDay.open('${md}', '${T0}'); 1`);
+      return b.ev(`({ c: document.querySelector('#otdPanel .otd-count').textContent, play: !!document.querySelector('#otdPanel [data-otd-play]') })`);
+    };
+    const c1 = await countOn('06-05');
+    expect(c1.c === '1 memory in 2 years' && c1.play, `5 June's count reads "${c1.c}"`);
+    const c2 = await countOn('07-09');
+    expect(c2.c === '1 chapter in 1 year' && !c2.play, `9 July (a chapter alone) reads "${c2.c}" (Play these: ${c2.play})`);
+    const born2 = await find('03-14');
+    const c3 = await countOn('03-14');
+    expect(c3.c === `${born2.count ? `${born2.count} ${born2.count === 1 ? 'memory' : 'memories'} and ` : ''}${born2.chapters} chapter${born2.chapters === 1 ? '' : 's'} in ${born2.years.length} year${born2.years.length === 1 ? '' : 's'}`, `14 March reads "${c3.c}"`);
+    await b.ev(`document.querySelector('[data-otd-close]').click(); 1`);
+
+    // 14. A day whose only memory is this year's says so, and offers no "Add" (it would add another).
+    await b.ev(`__lifelineOnThisDay.open('03-03', '${T0}'); 1`);
+    const e14 = await b.ev(`(() => { const p = document.querySelector('#otdPanel'); return { h: p.querySelector('.otd-empty-h').textContent, why: p.querySelector('.otd-empty-p').textContent, add: !!p.querySelector('[data-otd-add]'), count: p.querySelector('.otd-count').textContent }; })()`);
+    if (realToday.slice(5) !== '03-03') expect(e14.h === 'Nothing from earlier years on 3 March' && /^One memory is dated 3 March this year\. It will show here from next year\.$/.test(e14.why) && !e14.add && e14.count === 'Nothing from earlier years', `3 March (only this year's memory): ${JSON.stringify(e14)}`);
+    await b.ev(`document.querySelector('[data-otd-close]').click(); 1`);
+
+    // 15. Midnight with the panel open and Play these playing: the panel moves to the new day, the
+    // lens-bar count follows, and the player's "On this day" scope still plays the old day's memories.
+    await b.ev('__lifelineOnThisDay.open(); 1');
+    await b.click('[data-otd-play]');
+    await b.waitFor(`!document.querySelector('#player').hidden`, 3000);
+    const n15 = (await st()).ids.length;
+    await b.ev(`(() => { const RD = Date; window.__realDate = RD; window.Date = class extends RD { constructor(...a) { if (a.length) super(...a); else super(RD.now() + 864e5); } static now() { return RD.now() + 864e5; } }; window.dispatchEvent(new Event('focus')); return 1; })()`);
+    const tomorrow = await b.ev(`(() => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })()`);
+    const s15 = await st();
+    expect(s15.date === tomorrow && s15.today === tomorrow, `at midnight the panel stayed on ${s15.date} (today ${s15.today}), not ${tomorrow}`);
+    const nTom = (await find(tomorrow.slice(5), tomorrow)).count;
+    expect((await btnNow()).n === (nTom ? String(nTom) : ''), `after midnight the lens-bar button says "${(await btnNow()).n}", not ${nTom}`);
+    const pick = (re) => b.ev(`(() => { const s = document.querySelector('#player .pl-scope'); s.value = [...s.options].find((o) => ${re}.test(o.textContent)).value; s.dispatchEvent(new Event('change', { bubbles: true })); return document.querySelector('#player .pl-count').textContent; })()`);
+    const t15 = Date.now();
+    await pick('/^Your whole life$/');
+    const back15 = await pick('/^On this day/');
+    expect(Date.now() - t15 < 2000 && new RegExp(`of ${n15}\\b`).test(back15), `after midnight, switching Play back to On this day plays "${back15}" (${Date.now() - t15} ms), not the ${n15} memories`);
+    await b.ev(`(() => { window.Date = window.__realDate; window.dispatchEvent(new Event('focus')); return 1; })()`);
+    await b.key('Escape');
+    await b.waitFor(`document.querySelector('#player').hidden`, 3000);
+    await b.ev(`document.querySelector('[data-otd-close]').click(); 1`);
+
+    // 15b. Midnight behind a day sheet opened from the panel: the highlight moves to the new day too.
+    if (realToday.slice(5) !== '02-29') {
+      const fbDay = `${+realToday.slice(0, 4) - 2}${realToday.slice(4)}`;
+      await b.ev(`__lifelineUndo.change((d) => { d.events.push({ id: 'o_realfb', layerId: 'l_fb', title: 'Facebook, two years ago today', start: '${fbDay}', end: '', photos: [], links: [], notes: '', source: { kind: 'facebook', part: 'posts', day: '${fbDay}' }, posts: [{ id: 'op9', time: '${fbDay}T10:00:00', text: 'Two years ago' }] }); }, 'Add'); 1`);
+      await b.ev('__lifelineOnThisDay.open(); 1');
+      await pclick('[data-otd-open="o_realfb"]');
+      await b.waitFor(`!document.querySelector('#daySheet').hidden`, 3000).catch(() => { throw new Error('the Facebook day from today did not open its day sheet'); });
+      await b.ev(`(() => { const RD = Date; window.__realDate = RD; window.Date = class extends RD { constructor(...a) { if (a.length) super(...a); else super(RD.now() + 864e5); } static now() { return RD.now() + 864e5; } }; window.dispatchEvent(new Event('focus')); return 1; })()`);
+      const s15b = await st();
+      const ok15b = !s15b.shown && s15b.back && s15b.date === tomorrow && s15b.filter === (s15b.ids.length ? `otd:${tomorrow}` : '') && JSON.stringify([...s15b.filterIds].sort()) === JSON.stringify([...s15b.ids].sort());
+      await b.ev(`(() => { window.Date = window.__realDate; window.dispatchEvent(new Event('focus')); return 1; })()`);
+      expect(ok15b, `at midnight behind a day sheet, the highlight stayed on the old day: ${JSON.stringify(s15b)}`);
+      await b.key('Escape');
+      await b.ev(`(() => { const x = document.querySelector('[data-otd-close]'); if (x) x.click(); return 1; })()`);
+      await b.ev('__lifelineUndo.undo(); 1');
+    }
+    // 15c. A Play scope worked out before a change plays the day as the timeline has it after it.
+    await b.ev(`__lifelineOnThisDay.open('12-13', '${T0}'); 1`);
+    const p15 = await b.ev(`(() => { const f = __lifelineOnThisDay.scope(); const before = __lifelineOnThisDay.play({ filter: f }); __lifelineUndo.change((d) => { d.events.find((e) => e.id === 'o_keys').start = '2019-12-20'; }, 'Move'); const after = __lifelineOnThisDay.play({ filter: f }); __lifelineUndo.undo(); return { before: before.includes('o_keys'), after: after.includes('o_keys') }; })()`);
+    expect(p15.before && !p15.after, `a Play scope from before a change still plays the memory moved off the day: ${JSON.stringify(p15)}`);
+    await b.ev('__lifelineUndo.save()'); // the move and its undo are saved, or the reload below would ask "Leave this page?"
+    await b.ev(`document.querySelector('[data-otd-close]').click(); 1`);
+
+    // 16. A drag moves a memory's dates in place until it saves; one cancelled with Esc must not leave
+    // On this day counting the dates it passed through (even when the timeline changed just before).
+    await b.ev(`localStorage.setItem('lifeline.view.v1', JSON.stringify({ start: Date.UTC(2019, 0, 1), end: Date.UTC(2022, 0, 1) })); 1`);
+    await b.reload();
+    await b.waitFor(`document.querySelector('#lanes [data-ev="o_keys"] .shape')`, 10000).catch(() => { throw new Error('"Got the keys" is not on the timeline'); });
+    const before16 = ids(await find('12-13'));
+    const keep16 = await b.ev(`__lifelineUndo.data().updatedAt`);
+    await b.ev(`__lifelineUndo.data().updatedAt = 'n1-' + Date.now(); 1`); // as if an edit had just been saved
+    const kr = await b.ev(`(() => { const r = document.querySelector('#lanes [data-ev="o_keys"] .shape').getBoundingClientRect(); return { x: Math.round(r.left + Math.min(40, r.width / 2)), y: Math.round(r.top + r.height / 2) }; })()`);
+    await b.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: kr.x, y: kr.y });
+    await b.cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: kr.x, y: kr.y, button: 'left', buttons: 1, clickCount: 1 });
+    for (let i = 1; i <= 10; i++) await b.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: kr.x + i * 25, y: kr.y, button: 'left', buttons: 1 });
+    await new Promise((res) => setTimeout(res, 100));
+    const moving = await b.ev(`__lifelineUndo.data().events.find((e) => e.id === 'o_keys').start`);
+    await find('12-13'); // something asks On this day mid-drag
+    await b.key('Escape');
+    await b.cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: kr.x + 250, y: kr.y, button: 'left', buttons: 0, clickCount: 1 });
+    await new Promise((res) => setTimeout(res, 200));
+    const back16 = await b.ev(`__lifelineUndo.data().events.find((e) => e.id === 'o_keys').start`);
+    const after16 = ids(await find('12-13'));
+    expect(moving !== '2019-12-13' && back16 === '2019-12-13', `the drag test did not move and put back "Got the keys" (${moving}, then ${back16})`);
+    expect(JSON.stringify(after16) === JSON.stringify(before16), `after a drag cancelled with Esc, 13 December lists ${after16.join(', ')} instead of ${before16.join(', ')}`);
+    await b.ev(`__lifelineUndo.data().updatedAt = ${JSON.stringify(keep16)}; 1`);
+  }, { tweak: otdSeed });
+
+  // 16. Speed: a life of 36,000 made-up memories (with periods, short trips, imported days with posts,
+  // chapters and something still going on). The index is built once (timed from cold); then each day
+  // is a lookup plus its context lines. Steps and opening are timed to the end of the frame they draw.
+  await withDemo('onthisday-speed', async (b) => {
+    const t = await b.ev(`(async () => {
+      const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+      __lifelineUndo.data().updatedAt = 'cold-' + Date.now(); // the index was built at start-up: time a fresh build
+      const t0 = performance.now();
+      __lifelineOnThisDay.find('12-13', '2026-12-13');
+      const first = performance.now() - t0;
+      const t1 = performance.now();
+      for (let i = 0; i < 60; i++) __lifelineOnThisDay.find(String(1 + (i % 12)).padStart(2, '0') + '-' + String(1 + (i % 28)).padStart(2, '0'), '2026-12-13');
+      const each = (performance.now() - t1) / 60;
+      await frame();
+      const t2 = performance.now();
+      __lifelineOnThisDay.open('12-13', '2026-12-13');
+      await frame();
+      const open = performance.now() - t2;
+      // Real steps in the panel, as → does them (list, count, highlight, lens bar and the drawn frame).
+      const strip = document.querySelector('#overview').firstElementChild;
+      const ticks = () => [...document.querySelectorAll('#overview .otd-tick')].map((l) => l.getAttribute('x1')).join(',');
+      const ticks0 = ticks();
+      const next = () => document.querySelector('#otdPanel [data-otd-step="1"]');
+      let step = 0;
+      for (let i = 0; i < 30; i++) {
+        const t3 = performance.now();
+        next().click();
+        await frame();
+        step += performance.now() - t3;
+      }
+      step /= 30;
+      const kept = document.querySelector('#overview').firstElementChild === strip && document.querySelectorAll('#overview .otd-tick').length > 0;
+      const moved = ticks() !== ticks0;
+      // Play with an "On this day" scope that carries no ids (the slow path that once froze).
+      __lifelineOnThisDay.open('12-13', '2026-12-13');
+      const dayIds = __lifelineOnThisDay.state().ids.slice().sort();
+      const t5 = performance.now();
+      const bare = __lifelineOnThisDay.play({ filter: { type: 'otd', id: '2026-12-13' } }).sort();
+      const fallback = performance.now() - t5;
+      const exact = JSON.stringify(bare) === JSON.stringify(dayIds);
+      // Play these, then the panel moves to another day (as at midnight); Play's scope away and back.
+      __lifelineOnThisDay.open('12-13', '2026-12-13');
+      const n = __lifelineOnThisDay.state().count;
+      document.querySelector('#otdPanel [data-otd-play]').click();
+      await frame();
+      __lifelineOnThisDay.open('12-14', '2026-12-13');
+      await frame();
+      const sel = () => document.querySelector('#player .pl-scope');
+      const pick = (re) => { const s = sel(); s.value = [...s.options].find((o) => re.test(o.textContent)).value; s.dispatchEvent(new Event('change', { bubbles: true })); };
+      const t4 = performance.now();
+      pick(/^Your whole life$/);
+      await frame();
+      pick(/^On this day/);
+      await frame();
+      const scope = performance.now() - t4;
+      const plays = document.querySelector('#player .pl-count').textContent;
+      document.querySelector('#player [data-pl="close"]').click();
+      return { first, each, open, step, scope, n, plays, kept, moved, fallback, exact };
+    })()`);
+    console.log(`    On this day with 36,000 memories: index ${Math.round(t.first)} ms, a lookup ${t.each.toFixed(1)} ms, open ${Math.round(t.open)} ms, a step ${t.step.toFixed(1)} ms, Play scope there and back ${Math.round(t.scope)} ms`);
+    expect(t.n > 10, `with 36,000 memories, 13 December found only ${t.n}`);
+    expect(new RegExp(`of ${t.n}\\b`).test(t.plays), `after the panel moved, Play's On this day plays "${t.plays}", not 13 December's ${t.n}`);
+    // Limits are about 5 times what a normal machine measures (index 20, lookup 3, open 450, step 260, Play scope 550 ms).
+    expect(t.kept, 'stepping a day redrew the Whole life strip (or lost its ticks)');
+    expect(t.moved, "stepping 30 days left the Whole life strip's ticks where they were");
+    expect(t.exact, "Play's On this day without the day's ids plays other memories than the panel lists");
+    expect(t.fallback < 1500, `Play's On this day without the day's ids took ${Math.round(t.fallback)} ms with 36,000 memories`);
+    expect(t.first < 150, `building the On this day index for 36,000 memories took ${Math.round(t.first)} ms`);
+    expect(t.each < 20, `each day took ${t.each.toFixed(1)} ms to look up with 36,000 memories`);
+    expect(t.open < 2000, `opening the panel took ${Math.round(t.open)} ms with 36,000 memories`);
+    expect(t.step < 1200, `each step to the next day took ${t.step.toFixed(1)} ms with 36,000 memories`);
+    expect(t.scope < 3000, `switching Play's scope away from On this day and back took ${Math.round(t.scope)} ms`);
+  }, {
+    tweak: (d) => {
+      d.layers.push({ id: 'l_many', name: 'Many days', color: '#6b7fd7', kind: 'moment' });
+      let seed = 7;
+      const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+      const day = (k = 0) => new Date(Date.UTC(1990, 0, 1) + (Math.floor(rnd() * 36 * 365) + k) * 864e5).toISOString().slice(0, 10);
+      for (let i = 0; i < 32000; i++) d.events.push({ id: `m${i}`, layerId: 'l_many', title: `Day ${i}`, start: day(), end: '', photos: [], links: [], notes: '' });
+      // About 10% periods (weeks to a year long) and 400 chapters, so every year has context lines to work out.
+      for (let i = 0; i < 3600; i++) {
+        const a = day();
+        const b = new Date(Date.parse(a) + (15 + Math.floor(rnd() * 350)) * 864e5).toISOString().slice(0, 10);
+        d.events.push({ id: `p${i}`, layerId: 'l_many', title: `Period ${i}`, start: a, end: b, photos: [], links: [], notes: '' });
+      }
+      for (let i = 0; i < 400; i++) {
+        const a = day();
+        d.chapters.push({ id: `c${i}`, name: `Chapter ${i}`, start: a, end: new Date(Date.parse(a) + (60 + Math.floor(rnd() * 900)) * 864e5).toISOString().slice(0, 10), color: '#7a8fb0' });
+      }
+      d.events.push({ id: 'p_on', layerId: 'l_many', title: 'Still going', start: '2012-12-13', end: '', ongoing: true, photos: [], links: [], notes: '' });
+      // About 1,000 trips of 2 to 14 days (each shows on every one of its days) and 500 imported days with posts.
+      for (let i = 0; i < 1000; i++) {
+        const a = day();
+        const b = new Date(Date.parse(a) + (1 + Math.floor(rnd() * 13)) * 864e5).toISOString().slice(0, 10);
+        d.events.push({ id: `t${i}`, layerId: 'l_many', title: `Trip ${i}`, start: a, end: b, photos: [], links: [], notes: '' });
+      }
+      d.layers.push({ id: 'l_fbmany', name: 'Facebook posts', icon: '💬', color: '#6b7fd7', kind: 'moment' });
+      for (let i = 0; i < 500; i++) {
+        const a = day(); // an imported layer has one memory per day: repeats are skipped
+        if (d.events.some((e) => e.layerId === 'l_fbmany' && e.start === a)) continue;
+        d.events.push({ id: `f${i}`, layerId: 'l_fbmany', title: `Posts ${i}`, start: a, end: '', photos: [], links: [], notes: '', source: { kind: 'facebook', part: 'posts', day: a }, posts: [{ id: `fp${i}a`, time: `${a}T09:00:00`, text: `Morning ${i}` }, { id: `fp${i}b`, time: `${a}T21:30:00`, text: `Evening ${i}` }] });
+      }
+    },
+  });
+}
+
 function zipEntries(buf) {
   const eocd = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
   expect(eocd >= 0, 'not a .zip file');
@@ -2263,18 +2868,25 @@ async function backupCheck() {
     // A timeline near the limit: what saving it costs the server, and the start-up clean-up with many leftover photos.
     bigsave: bigSaveCheck,
     // Songs in memories: the search through the server (limits, stub), the form, Undo, the ISRC lookup, Your music.
-    songs: () => require('./songs.cjs').check({ shots: SHOTS }) };
+    songs: () => require('./songs.cjs').check({ shots: SHOTS }),
+    // On this day: what matches a day, the panel, its keys and ways in, and that it never saves.
+    onthisday: onThisDayCheck };
   for (const [name, fn] of Object.entries(checks)) {
     if (only && only !== name) continue;
     const t = Date.now();
+    // A check that stops answering (a page waiting on a question no one can answer, say) fails after
+    // 8 minutes instead of holding up the whole run.
+    let timer;
+    const limit = new Promise((_, no) => { timer = setTimeout(() => no(new Error('it stopped answering for 8 minutes')), 8 * 60e3); });
     try {
-      await fn();
+      await Promise.race([fn(), limit]);
       results.push([name, 'ok', Date.now() - t]);
     } catch (err) {
       results.push([name, `FAILED: ${err.message}`, Date.now() - t]);
-    }
+    } finally { clearTimeout(timer); }
+    const [n, st, ms] = results[results.length - 1];
+    console.log(`  ${st === 'ok' ? '✓' : '✗'} ${n.padEnd(9)} ${st === 'ok' ? '' : st} (${ms} ms)`);
   }
-  for (const [n, s, ms] of results) console.log(`  ${s === 'ok' ? '✓' : '✗'} ${n.padEnd(9)} ${s === 'ok' ? '' : s} (${ms} ms)`);
   const failed = results.filter((r) => r[1] !== 'ok').length;
   console.log(failed ? `\n  ${failed} failed` : `\n  All ${results.length} passed`);
   process.exit(failed ? 1 : 0);
