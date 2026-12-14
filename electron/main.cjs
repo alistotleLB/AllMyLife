@@ -96,6 +96,10 @@ async function boot() {
   Menu.setApplicationMenu(null);
 
   let port = null;
+  // Song search uses the Apple store of the computer's own region (Windows' "Country or region").
+  try {
+    server.setSongCountry(app.getLocaleCountryCode());
+  } catch {}
   if (!folderMissing) {
     try {
       port = await server.start(DESKTOP_PORT);

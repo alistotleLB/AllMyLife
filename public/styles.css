@@ -2355,3 +2355,109 @@ body.fbi-dragging, body.fbi-dragging * { cursor: ew-resize !important; user-sele
 
 /* No timeline beside the drawer in a small window, so no edges to drag. */
 @media (max-width: 720px) { .fbi-hint { display: none; } }
+
+/* ── Songs in memories (1.11.0; mockup A in docs/mockups/song-search) ─────────────────────────── */
+.song-cover {
+  position: relative; flex: none; overflow: hidden;
+  background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px;
+  display: grid; place-items: center; color: var(--faint);
+}
+.song-cover.s { width: 36px; height: 36px; }
+.song-cover.m { width: 44px; height: 44px; }
+.song-cover svg { width: 45%; height: 45%; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.song-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.song-main { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.song-txt { flex: 1; min-width: 0; display: block; }
+.song-txt b { display: block; font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.song-meta { display: block; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.song-meta .dot { color: var(--faint); margin: 0 5px; }
+.song-kind { margin-right: 6px; color: var(--text); }
+.song-open {
+  flex: none; display: inline-flex; align-items: center; min-height: 32px; padding: 0 8px; border-radius: 7px;
+  font-size: 12px; font-weight: 600; color: var(--accent); text-decoration: none; white-space: nowrap;
+}
+.song-open:hover { background: var(--hover); text-decoration: underline; }
+.song-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* The form's Songs field: the saved songs, then the search box. */
+.song-list { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.song-list .song { padding: 4px 0; }
+.song-list .song-meta { white-space: normal; } /* the form is narrow: the details wrap rather than vanish */
+.song-box { position: relative; }
+.song-box input { width: 100%; height: 36px; padding-left: 32px; }
+.song-box > svg { position: absolute; left: 10px; top: 10px; width: 16px; height: 16px; fill: none; stroke: var(--faint); stroke-width: 1.8; stroke-linecap: round; pointer-events: none; }
+.song-status { margin: 6px 0 0; font-size: 13px; line-height: 1.6; color: var(--muted); }
+.song-status:empty { display: none; }
+.song-status.bad { color: var(--text); }
+.song-status .spin { margin-right: 7px; vertical-align: -1px; }
+.song-status .link-btn { font-size: 13px; padding: 2px 6px; margin: 0 2px 0 0; }
+.song-warn { width: 16px; height: 16px; margin-right: 7px; vertical-align: -3px; border-radius: 50%; background: var(--danger); color: var(--danger-ink); font-size: 12px; font-weight: 700; line-height: 16px; display: inline-block; text-align: center; }
+.song-results { list-style: none; margin: 4px 0 0; padding: 0; }
+.song-results[hidden] { display: none; }
+.song-results.stale { opacity: 0.55; transition: opacity 0.15s; }
+.song-results > li + li { border-top: 1px solid var(--border); }
+.song-row {
+  width: 100%; display: flex; align-items: center; gap: 10px;
+  padding: 6px 6px; margin: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left;
+  border-radius: 8px; cursor: pointer;
+}
+.song-row:hover { background: var(--hover); }
+.song-row:focus-visible, .song-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.song-act { flex: none; font-size: 13px; font-weight: 600; color: var(--muted); display: flex; align-items: center; gap: 4px; }
+.song-row:hover .song-act, .song-row:focus-visible .song-act { color: var(--accent); }
+.song-act svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.song-added { flex: none; font-size: 13px; color: var(--ok); font-weight: 600; }
+.song-row[aria-disabled="true"] { cursor: default; }
+.song-more { display: block; margin: 0 0 6px 60px; padding: 4px 6px; min-height: 28px; background: none; border: 0; border-radius: 6px; font: inherit; font-size: 13px; font-weight: 600; color: var(--accent); cursor: pointer; }
+.song-more:hover { text-decoration: underline; }
+.song-versions { list-style: none; margin: 0 0 8px 52px; padding: 0 0 0 8px; border-left: 2px solid var(--border); }
+.song-versions .song-txt b { font-weight: 500; }
+.song-hand { margin: 8px 0 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); }
+.song-hand .hint { padding: 0; margin: 0 0 8px; }
+.song-hand .field { margin-bottom: 8px; }
+.song-hand-btns { display: flex; gap: 8px; }
+.song-credit { margin: 6px 0 0; font-size: 12px; color: var(--faint); display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
+.song-credit .link-btn { font-size: 12px; padding: 4px 6px; margin: 0 0 0 -6px; min-height: 28px; }
+.song-credit a { color: inherit; }
+
+/* Song lines in the memory card and the day sheet. */
+.song-lines { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.card-songs { margin: 0 0 14px; }
+.ds-songs { margin: 12px 0 0; font-family: var(--font); }
+.ds-songs .song-txt b { font-size: 14px; }
+
+/* The music note on a memory's mark. */
+.song-badge rect { stroke-width: 1; }
+
+/* Your music (⋯ menu) */
+.modal-card.music-modal { width: min(720px, 100%); }
+.music-lib { display: flex; flex-direction: column; max-height: calc(100vh - 80px); }
+.ml-head { display: flex; align-items: center; gap: 10px; }
+.ml-head h2 { flex: 1; margin: 0; }
+.ml-sub { margin: 4px 0 12px; font-size: 13px; color: var(--muted); }
+.ml-sub:empty { display: none; }
+.ml-tools { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 0 0 10px; }
+.ml-tools[hidden] { display: none; }
+.ml-tools input[type="search"] { flex: 1; min-width: 200px; height: 36px; }
+.ml-tools .check { margin: 0; font-size: 13px; }
+.ml-list { overflow-y: auto; margin: 0 -8px; padding: 0 8px; min-height: 0; }
+.ml-songs { list-style: none; margin: 0; padding: 0; }
+.ml-song { padding: 10px 0; border-top: 1px solid var(--border); }
+.ml-song:first-child { border-top: 0; }
+.ml-mems { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 6px 0 0 54px; }
+.ml-mems .lbl { font-size: 12px; color: var(--faint); margin-right: 2px; }
+.ml-mem {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 28px; padding: 3px 8px;
+  border: 1px solid var(--border); border-radius: 999px; background: var(--panel); color: var(--text); font: inherit; font-size: 13px; cursor: pointer;
+}
+.ml-mem:hover { background: var(--hover); }
+.ml-mem:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ml-mem i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.ml-mem span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
+.ml-mem small { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.ml-ids { margin: 8px 0 0 54px; display: grid; gap: 2px; font-size: 12px; }
+.ml-ids div { display: flex; gap: 8px; }
+.ml-ids dt { color: var(--muted); min-width: 110px; }
+.ml-ids dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.ml-empty { margin: 8px 0 16px; font-size: 14px; color: var(--muted); }
+.music-lib .song-credit { margin-top: 10px; }

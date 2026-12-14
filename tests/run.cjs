@@ -6,11 +6,12 @@
  *   npm test -- --only server        one check (syntax, server, tidy, storage, missing, safety, undo, tour, flags,
  *                                    add, dates, drag, undokeys, unsaved, keyboard, view, focus, search, startover, backup,
  *                                    reader, media, import, daysheet, daylayer, importscreen, instagram, desktop, health, dblclick, card, photoimport,
- *                                    bigsave)
+ *                                    bigsave, songs)
  *   node tests/import-reader.cjs     the Facebook reader, the media server and the import also run alone
  *   node tests/server-media.cjs      (import-flow.cjs --alone skips the part that needs the fixture)
  *   node tests/import-flow.cjs
  *   node tests/import-instagram.cjs   the Instagram reader, layers and screen
+ *   node tests/songs.cjs [--shots <dir>]  songs in memories, against a local stub of Apple and MusicBrainz
  *   npm test -- --only tour --shots <folder>
  *                                    also save a picture of each tour step
  *   npm test -- --built              run the desktop check on the built app
@@ -40,7 +41,7 @@ function expect(cond, msg) {
 
 // ---------- syntax ----------
 async function syntax() {
-  for (const f of ['server.js', 'electron/main.cjs', 'electron/preload.cjs', 'electron/quiet.cjs', 'electron/storage.cjs', 'electron/health.cjs', 'public/app.js', 'public/fbimport.js', 'public/igimport.js', 'public/import.js', 'public/platforms.js', 'scripts/publish.cjs', 'tools/make-fb-fixture.cjs', 'tools/make-fb-stress.cjs', 'tools/stress-import.cjs', 'tools/bench-save.cjs', 'tools/bench-page.cjs', 'tests/browser.cjs', 'tests/edge.cjs', 'tests/import-reader.cjs', 'tests/server-media.cjs', 'tests/import-flow.cjs', 'tests/day-sheet.cjs', 'tests/day-layer.cjs', 'tests/import-screen.cjs', 'tests/import-instagram.cjs', 'tools/screenshot-shots.cjs']) {
+  for (const f of ['server.js', 'electron/main.cjs', 'electron/preload.cjs', 'electron/quiet.cjs', 'electron/storage.cjs', 'electron/health.cjs', 'public/app.js', 'public/fbimport.js', 'public/igimport.js', 'public/import.js', 'public/platforms.js', 'public/songs.js', 'scripts/publish.cjs', 'tools/make-fb-fixture.cjs', 'tools/make-fb-stress.cjs', 'tools/stress-import.cjs', 'tools/bench-save.cjs', 'tools/bench-page.cjs', 'tests/browser.cjs', 'tests/edge.cjs', 'tests/import-reader.cjs', 'tests/server-media.cjs', 'tests/import-flow.cjs', 'tests/day-sheet.cjs', 'tests/day-layer.cjs', 'tests/import-screen.cjs', 'tests/import-instagram.cjs', 'tests/songs.cjs', 'tools/screenshot-shots.cjs']) {
     execFileSync(process.execPath, ['--check', path.join(ROOT, f)], { stdio: 'pipe' });
   }
   // Two functions with the same name in one scope pass --check, but the later one silently replaces the
@@ -2260,7 +2261,9 @@ async function backupCheck() {
     instagram: () => require('./import-instagram.cjs').check(),
     desktop, health: healthCheck, dblclick: dblclickFlow, photoimport: photoImportFlow,
     // A timeline near the limit: what saving it costs the server, and the start-up clean-up with many leftover photos.
-    bigsave: bigSaveCheck };
+    bigsave: bigSaveCheck,
+    // Songs in memories: the search through the server (limits, stub), the form, Undo, the ISRC lookup, Your music.
+    songs: () => require('./songs.cjs').check({ shots: SHOTS }) };
   for (const [name, fn] of Object.entries(checks)) {
     if (only && only !== name) continue;
     const t = Date.now();

@@ -44,7 +44,7 @@ const CSP = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
+  "img-src 'self' data: blob: https://*.mzstatic.com", // song covers from Apple, shown while online, never copied
   "font-src 'self' data:",
   "media-src 'self' blob:", // blob: for the still picture taken from a video before it is uploaded
   "connect-src 'self'",
@@ -1104,11 +1104,201 @@ function handleRestoreFile(req, res, token) {
   });
 }
 
+// ---------- songs: Apple's song search and MusicBrainz, passed through ----------
+// The page may only talk to this server (CSP connect-src 'self'), so searches go through here. Only
+// the typed words (and the store's country) leave the computer, never anything from the timeline.
+// Apple allows about 20 searches a minute per computer; MusicBrainz one request a second, and asks
+// for a User-Agent that names the app. LIFELINE_SONGS_API points both at a stub for the tests
+// (`<base>/search` and `<base>/ws/2/recording`), so the tests never go online.
+const SONGS_API = String(process.env.LIFELINE_SONGS_API || '').replace(/\/+$/, '');
+const APPLE_SEARCH = SONGS_API ? `${SONGS_API}/search` : 'https://itunes.apple.com/search';
+const MB_RECORDING = SONGS_API ? `${SONGS_API}/ws/2/recording` : 'https://musicbrainz.org/ws/2/recording';
+const MB_AGENT = `LifeLine/${VERSION} ( https://github.com/alistotleLB/LifeLine )`;
+const APPLE_PER_MINUTE = Number(process.env.LIFELINE_SONGS_PER_MINUTE) || 18;
+const MB_GAP = SONGS_API ? 50 : 1100;
+const SONG_FIELDS = ['kind', 'trackId', 'trackName', 'artistName', 'artistId', 'collectionName', 'collectionArtistName', 'collectionId', 'trackTimeMillis', 'releaseDate', 'artworkUrl100', 'trackViewUrl'];
+const appleStamps = [];
+let songCountry = ''; // the desktop app sets the computer's region (setSongCountry)
+function setSongCountry(cc) {
+  songCountry = /^[A-Za-z]{2}$/.test(cc || '') ? cc.toUpperCase() : '';
+}
+const sendJson = (res, status, obj) => send(res, status, JSON.stringify(obj), MIME['.json']);
+const songFail = (kind) => Object.assign(new Error(kind), { kind });
+
+// Fetches within `ms` (the body too). A refused or cut connection, or no answer in time, is 'network'.
+// `again`: a connection that was cut is tried once more (a kept-alive connection may have gone stale),
+// after `before()`, which counts it against the limits; it returns false when there's no room.
+async function songFetch(url, ms, headers = {}, again = null) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  try {
+    const r = await fetch(url, { signal: ctrl.signal, headers: { Accept: 'application/json', ...headers } });
+    const text = r.ok ? await r.text() : '';
+    return { status: r.status, ok: r.ok, text, retryAfter: Number(r.headers.get('retry-after')) || 0 };
+  } catch {
+    if (again && !ctrl.signal.aborted) {
+      clearTimeout(timer);
+      if (await again()) return songFetch(url, ms, headers, null);
+    }
+    throw songFail('network');
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Only LifeLine's own page may ask: another site's link or picture pointing here gets nothing. Browsers
+// say where a request came from (Sec-Fetch-Site); one too old to say must show LifeLine's page as the referrer.
+const songCaller = (req) => {
+  if (!fromThisMachine(req)) return false;
+  const site = req.headers['sec-fetch-site'];
+  if (site) return site === 'same-origin';
+  try {
+    return ALLOWED_HOSTS.has(new URL(req.headers.referer).host);
+  } catch {
+    return false;
+  }
+};
+async function handleSongSearch(req, res, query) {
+  if (!songCaller(req)) return send(res, 403, 'Forbidden');
+  if (req.method !== 'GET') return send(res, 405, 'Method not allowed');
+  const term = String(query.get('term') || '').trim().replace(/\s+/g, ' ').slice(0, 200);
+  if (term.length < 2) return sendJson(res, 400, { error: 'short' });
+  const asked = String(query.get('country') || '').toUpperCase();
+  let country = songCountry || (/^[A-Z]{2}$/.test(asked) ? asked : 'US');
+  for (let tries = 0; ; tries++) {
+    // Stay under Apple's limit: when the last minute already had enough searches, say when there's room.
+    const now = Date.now();
+    while (appleStamps.length && now - appleStamps[0] > 60000) appleStamps.shift();
+    if (appleStamps.length >= APPLE_PER_MINUTE) return sendJson(res, 429, { error: 'slow', retryIn: 60000 - (now - appleStamps[0]) + 50 });
+    appleStamps.push(now);
+    // A second try after a cut connection counts as a search too, and only when there's room.
+    const again = async () => {
+      const t = Date.now();
+      while (appleStamps.length && t - appleStamps[0] > 60000) appleStamps.shift();
+      if (appleStamps.length >= APPLE_PER_MINUTE) return false;
+      appleStamps.push(t);
+      return true;
+    };
+    let r;
+    try {
+      r = await songFetch(`${APPLE_SEARCH}?media=music&entity=song&limit=50&country=${country}&term=${encodeURIComponent(term)}`, 8000, {}, again);
+    } catch {
+      return sendJson(res, 502, { error: 'network' });
+    }
+    if (r.status === 403 || r.status === 429 || r.status === 503) return sendJson(res, 503, { error: 'busy' });
+    // A region Apple has no store for: search the US store instead.
+    if (r.status === 400 && country !== 'US' && !tries) {
+      country = 'US';
+      continue;
+    }
+    if (!r.ok) return sendJson(res, 502, { error: 'server' });
+    let data;
+    try {
+      data = JSON.parse(r.text);
+    } catch {
+      return sendJson(res, 502, { error: 'server' });
+    }
+    const results = (Array.isArray(data && data.results) ? data.results : [])
+      .filter((t) => t && t.kind === 'song' && typeof t.trackName === 'string')
+      .slice(0, 50)
+      .map((t) => Object.fromEntries(SONG_FIELDS.filter((k) => t[k] != null && typeof t[k] !== 'object').map((k) => [k, t[k]])));
+    return sendJson(res, 200, { country, results });
+  }
+}
+
+// MusicBrainz: one request at a time, at least MB_GAP apart, whichever window asks.
+let mbLast = 0;
+let mbChain = Promise.resolve();
+let mbWaiting = 0;
+const MB_QUEUE = 12; // requests waiting their turn; past it MusicBrainz counts as busy
+async function mbTurn() {
+  const gap = mbLast + MB_GAP - Date.now();
+  if (gap > 0) await new Promise((r) => setTimeout(r, gap));
+  mbLast = Date.now();
+  return true;
+}
+function mbGet(url) {
+  if (mbWaiting >= MB_QUEUE) return Promise.reject(songFail('busy'));
+  mbWaiting++;
+  const run = mbChain.then(async () => {
+    await mbTurn();
+    let r = await songFetch(url, 10000, { 'User-Agent': MB_AGENT }, mbTurn);
+    // MusicBrainz often says "busy, try again in a second" for every app at once: wait as it asks
+    // (at most 5 s), twice, before the lookup counts as busy.
+    for (let i = 0; i < 2 && (r.status === 503 || r.status === 429); i++) {
+      await new Promise((ok) => setTimeout(ok, Math.min(5000, Math.max(MB_GAP, r.retryAfter * 1000))));
+      mbLast = Date.now();
+      r = await songFetch(url, 10000, { 'User-Agent': MB_AGENT }, mbTurn);
+    }
+    if (r.status === 503 || r.status === 429) throw songFail('busy');
+    if (!r.ok) throw songFail('server');
+    try {
+      return JSON.parse(r.text);
+    } catch {
+      throw songFail('server');
+    }
+  });
+  mbChain = run.catch(() => {});
+  return run.finally(() => mbWaiting--);
+}
+const ISRC_OK = /^[A-Z]{2}[A-Z0-9]{3}\d{7}$/;
+const MBID_OK = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const mbPhrase = (s) => `"${String(s).replace(/(["\\])/g, '\\$1')}"`;
+// The ISRC (the song's international code) and MusicBrainz ID of a song found on Apple. MusicBrainz
+// holds hundreds of recordings of a famous song (live, compilations, mixes) and its search doesn't
+// return ISRCs, so it is asked for recordings within 3 s of Apple's length that have an ISRC
+// (`isrc:*`): the exact title and artist first, then, since spellings differ between services
+// ("Nasini" and "Nassini"), every word with fuzzy matching. Videos, and live, demo, remix… recordings
+// when Apple's title isn't one, are left out; the same album name, then the closest length, comes
+// first. Without any recording that has an ISRC, the closest recording still gives the MusicBrainz ID.
+// Usually 2 requests: the search, and the recording for its ISRCs.
+const MB_OTHER = /\b(live|demo|remix|mix|instrumental|karaoke|acoustic|edit|version|session|rehearsal|cover)\b/i;
+async function findSongIds(song) {
+  const album = song.album.toLowerCase().replace(/ - (single|ep)$/, '');
+  const other = MB_OTHER.test(song.title);
+  const dur = song.length ? ` AND dur:[${Math.max(0, song.length - 3000)} TO ${song.length + 3000}]` : '';
+  const words = (s) => s.split(/\s+/).filter(Boolean).map((w) => `${w.replace(/([+\-&|!(){}[\]^"~*?:\\/])/g, '\\$1')}~`).join(' AND ');
+  const exact = `recording:${mbPhrase(song.title)} AND artist:${mbPhrase(song.artist)}`;
+  const fuzzy = `recording:(${words(song.title)}) AND artist:(${words(song.artist)})`;
+  const candidates = async (q) => {
+    const data = await mbGet(`${MB_RECORDING}?fmt=json&limit=25&query=${encodeURIComponent(q)}`);
+    const recs = (Array.isArray(data && data.recordings) ? data.recordings : []).filter(
+      (r) => r && MBID_OK.test(r.id) && r.score >= 70 && !r.video && (other || !MB_OTHER.test(String(r.disambiguation || ''))) &&
+        (!song.length || !r.length || Math.abs(r.length - song.length) <= 3000)
+    );
+    const onAlbum = (r) => ((r.releases || []).some((x) => x && String(x.title || '').toLowerCase() === album) ? 1 : 0);
+    const off = (r) => (song.length && r.length ? Math.abs(r.length - song.length) : 3001);
+    return recs.sort((a, b) => onAlbum(b) - onAlbum(a) || off(a) - off(b) || b.score - a.score);
+  };
+  let near = await candidates(`${exact}${dur} AND isrc:*`);
+  if (!near.length) near = await candidates(`${fuzzy}${dur} AND isrc:*`);
+  for (const r of near.slice(0, 2)) {
+    const full = await mbGet(`${MB_RECORDING}/${encodeURIComponent(r.id)}?inc=isrcs&fmt=json`);
+    const isrc = (Array.isArray(full && full.isrcs) ? full.isrcs : []).find((x) => ISRC_OK.test(x));
+    if (isrc) return { musicbrainz: r.id, isrc };
+  }
+  if (!near.length) near = await candidates(`${exact}${dur}`);
+  return { musicbrainz: near.length ? near[0].id : '', isrc: '' };
+}
+async function handleSongIds(req, res, query) {
+  if (!songCaller(req)) return send(res, 403, 'Forbidden');
+  if (req.method !== 'GET') return send(res, 405, 'Method not allowed');
+  const text = (k) => String(query.get(k) || '').trim().replace(/\s+/g, ' ').slice(0, 200);
+  const song = { title: text('title'), artist: text('artist'), album: text('album'), length: Math.max(0, Math.min(36e6, Number(query.get('length')) || 0)) };
+  if (!song.title || !song.artist) return sendJson(res, 400, { error: 'short' });
+  try {
+    return sendJson(res, 200, await findSongIds(song));
+  } catch (err) {
+    return sendJson(res, err.kind === 'busy' ? 503 : 502, { error: err.kind === 'busy' || err.kind === 'network' ? err.kind : 'server' });
+  }
+}
+
 let active = 0; // requests still being answered (the desktop app waits for these before quitting)
 const server = http.createServer(async (req, res) => {
   // Photo and video requests only read, and a paused video keeps its request open for as long as
   // it stays paused, so they don't count: quitting and moving the folder never wait for them.
-  const counted = !((req.method === 'GET' || req.method === 'HEAD') && req.url.startsWith('/photos/'));
+  // Song searches wait on the internet, so they don't count either.
+  const counted = !((req.method === 'GET' || req.method === 'HEAD') && (req.url.startsWith('/photos/') || req.url.startsWith('/api/songs/')));
   if (counted) active++;
   try {
     const { pathname, searchParams } = new URL(req.url, 'http://localhost');
@@ -1117,6 +1307,8 @@ const server = http.createServer(async (req, res) => {
     else if (pathname === '/api/where') await handleWhere(req, res);
     else if (pathname === '/api/whats-new') await handleWhatsNew(req, res, searchParams);
     else if (pathname === '/api/history') await handleHistory(req, res);
+    else if (pathname === '/api/songs/search') await handleSongSearch(req, res, searchParams);
+    else if (pathname === '/api/songs/ids') await handleSongIds(req, res, searchParams);
     else if (pathname === '/api/backup.zip') await handleBackup(req, res, searchParams);
     else if (pathname.startsWith('/api/restore/')) await handleRestoreFile(req, res, pathname.slice(13));
     else if (pathname.startsWith('/api/photos/')) await handlePhotoUpload(req, res, pathname.slice(12));
@@ -1169,7 +1361,7 @@ async function whenIdle(ms = 5000) {
   }
 }
 
-module.exports = { start, whenIdle, freeze, saveBackup, offerFile, tidyPhotos, DATA_DIR };
+module.exports = { start, whenIdle, freeze, saveBackup, offerFile, tidyPhotos, setSongCountry, DATA_DIR };
 
 if (require.main === module) runFromCommandLine();
 

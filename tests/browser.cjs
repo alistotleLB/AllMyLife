@@ -49,7 +49,7 @@ function freePort() {
     });
   });
 }
-async function open({ port, dataDir, width = 1400, height = 900, dark = false, debugPort }) {
+async function open({ port, dataDir, width = 1400, height = 900, dark = false, debugPort, env = {} }) {
   // Free ports by default, so a server left running elsewhere never breaks a test.
   port = port || (await freePort());
   debugPort = debugPort || (await freePort());
@@ -72,7 +72,7 @@ async function open({ port, dataDir, width = 1400, height = 900, dark = false, d
   // The test server; the save-warning check stops it and starts it again on the same port.
   async function startServer() {
     server = guard(spawn(process.execPath, [path.join(ROOT, 'server.js')], {
-      env: { ...process.env, LIFELINE_PORT: String(port), LIFELINE_DATA_DIR: dataDir },
+      env: { ...process.env, ...env, LIFELINE_PORT: String(port), LIFELINE_DATA_DIR: dataDir },
       stdio: 'pipe',
       windowsHide: true,
     }));

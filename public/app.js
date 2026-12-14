@@ -308,13 +308,13 @@
     const seen = new Set();
     const map = new Map();
     const fix = (raw) => {
-      const s = raw == null ? '' : String(raw);
+      const s = typeof raw === 'string' || typeof raw === 'number' ? String(raw) : '';
       const id = ID_OK.test(s) && !seen.has(s) ? s : uid();
       seen.add(id);
       if (s && !map.has(s)) map.set(s, id);
       return id;
     };
-    fix.ref = (raw) => (raw == null ? null : map.get(String(raw)) ?? null);
+    fix.ref = (raw) => (typeof raw === 'string' || typeof raw === 'number' ? map.get(String(raw)) ?? null : null);
     return fix;
   }
   // What an import adds to a memory (docs/plans/facebook-import-spec.md, section 5). Every field is
@@ -519,10 +519,30 @@
       chapters: [],
       people: [],
       events: [],
+      songs: [], // songs in memories (1.11.0): one record per song, memories point at them (ev.songs)
       createdAt: nowIso(),
       updatedAt: nowIso(),
     };
   }
+
+  // Fields a newer LifeLine wrote that this one doesn't know are kept as they are (from 1.11.0), so
+  // opening and saving a file never loses them. Known fields are always checked, never copied raw.
+  const KNOWN = {
+    top: ['app', 'version', 'settings', 'layers', 'colors', 'chapters', 'people', 'events', 'songs', 'removedImports', 'createdAt', 'updatedAt'],
+    settings: ['name', 'birth', 'theme', 'startYear', 'endYear', 'tourDone', 'seenVersion', 'socialLayers'],
+    event: ['id', 'layerId', 'title', 'start', 'end', 'ongoing', 'approx', 'locked', 'colorId', 'hex', 'notes', 'photos', 'cover', 'noCover', 'links', 'people', 'tags', 'related', 'place', 'createdAt', 'updatedAt', 'source', 'posts', 'videos', 'songs'],
+    song: ['id', 'title', 'versionTitle', 'artist', 'album', 'year', 'length', 'kind', 'ids', 'cover', 'link', 'byHand', 'idsChecked'],
+  };
+  function keepUnknown(out, from, known) {
+    if (!from || typeof from !== 'object') return out;
+    for (const k of Object.keys(from)) {
+      if (known.includes(k) || Object.hasOwn(out, k) || k === '__proto__' || k === 'constructor' || k === 'prototype' || from[k] === undefined) continue;
+      out[k] = from[k];
+    }
+    return out;
+  }
+  const SONGS_MAX = 20000; // songs in a timeline
+  const EV_SONGS = 50; // songs in one memory
 
   function normalize(d) {
     if (!d || typeof d !== 'object' || !Array.isArray(d.events)) throw new Error('this is not a LifeLine file');
@@ -543,11 +563,20 @@
     // Imported Facebook and Instagram memories: on layers of their own ('own', also when missing) or
     // sharing two layers ('shared'). Added in 1.10.0.
     if (st.socialLayers === 'shared' || st.socialLayers === 'own') out.settings.socialLayers = st.socialLayers;
+    keepUnknown(out.settings, st, KNOWN.settings);
     const layerId = idFixer();
     const colorId = idFixer();
     const chapterId = idFixer();
     const personId = idFixer();
     const eventId = idFixer();
+    const songId = idFixer();
+    // Songs (1.11.0): LifeLine's own record of each song, its facts and its IDs on each service.
+    // Only songs a memory holds are kept, so the limit never pushes out a song in use.
+    const heldSongs = new Set((Array.isArray(d.events) ? d.events : []).flatMap((e) => (e && Array.isArray(e.songs) ? e.songs.filter((x) => typeof x === 'string') : [])));
+    out.songs = (Array.isArray(d.songs) ? d.songs : [])
+      .filter((x) => x && typeof x === 'object' && !Array.isArray(x) && typeof x.id === 'string' && heldSongs.has(x.id))
+      .slice(0, SONGS_MAX)
+      .map((x) => keepUnknown({ id: songId(x.id), ...(window.LLSongs ? LLSongs.clean(x) : { title: String(x.title || 'Untitled song').slice(0, 200), artist: String(x.artist || '').slice(0, 200), ids: {} }) }, x, KNOWN.song));
     if (Array.isArray(d.layers)) {
       out.layers = d.layers
         .filter((l) => l && typeof l === 'object')
@@ -620,7 +649,7 @@
         const links = (Array.isArray(e.links) ? e.links : [])
           .map((l) => ({ url: cleanUrl(l && l.url), label: String((l && l.label) || '').slice(0, 120) }))
           .filter((l) => l.url);
-        return {
+        return keepUnknown({
           id: eventId(e.id),
           layerId: layerId.ref(e.layerId) || out.layers[0].id,
           title: String(e.title || 'Untitled').slice(0, 200),
@@ -643,7 +672,8 @@
           createdAt: typeof e.createdAt === 'string' ? e.createdAt : nowIso(),
           updatedAt: typeof e.updatedAt === 'string' ? e.updatedAt : nowIso(),
           ...importedParts(e, videos, photoId, videoId, { colorId, personId }),
-        };
+          ...songRefs(e.songs, songId),
+        }, e, KNOWN.event);
       });
     for (const e of out.events) {
       e.related = [...new Set(e.related.map(eventId.ref).filter((id) => id && id !== e.id))];
@@ -662,7 +692,12 @@
     if (typeof d.createdAt === 'string' && d.createdAt) out.createdAt = d.createdAt;
     // Compared as text with the server's copy to spot a save from another window.
     if (d.updatedAt != null && d.updatedAt !== '') out.updatedAt = String(d.updatedAt);
-    return out;
+    return keepUnknown(out, d, KNOWN.top);
+  }
+  // A memory's songs: ids of records in the top-level songs list, left out when there are none.
+  function songRefs(list, songId) {
+    const ids = [...new Set((Array.isArray(list) ? list : []).map(songId.ref).filter(Boolean))].slice(0, EV_SONGS);
+    return ids.length ? { songs: ids } : {};
   }
 
   // ═══════════════════════════════════════════════════════════ events, ages, ranges
@@ -821,7 +856,8 @@
     // An imported day: its posts' words and links, and the captions and albums of its pictures.
     const posts = (ev.posts || []).map((p) => `${p.title} ${p.text} ${p.item || ''} ${p.with || ''} ${(p.links || []).map((l) => `${l.label} ${l.url}`).join(' ')}`).join('\n');
     const media = [...(ev.photos || []), ...(ev.videos || [])].map((x) => `${x.cap || ''} ${x.album || ''}`).join(' ');
-    return `${ev.title}\n${ev.notes}\n${layer ? layer.name : ''}\n${code}\n${links}\n${who}\n${tags}\n${place}\n${posts}\n${media}`.toLowerCase().includes(q);
+    const songs = ev.songs ? songsOf(ev).map((x) => `${x.title} ${x.artist} ${x.album}`).join(' ') : '';
+    return `${ev.title}\n${ev.notes}\n${layer ? layer.name : ''}\n${code}\n${links}\n${who}\n${tags}\n${place}\n${posts}\n${media}\n${songs}`.toLowerCase().includes(q);
   }
 
   // Searching for a time: "2011", "1990s", "2009-2013", "june 2011", "age 15" (needs your birthday).
@@ -1180,6 +1216,7 @@
   // Saves a change. `label` names it for Undo ("Edit “Paris trip”"); changes that share a `group`
   // (everything typed into one open form, say) are undone together as one step.
   function commit(label = 'Change', group = null) {
+    dropLoneSongs();
     S.data.updatedAt = nowIso();
     histRecord(label, group);
     HistFile.changed(); // even with nothing to undo: the history must match the new version
@@ -1192,7 +1229,7 @@
   // was closed (HistFile). A step keeps only what it changed: each memory, layer, chapter, person
   // and color code is a record, kept as JSON text, and a step holds those records before and after.
   const HIST_MAX = 100;
-  const LISTS = ['layers', 'colors', 'chapters', 'people', 'events'];
+  const LISTS = ['layers', 'colors', 'chapters', 'people', 'events', 'songs'];
   // seq goes up with every new step or reset, so an Undo button on an older message can tell it's stale.
   const Hist = { past: [], future: [], cur: null, group: null, seq: 0 };
 
@@ -1297,6 +1334,7 @@
       if (!(e.photos || []).every((p) => p && ID_OK.test(String(p.id)) && PHOTO_NAME.test(p.file) && PHOTO_NAME.test(p.thumb))) return false;
       if (!(e.videos || []).every((v) => v && ID_OK.test(String(v.id)) && VIDEO_NAME.test(v.file) && (v.poster === '' || v.poster == null || PHOTO_NAME.test(v.poster)))) return false;
       if (!(e.posts || []).every((p) => p && ID_OK.test(String(p.id)) && ok(p.colorId) && [...(p.photos || []), ...(p.videos || []), ...(p.people || []), ...(p.related || [])].every((id) => ID_OK.test(String(id))))) return false;
+      if (!(e.songs || []).every((id) => ID_OK.test(String(id)))) return false;
     }
     return true;
   }
@@ -1375,6 +1413,7 @@
     // (the tour and What's new are kept). Cutting a large timeline up again took as long as the Undo.
     s.settings = JSON.stringify(S.data.settings || {});
     Hist.cur = s;
+    songIdsAfterStep();
     Store.schedule();
     applyTheme();
     renderAll();
@@ -1710,7 +1749,7 @@
       // A bar too short for its photo (zoomed out) is drawn as wide as the photo, so the photo
       // stays on its memory instead of floating next to it like a second one.
       const x1v = th && !tIn ? x0 + th + 4 : x1;
-      const inside = x1v === x1 && w >= (tIn ? th + 9 : 0) + lw + 18 + (isLocked(ev) ? 14 : 0);
+      const inside = x1v === x1 && w >= (tIn ? th + 9 : 0) + lw + 18 + (isLocked(ev) ? 14 : 0) + (ev.songs && ev.songs.length ? 15 : 0);
       // A country is drawn as its flag alone. Its name and dates only come in on hover, always inside
       // the bar, cut at its end when they don't fit (zooming in gives them room).
       if (flag) return { ev, color, code, dim, cover, sub, period: true, x0, x1, x1v, label, th, tIn, inside: true, flag, o0: x0, o1: x1v };
@@ -2506,7 +2545,11 @@
     }
     // The color code sits on the bar's top-right corner.
     if (it.code) q.push(badgeMarkup(Math.max(x1 - 3, x0 + 3), top + 1, clamp(M.barH * 0.2, 3.5, 5.5), it.code, t));
-    if (sfx !== 'S' && isLocked(ev)) q.push(lockMarkup(Math.max(x1 - (it.code ? 17 : 4), x0 + 4), top + 1, t));
+    const lockX = Math.max(x1 - (it.code ? 17 : 4), x0 + 4);
+    const locked = sfx !== 'S' && isLocked(ev);
+    if (locked) q.push(lockMarkup(lockX, top + 1, t));
+    // Songs: a small music note beside the lock (snapshots too).
+    if (ev.songs && ev.songs.length) q.push(songNoteMarkup(Math.max(lockX - (locked ? 15 : 0), x0 + 4), top + 1, ev.songs.length, t));
     return q.join('');
   }
 
@@ -2594,6 +2637,7 @@
       if (it.code) q.push(badgeMarkup(x + r * 0.78, cy - r * 0.78, clamp(r * 0.55, 3, 4.5), it.code, t));
     }
     if (sfx !== 'S' && isLocked(ev)) q.push(lockMarkup(x + it.half - (it.code ? 9 : 0) - 2, cy - it.half - 1, t));
+    if (ev.songs && ev.songs.length) q.push(songNoteMarkup(x + it.half - 1, cy + it.half, ev.songs.length, t));
     if (it.flip) q.push(labelMarkup(it, x - it.half - 7, cy, LABEL_MAX, M, M.fP, 500, t.text, t.muted, 1, true));
     else q.push(labelMarkup(it, x + it.half + 7, cy, it.cutW ?? LABEL_MAX, M, M.fP, 500, t.text, t.muted, 1));
     return q.join('');
@@ -5021,6 +5065,13 @@
     // A day's own links plus those pointing at it (its posts' own links stay on the posts).
     const related = dp ? [...(dp.related || [])] : ev ? [...new Set([...(ev.related || []), ...S.data.events.filter((x) => x !== ev && evRelatedIds(x).includes(ev.id)).map((x) => x.id)])].filter((id) => eventById(id)) : [];
     let place = src && src.place ? { ...src.place } : preset.place ? { ...preset.place } : null;
+    // Songs (not on a single post): ids in the top-level list. A song found for the first time waits in
+    // `pendingSongs` and joins the timeline with the change that saves it.
+    const songsHere = !dp && songsOn();
+    const songIds = songsHere && src ? (src.songs || []).filter((id) => songById(id)) : [];
+    const pendingSongs = new Map();
+    const formSong = (id) => songById(id) || pendingSongs.get(id) || null;
+    let songsUi = null;
     let uploading = 0;
     let lastErr = '';
     let applyTimer = 0;
@@ -5058,6 +5109,7 @@
       <label class="field"><span>Notes</span><textarea name="notes" rows="3" placeholder="${countryMode ? 'Where you lived, what life was like there…' : 'Who was there, where it was, how it felt…'}">${esc(ev ? ev.notes : '')}</textarea></label>`}
       <div class="field"><span>${detailsOnly ? 'Photos and videos' : 'Photos'}</span><div class="photo-grid" data-photos></div><p class="photo-hint" data-photo-hint hidden>★ marks the thumbnail shown on your timeline. Click a photo to see it large.</p>
         <input type="file" accept="${detailsOnly ? 'image/*,video/mp4,video/webm,.mp4,.m4v,.webm' : 'image/*'}" multiple hidden data-file></div>
+      ${songsHere ? '<div class="field song-field" role="group" aria-label="Songs"><span>Songs</span><div data-songs></div></div>' : ''}
       ${detailsOnly ? '<div class="more-details details-only">' : `<details class="more-details"${hasMore ? ' open' : ''}><summary>More details <em>${countryMode ? 'people, tags, links' : 'color, place, people, tags, links'}</em></summary>`}
       <div class="field"${countryMode ? ' hidden' : ''}><span>Color code <em>— ${dp ? 'shows as a dot on the post and its day' : 'shows as a dot on the memory'}</em></span><input type="hidden" name="color" value="${sel}"><div class="chips">
         <button type="button" class="chip${sel === 'layer' ? ' on' : ''}" data-color="layer"><i data-layer-dot style="background:${layer.color}"></i>None</button>
@@ -5123,9 +5175,25 @@
         tags: [...tags],
         related: [...related],
         place: place ? { ...place } : null,
+        songs: [...songIds],
       };
     }
-    function applyDetails() {
+    // Songs found for the first time join the timeline now (just before the commit that saves them),
+    // and songs this memory no longer holds go when no other memory has them. Returns the new ones.
+    function settleSongs(oldIds) {
+      const fresh = [];
+      for (const id of songIds) {
+        const p = pendingSongs.get(id);
+        if (p && !songById(id)) {
+          (S.data.songs = S.data.songs || []).push(p);
+          fresh.push(id);
+        }
+        pendingSongs.delete(id);
+      }
+      pruneSongs(oldIds.filter((id) => !songIds.includes(id)));
+      return fresh;
+    }
+    function applyDetails(opts = {}) {
       clearTimeout(applyTimer);
       showErr('');
       const ev0 = target;
@@ -5166,6 +5234,10 @@
             for (const x of ev0[kind] || []) if (!keep.has(x.id)) gone[kind].push(x.id);
           }
           Object.assign(ev0, { colorId: r.colorId, hex: r.hex, links: r.links, people: r.people, tags: r.tags, related: r.related, place: r.place, photos: r.photos });
+          if (songsHere) {
+            if (r.songs.length) ev0.songs = r.songs;
+            else delete ev0.songs;
+          }
           ev0.cover = r.cover;
           if (!ev0.photos.length) ev0.noCover = false;
           if (r.videos.length) ev0.videos = r.videos;
@@ -5179,13 +5251,15 @@
         return true;
       }
       for (const id of unlink) unlinkFrom(eventById(id), ev0.id);
-      commit(dp ? `Edit a post from ${fmtD(ev0.start)}` : `Edit “${shortName(ev0.title)}”`, histGroup);
+      const freshSongs = songsHere ? settleSongs(JSON.parse(was).songs || []) : [];
+      commit(opts.label || (dp ? `Edit a post from ${fmtD(ev0.start)}` : `Edit “${shortName(ev0.title)}”`), opts.alone ? null : histGroup);
+      lookUpSongIds(freshSongs);
       return true;
     }
 
     function read() {
       const title = field('title').value.trim();
-      const hasContent = !!(title || field('notes').value.trim() || photos.length || links.length || people.length || tags.length);
+      const hasContent = !!(title || field('notes').value.trim() || photos.length || links.length || people.length || tags.length || songIds.length);
       if (!title) return { err: target ? (countryMode ? 'Pick a country.' : 'A memory needs a title.') : '', hasContent };
       const s = readDate(form, 's');
       if (s.err) return { err: s.err, hasContent };
@@ -5229,11 +5303,12 @@
           tags: [...tags],
           related: [...related],
           place: place ? { ...place } : null,
+          songs: songIds.length ? [...songIds] : undefined, // left out when there are none
         },
       };
     }
 
-    const KEYS = ['layerId', 'title', 'start', 'end', 'ongoing', 'approx', 'colorId', 'hex', 'notes', 'photos', 'cover', 'noCover', 'links', 'people', 'tags', 'related', 'place'];
+    const KEYS = ['layerId', 'title', 'start', 'end', 'ongoing', 'approx', 'colorId', 'hex', 'notes', 'photos', 'cover', 'noCover', 'links', 'people', 'tags', 'related', 'place', 'songs'];
     const same = (a, b) => KEYS.every((k) => JSON.stringify(a[k] ?? null) === JSON.stringify(b[k] ?? null));
     // Links that the other memory already holds stay there; links you removed are removed on both sides.
     function settleLinks(rec) {
@@ -5243,8 +5318,9 @@
     }
 
     // Save the form into the timeline if it's valid. Returns true when everything is saved.
-    function apply() {
-      if (detailsOnly) return applyDetails();
+    // opts.label names the Undo step; opts.alone makes it a step of its own (a song added or removed).
+    function apply(opts = {}) {
+      if (detailsOnly) return applyDetails(opts);
       clearTimeout(applyTimer);
       const r = read();
       if (!r.rec) {
@@ -5259,6 +5335,7 @@
         noteEl.hidden = !r.note;
         if (!pop.hidden && pop.contains(form)) positionPopover();
       }
+      let oldSongs = [];
       if (!target) {
         target = { id: uid(), createdAt: nowIso(), updatedAt: nowIso(), ...r.rec };
         S.data.events.push(target);
@@ -5267,14 +5344,18 @@
         return true;
       } else {
         const before = [...target.photos, ...(target.videos || [])];
+        oldSongs = target.songs || [];
         Object.assign(target, r.rec, { updatedAt: nowIso() });
         settleRemovedPictures(target, before);
         for (const id of unlink) unlinkFrom(eventById(id), target.id);
       }
+      if (!target.songs) delete target.songs;
+      const freshSongs = settleSongs(oldSongs);
       const lay = layerById(target.layerId);
       if (lay && lay.hidden) lay.hidden = false;
       S.lastLayerId = target.layerId;
-      commit(`${isNew ? 'Add' : 'Edit'} “${shortName(target.title)}”`, histGroup);
+      commit(opts.label || `${isNew ? 'Add' : 'Edit'} “${shortName(target.title)}”`, opts.alone ? null : histGroup);
+      lookUpSongIds(freshSongs);
       return true;
     }
     const applySoon = (ms) => {
@@ -5284,11 +5365,13 @@
 
     function finalize(how) {
       clearTimeout(applyTimer);
+      if (songsUi) songsUi.stop();
       if (how === 'discard') {
         if (target) {
           const gone = target;
           S.data.events = S.data.events.filter((e) => e !== gone);
           target = null;
+          pruneSongs(gone.songs || []);
           commit('Discard a new memory', histGroup);
         }
         return;
@@ -5320,11 +5403,11 @@
         markTitle(false);
         if (lastErr) showErr('');
       }
-      if (e.target.matches('[data-link-url], [data-link-label], [data-file], [data-custom]')) return;
+      if (e.target.matches('[data-link-url], [data-link-label], [data-file], [data-custom], [data-no-apply]')) return;
       applySoon(e.target.matches('.yr') ? 800 : 400);
     });
     form.addEventListener('change', (e) => {
-      if (e.target.matches('[data-link-url], [data-link-label], [data-file]')) return;
+      if (e.target.matches('[data-link-url], [data-link-label], [data-file], [data-no-apply]')) return;
       apply();
     });
 
@@ -5830,6 +5913,84 @@
       });
       countryInput = $('input', cel);
     }
+    // Songs: adding or removing one is an Undo step of its own (a new memory's songs are part of adding it).
+    const songHost = $('[data-songs]', form);
+    if (songHost) {
+      const memName = () => shortName(field('title').value.trim() || (target && target.title) || 'this memory');
+      const songStep = (label) => {
+        const was = Hist.seq;
+        if (isNew) apply();
+        else {
+          histBreak();
+          apply({ label, alone: true });
+          histBreak();
+        }
+        return Hist.seq !== was;
+      };
+      const flushTyping = () => {
+        clearTimeout(applyTimer);
+        if (!isNew || target) apply();
+      };
+      // A click on the message's Undo closes the form first (a click outside it): it opens again.
+      const formOpen = () => !pop.hidden && pop.contains(form);
+      const reopen = (ev2) => openEventForm(ev2, detailsOnly ? { details: true } : {}, detailsOnly ? sheetFormAnchor() : anchor);
+      const putBack = (i, song) => {
+        if (formOpen()) {
+          if (songIds.includes(song.id)) return;
+          if (!songById(song.id)) pendingSongs.set(song.id, song);
+          songIds.splice(Math.min(i, songIds.length), 0, song.id);
+          songsUi.draw();
+          songStep(`Put back “${shortName(song.title)}”`);
+          return;
+        }
+        const ev2 = target && eventById(target.id);
+        if (!ev2 || !pop.hidden || (ev2.songs || []).includes(song.id)) return;
+        if (!songById(song.id)) (S.data.songs = S.data.songs || []).push(song);
+        const list = [...(ev2.songs || [])];
+        list.splice(Math.min(i, list.length), 0, song.id);
+        ev2.songs = list;
+        ev2.updatedAt = nowIso();
+        commit(`Put back “${shortName(song.title)}”`);
+        reopen(ev2);
+      };
+      songsUi = songField(songHost, {
+        songs: () => songIds.map(formSong).filter(Boolean),
+        done: () => done(),
+        // Returns false, after saying why, when the song can't go in.
+        add: (rec) => {
+          if (songIds.length >= EV_SONGS) return toast(`A memory holds at most ${EV_SONGS} songs.`), false;
+          const have = findSong(rec) || [...pendingSongs.values()].find((x) => LLSongs.sameSong(x, rec));
+          if (!have && (S.data.songs || []).length + pendingSongs.size >= SONGS_MAX) return toast(`A timeline holds at most ${fmtInt(SONGS_MAX)} songs.`), false;
+          flushTyping();
+          const song = have || { id: uid(), ...rec };
+          if (!have) pendingSongs.set(song.id, song);
+          if (songIds.includes(song.id)) return true;
+          songIds.push(song.id);
+          songsUi.draw();
+          songStep(`Add “${shortName(song.title)}” to “${memName()}”`);
+          return true;
+        },
+        remove: (i) => {
+          const song = formSong(songIds[i]);
+          if (!song) return;
+          flushTyping();
+          songIds.splice(i, 1);
+          songsUi.draw();
+          const id0 = target && target.id;
+          const stepped = songStep(`Remove “${shortName(song.title)}” from “${memName()}”`);
+          const back = !isNew && stepped && id0
+            ? () => {
+              // Undo the step itself (Redo keeps working), then open the form again where it was.
+              const open = formOpen() || (pop.hidden && S.popJustClosed);
+              undo();
+              const ev2 = eventById(id0);
+              if (open && ev2 && pop.hidden) reopen(ev2);
+            }
+            : () => putBack(i, song);
+          toast(`Removed “${song.title}”`, { label: 'Undo', fn: back });
+        },
+      });
+    }
     renderPhotos();
     renderLinks();
     // Place the form once more now that its photos and links are drawn; later fits keep this top edge.
@@ -5855,6 +6016,468 @@
       }
     }
     if (isNew && !countryMode) tourFormOpened(form, () => target);
+  }
+
+  // ═══════════════════════════════════════════════════════════ songs
+  // Songs in memories (1.11.0, docs/mockups/song-search/plan.md). A song is LifeLine's own record in the
+  // top-level `songs` list (facts plus `ids: { apple, isrc, musicbrainz }`), and a memory points at its
+  // songs by id (`ev.songs`). Searching goes to Apple through the server (public/songs.js); the ISRC
+  // and MusicBrainz ID are looked up quietly afterwards. Covers are Apple's addresses, shown while
+  // online and never copied into the memories folder or backups.
+  let songIdx = null;
+  function songById(id) {
+    const list = (S.data && S.data.songs) || [];
+    if (!songIdx || songIdx.list !== list || songIdx.n !== list.length) songIdx = { list, n: list.length, map: new Map(list.map((s) => [s.id, s])) };
+    const s = songIdx.map.get(id);
+    return s && s.id === id ? s : list.find((x) => x.id === id) || null;
+  }
+  const songsOf = (ev) => (ev && Array.isArray(ev.songs) ? ev.songs.map(songById).filter(Boolean) : []);
+  const songsOn = () => !!window.LLSongs;
+  // Memories that hold a song.
+  const songMemories = (id) => S.data.events.filter((e) => Array.isArray(e.songs) && e.songs.includes(id));
+  // A record already in the timeline for the same song (Apple's track, or a hand-added title and artist).
+  const findSong = (rec) => (S.data.songs || []).find((s) => LLSongs.sameSong(s, rec)) || null;
+  // Songs no memory holds any more go, unless `keep`; called before the commit, so it's in the same step.
+  // Every song no memory holds, whatever removed its last memory; part of the step that did it.
+  function dropLoneSongs() {
+    if (!Array.isArray(S.data.songs) || !S.data.songs.length) return;
+    const used = new Set(S.data.events.flatMap((e) => e.songs || []));
+    if (S.data.songs.some((s) => !used.has(s.id))) S.data.songs = S.data.songs.filter((s) => used.has(s.id));
+  }
+  function pruneSongs(ids) {
+    const used = new Set(S.data.events.flatMap((e) => e.songs || []));
+    const gone = new Set(ids.filter((id) => !used.has(id)));
+    if (gone.size) S.data.songs = (S.data.songs || []).filter((s) => !gone.has(s.id));
+  }
+
+  const SONG_NOTE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5.5l11-2V16"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg>';
+  // A cover from Apple while online; the plain music note when there is none, offline, or it can't load.
+  function songCover(src, size = 'm') {
+    const img = src && navigator.onLine !== false ? `<img alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${esc(src)}">` : '';
+    return `<span class="song-cover ${size}${img ? '' : ' none'}">${SONG_NOTE}${img}</span>`;
+  }
+  document.addEventListener('error', (e) => {
+    const img = e.target;
+    if (img instanceof HTMLImageElement && img.parentElement && img.parentElement.classList.contains('song-cover')) {
+      img.parentElement.classList.add('none');
+      img.remove();
+    }
+  }, true);
+  const songMetaParts = (s) => [s.artist, window.LLSongs ? LLSongs.kindNote(s.kind) : '', s.album ? `${s.album}${s.year ? ` (${s.year})` : ''}` : s.year, window.LLSongs ? LLSongs.fmtLen(s.length) : ''].filter(Boolean);
+  const songMeta = (parts) => parts.map((p) => `<span>${esc(p)}</span>`).join('<span class="dot" aria-hidden="true">·</span>');
+  // One saved song: cover, title, artist · album (year) · length, and Open in Apple Music.
+  function songLine(s, { remove = null, size = 's' } = {}) {
+    const link = LLSongs.linkOf(s.link);
+    return `<div class="song-main">${songCover(LLSongs.coverOf(s.cover), size)}
+      <span class="song-txt"><b dir="auto" title="${esc(s.versionTitle || s.title)}">${esc(s.title)}</b><span class="song-meta" dir="auto">${songMeta(songMetaParts(s))}</span></span>
+      ${link ? `<a class="song-open" href="${esc(link)}" target="_blank" rel="noopener noreferrer" title="Open in Apple Music">Open in Apple Music</a>` : ''}
+      ${remove != null ? `<button type="button" class="x small" data-song-remove="${remove}" aria-label="Remove ${esc(s.title)}" title="Remove song">×</button>` : ''}</div>`;
+  }
+  // The card's and day sheet's song lines.
+  function songsBlock(ev, cls) {
+    const songs = songsOf(ev);
+    return songs.length ? `<ul class="song-lines ${cls}" aria-label="Songs">${songs.map((s) => `<li>${songLine(s)}</li>`).join('')}</ul>` : '';
+  }
+  // A small music note on a memory's mark (snapshots too).
+  const songNoteMarkup = (cx, cy, n, t) =>
+    `<g class="song-badge" transform="translate(${r1(cx - 6.5)} ${r1(cy - 6.5)})" pointer-events="none"><title>${n === 1 ? '1 song' : `${n} songs`}</title><rect width="13" height="13" rx="4" fill="${t.panel}" stroke="${t.border}"/><path d="M5.2 9.6V4.1l4.4-.8v5.4" fill="none" stroke="${t.text}" stroke-width="1.2"/><circle cx="4.3" cy="9.6" r="1.3" fill="${t.text}"/><circle cx="8.7" cy="8.7" r="1.3" fill="${t.text}"/></g>`;
+
+  // ---- The ISRC and MusicBrainz ID, found quietly ----
+  // One song at a time (the server keeps MusicBrainz to one request a second). A busy or unreachable
+  // MusicBrainz only means "later": again after 5, 15, 30 and 60 s, then at the next start. A song
+  // MusicBrainz doesn't know yet is asked again after 30 days. Not an Undo step.
+  // `found` keeps what MusicBrainz said this session, so an Undo or Redo that brings back an older record gets it again.
+  const SongIds = { queue: [], working: false, tries: new Map(), found: new Map(), LATER: [5000, 15000, 30000, 60000] };
+  const songNeedsIds = (s) => !!s && !s.byHand && !!s.ids.apple && !s.ids.isrc && !(s.idsChecked && Date.now() - Date.parse(s.idsChecked) < 30 * DAY);
+  function lookUpSongIds(ids) {
+    if (!songsOn() || Store.mode !== 'server' || Store.blocked) return;
+    for (const id of ids) if (!SongIds.queue.includes(id)) SongIds.queue.push(id);
+    songIdsWork();
+  }
+  async function songIdsWork() {
+    if (SongIds.working) return;
+    SongIds.working = true;
+    try {
+      while (SongIds.queue.length) {
+        const id = SongIds.queue.shift();
+        const s = songById(id);
+        if (!songNeedsIds(s)) continue;
+        let found;
+        try {
+          found = await LLSongs.findIds(s);
+        } catch {
+          const n = (SongIds.tries.get(id) || 0) + 1;
+          SongIds.tries.set(id, n);
+          if (n <= SongIds.LATER.length) setTimeout(() => lookUpSongIds([id]), SongIds.LATER[n - 1]);
+          continue;
+        }
+        const cur = songById(id); // the timeline may have changed (Undo, another window) meanwhile
+        const checked = new Date().toISOString().slice(0, 10);
+        SongIds.found.set(id, { ...found, apple: s.ids.apple, checked });
+        if (!cur || Store.blocked) continue;
+        putSongIds(cur, SongIds.found.get(id));
+        S.data.updatedAt = nowIso();
+        histSync(); // not an Undo step
+        Store.schedule();
+        if (!modal.hidden && $('.music-lib', modalCard)) renderMusicLibrary();
+      }
+    } finally {
+      SongIds.working = false;
+    }
+  }
+  function putSongIds(s, f) {
+    s.ids = { ...s.ids, isrc: f.isrc || s.ids.isrc, musicbrainz: f.musicbrainz || s.ids.musicbrainz };
+    s.idsChecked = f.checked;
+  }
+  // After Undo or Redo: what was found this session goes back on the song (still not a step of its own).
+  function songIdsAfterStep() {
+    let put = false;
+    for (const s of S.data.songs || []) {
+      const f = SongIds.found.get(s.id);
+      if (f && f.apple === s.ids.apple && songNeedsIds(s)) (putSongIds(s, f), (put = true));
+    }
+    if (put) histSync();
+  }
+  // At most SONG_IDS_START songs a start (about 5 minutes of MusicBrainz at worst); the rest at later starts.
+  const SONG_IDS_START = 50;
+  const songIdsAtStart = () => lookUpSongIds((S.data.songs || []).filter((s) => songNeedsIds(s) && songMemories(s.id).length).slice(0, SONG_IDS_START).map((s) => s.id));
+
+  // ---- The song box in the memory form (mockup A, "results while you type") ----
+  // One box: it searches 450 ms after typing stops, from 2 letters. One row per song, "Other versions"
+  // under it. Enter adds the top result, ↓ moves into the list, and a key typed there goes back to the
+  // box. "Can't find it? Add it by hand" is always there. `o.add(rec)` and `o.remove(i)` change the form.
+  function songField(host, o) {
+    const PAUSE = 450;
+    host.innerHTML = `<ul class="song-list" data-song-list></ul>
+      <div class="song-search">
+        <div class="song-box"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="m13 13 4 4"/></svg>
+          <input type="search" data-song-q data-no-apply placeholder="Add a song, e.g. Wonderwall Oasis" aria-label="Add a song" autocomplete="off" spellcheck="false"></div>
+        <div class="song-status" data-song-status role="status" aria-live="polite"></div>
+        <ul class="song-results" data-song-results aria-label="Songs found"></ul>
+        <div data-song-hand></div>
+        <p class="song-credit"><button type="button" class="link-btn" data-song-hand-open>Can’t find it? Add it by hand</button><span>Search by Apple Music. Covers show while you’re online.</span></p>
+      </div>`;
+    const q = $('[data-song-q]', host);
+    const listEl = $('[data-song-list]', host);
+    const statusEl = $('[data-song-status]', host);
+    const resultsEl = $('[data-song-results]', host);
+    const handEl = $('[data-song-hand]', host);
+    const canSearch = Store.mode === 'server' && songsOn();
+    let timer = 0;
+    let tick = 0;
+    let ctrl = null;
+    let seq = 0;
+    let shown = { text: '', songs: [] };
+    const open = new Set();
+    const fit = () => { if (o.fit) o.fit(); };
+
+    function setStatus(html, bad) {
+      statusEl.className = `song-status${bad ? ' bad' : ''}`;
+      statusEl.innerHTML = html;
+      fit();
+    }
+    function drawList() {
+      const songs = o.songs();
+      listEl.innerHTML = songs.map((s, i) => `<li class="song">${songLine(s, { remove: i })}</li>`).join('');
+      listEl.hidden = !songs.length;
+      fit();
+    }
+    const added = (rec) => o.songs().some((s) => LLSongs.sameSong(s, rec));
+    function rowHTML(g, v, id, main) {
+      const rec = LLSongs.record(v, g);
+      const has = added(rec);
+      const title = main ? g.title : v.title;
+      const parts = main ? [v.artist, g.year || v.year, LLSongs.fmtLen(v.length)] : [v.release.title ? `${v.release.title}${v.release.year ? ` (${v.release.year})` : ''}` : v.year, LLSongs.fmtLen(v.length)];
+      return `<button type="button" class="song-row" data-pick="${id}"${has ? ' aria-disabled="true"' : ''}>
+          ${songCover(v.cover, main ? 'm' : 's')}
+          <span class="song-txt"><b dir="auto" title="${esc(title)}">${esc(title)}</b><span class="song-meta" dir="auto">${main ? '' : `<span class="song-kind">${esc(v.kind)}</span>`}${songMeta(parts.filter(Boolean))}</span></span>
+          ${has ? '<span class="song-added">Added</span>' : '<span class="song-act"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11"/></svg>Add</span>'}
+        </button>`;
+    }
+    function drawResults() {
+      resultsEl.innerHTML = shown.songs.map((g, gi) => {
+        const others = g.versions.length - 1;
+        const isOpen = open.has(g.key);
+        return `<li>${rowHTML(g, g.best, `${gi}:0`, true)}
+          ${others ? `<button type="button" class="song-more" data-more="${gi}" aria-expanded="${isOpen}">${isOpen ? 'Hide other versions' : `Other versions (${others})`}</button>` : ''}
+          ${isOpen ? `<ul class="song-versions">${g.versions.slice(1).map((v, vi) => `<li>${rowHTML(g, v, `${gi}:${vi + 1}`, false)}</li>`).join('')}</ul>` : ''}</li>`;
+      }).join('');
+      resultsEl.hidden = !shown.songs.length;
+      fit();
+    }
+    const stopCountdown = () => { clearInterval(tick); tick = 0; };
+    function countdown(st) {
+      stopCountdown();
+      let left = Math.ceil(st.retryIn / 1000);
+      const say = () => setStatus(`<span class="spin" aria-hidden="true"></span>${esc(LLSongs.waitText(st, left))}`);
+      say();
+      tick = setInterval(() => { left = Math.max(0, left - 1); say(); if (!left) stopCountdown(); }, 1000);
+    }
+    function abort() {
+      if (ctrl) ctrl.abort();
+      ctrl = null;
+      stopCountdown();
+    }
+    const clearShown = () => { shown = { text: '', songs: [] }; open.clear(); resultsEl.classList.remove('stale'); drawResults(); };
+    async function run(text) {
+      if (text === shown.text) {
+        // Back to what's shown: the search for other words still running must not replace it.
+        if (ctrl) { abort(); seq++; setStatus(`${plural(shown.songs.length, 'song', 'songs')} found. Press Enter to add the first, or ↓ to choose.`); }
+        resultsEl.classList.remove('stale');
+        return;
+      }
+      abort();
+      const my = ++seq;
+      ctrl = new AbortController();
+      setStatus('<span class="spin" aria-hidden="true"></span>Searching…');
+      try {
+        const songs = await LLSongs.search(text, { signal: ctrl.signal, onStatus: (st) => { if (my === seq) countdown(st); } });
+        if (my !== seq || !host.isConnected) return;
+        ctrl = null;
+        stopCountdown();
+        shown = { text, songs };
+        open.clear();
+        resultsEl.classList.remove('stale');
+        drawResults();
+        if (!songs.length) setStatus(`No songs found for “${esc(text)}”. <button type="button" class="link-btn" data-song-hand-open>Add it by hand</button>`);
+        else setStatus(`${plural(songs.length, 'song', 'songs')} found. Press Enter to add the first, or ↓ to choose.`);
+      } catch (e) {
+        if (e.name === 'AbortError' || my !== seq || !host.isConnected) return;
+        stopCountdown();
+        clearShown(); // a failed search never shows as an empty or old list
+        setStatus(`<span class="song-warn" aria-hidden="true">!</span>${esc(LLSongs.failText(e))} <button type="button" class="link-btn" data-song-retry>Try again</button> <button type="button" class="link-btn" data-song-hand-open>Add it by hand</button>`, true);
+      }
+    }
+    function reset(msg) {
+      abort();
+      seq++;
+      clearTimeout(timer);
+      q.value = '';
+      clearShown();
+      setStatus(msg || '');
+    }
+    function pick(id) {
+      if (q.value.trim() !== shown.text) return; // rows for words no longer in the box
+      const [gi, vi] = id.split(':').map(Number);
+      const g = shown.songs[gi];
+      const v = g && g.versions[vi];
+      if (!v) return;
+      const rec = LLSongs.record(v, g);
+      if (added(rec) || !o.add(rec)) return;
+      reset(`Added “${esc(rec.title)}” by ${esc(rec.artist)}.`);
+      q.focus();
+    }
+    function byHand() {
+      abort();
+      seq++;
+      clearTimeout(timer);
+      handEl.innerHTML = `<div class="song-hand" role="group" aria-label="Add a song by hand">
+          <p class="hint">Add the song as you know it.</p>
+          <label class="field"><span>Song</span><input type="text" data-hand-title data-no-apply maxlength="200" autocomplete="off"></label>
+          <label class="field"><span>Artist <em>(optional)</em></span><input type="text" data-hand-artist data-no-apply maxlength="200" autocomplete="off"></label>
+          <p class="form-err" data-hand-err hidden>Add the song’s name.</p>
+          <div class="song-hand-btns"><button type="button" class="btn small primary" data-hand-add>Add song</button><button type="button" class="btn small ghost" data-hand-cancel>Cancel</button></div>
+        </div>`;
+      const t = $('[data-hand-title]', handEl);
+      t.value = q.value.trim();
+      t.focus();
+      t.select();
+      fit();
+    }
+    function closeHand(focus) {
+      handEl.innerHTML = '';
+      fit();
+      if (focus) q.focus();
+    }
+    function addByHand() {
+      const t = $('[data-hand-title]', handEl);
+      const title = t.value.trim();
+      if (!title) {
+        $('[data-hand-err]', handEl).hidden = false;
+        t.focus();
+        return;
+      }
+      const rec = LLSongs.byHand(title, $('[data-hand-artist]', handEl).value.trim());
+      if (!added(rec) && !o.add(rec)) return;
+      closeHand(false);
+      reset(`Added “${esc(rec.title)}”.`);
+      q.focus();
+    }
+
+    if (!canSearch) {
+      q.disabled = true;
+      q.placeholder = 'Song search needs LifeLine’s app or Start LifeLine.cmd';
+    }
+    q.addEventListener('input', () => {
+      clearTimeout(timer);
+      if (handEl.firstChild) closeHand(false);
+      const text = q.value.trim();
+      if (text.length < 2) {
+        abort();
+        seq++;
+        clearShown();
+        setStatus('');
+        return;
+      }
+      if (text !== shown.text) resultsEl.classList.add('stale');
+      timer = setTimeout(() => run(text), PAUSE);
+    });
+    const focusables = () => $$('.song-row, .song-more', resultsEl);
+    q.addEventListener('keydown', (e) => {
+      const text = q.value.trim();
+      if (e.key === 'Enter') {
+        e.preventDefault(); // never Done: Enter here adds a song
+        e.stopPropagation();
+        if (e.ctrlKey || e.metaKey) return o.done();
+        if (text.length < 2) return;
+        if (text === shown.text && shown.songs.length) pick('0:0');
+        else {
+          clearTimeout(timer);
+          run(text);
+        }
+      } else if (e.key === 'ArrowDown' && shown.songs.length) {
+        e.preventDefault();
+        focusables()[0].focus();
+      } else if (e.key === 'Escape' && q.value) {
+        e.preventDefault();
+        e.stopPropagation(); // clears the box; the next Esc closes the form
+        reset('');
+      }
+    });
+    resultsEl.addEventListener('keydown', (e) => {
+      const all = focusables();
+      const i = all.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        e.stopPropagation();
+        const j = i + (e.key === 'ArrowDown' ? 1 : -1);
+        if (j < 0) q.focus();
+        else if (all[j]) all[j].focus();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        q.focus();
+      } else if (e.key === 'Enter' && i >= 0) {
+        e.preventDefault(); // the row's own click, never the form's Done
+        e.stopPropagation();
+        all[i].click();
+      } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && e.key !== ' ') {
+        e.stopPropagation(); // typing goes back to the box, never to the app's shortcuts
+        q.focus();
+      }
+    });
+    handEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target.matches('input')) {
+        e.preventDefault();
+        e.stopPropagation();
+        addByHand();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        closeHand(true);
+      }
+    });
+    host.addEventListener('click', (e) => {
+      const p = e.target.closest('[data-pick]');
+      if (p) {
+        if (p.getAttribute('aria-disabled') !== 'true') pick(p.dataset.pick);
+        return;
+      }
+      const m = e.target.closest('[data-more]');
+      if (m) {
+        const g = shown.songs[Number(m.dataset.more)];
+        if (open.has(g.key)) open.delete(g.key);
+        else open.add(g.key);
+        drawResults();
+        const again = $(`[data-more="${m.dataset.more}"]`, resultsEl);
+        if (again) again.focus();
+        return;
+      }
+      const r = e.target.closest('[data-song-remove]');
+      if (r) {
+        o.remove(Number(r.dataset.songRemove));
+        return;
+      }
+      if (e.target.closest('[data-song-retry]')) {
+        shown = { text: '', songs: [] };
+        run(q.value.trim());
+      } else if (e.target.closest('[data-song-hand-open]')) byHand();
+      else if (e.target.closest('[data-hand-add]')) addByHand();
+      else if (e.target.closest('[data-hand-cancel]')) closeHand(true);
+    });
+    drawList();
+    drawResults();
+    return {
+      draw: () => { drawList(); if (shown.songs.length) drawResults(); },
+      stop: () => { abort(); clearTimeout(timer); },
+    };
+  }
+
+  // ---- Your music: every song and the memories it's in ----
+  const ML = { q: '', details: false };
+  function openMusicLibrary() {
+    ML.q = '';
+    openModal(`<div class="music-lib">
+        <div class="ml-head"><h2>Your music</h2><button type="button" class="x" data-close aria-label="Close">×</button></div>
+        <p class="ml-sub" data-ml-sub></p>
+        <div class="ml-tools" data-ml-tools>
+          <input type="search" data-ml-q placeholder="Find a song, artist or album" aria-label="Find a song, artist or album" autocomplete="off" spellcheck="false">
+          <label class="check"><input type="checkbox" data-ml-details${ML.details ? ' checked' : ''}> Show saved details</label>
+        </div>
+        <div class="ml-list" data-ml-list></div>
+        <p class="song-credit"><span>Search by Apple Music. Covers show while you’re online. ISRCs from <a href="https://musicbrainz.org" target="_blank" rel="noopener noreferrer">MusicBrainz</a>.</span></p>
+      </div>`, { cls: 'music-modal' });
+    const root = $('.music-lib', modalCard);
+    $('[data-ml-q]', root).addEventListener('input', (e) => {
+      ML.q = e.target.value.trim().toLowerCase();
+      renderMusicLibrary();
+    });
+    $('[data-ml-details]', root).addEventListener('change', (e) => {
+      ML.details = e.target.checked;
+      renderMusicLibrary();
+    });
+    root.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-ev]');
+      if (!b) return;
+      closeModal();
+      focusEvent(b.dataset.ev);
+    });
+    renderMusicLibrary();
+    const qIn = $('[data-ml-q]', root);
+    if (!$('[data-ml-tools]', root).hidden) setTimeout(() => qIn.focus(), 0);
+  }
+  function renderMusicLibrary() {
+    const root = $('.music-lib', modalCard);
+    if (!root) return;
+    // Each song with its memories, in the order of your life: the first memory it's in, undated last.
+    const rows = (S.data.songs || [])
+      .map((s) => ({ s, evs: songMemories(s.id).sort((a, b) => (a.start ? extent(a).a : Infinity) - (b.start ? extent(b).a : Infinity)) }))
+      .filter((r) => r.evs.length);
+    const firstAt = (r) => (r.evs[0].start ? extent(r.evs[0]).a : Infinity);
+    rows.sort((a, b) => firstAt(a) - firstAt(b) || a.s.title.localeCompare(b.s.title));
+    const memCount = new Set(rows.flatMap((r) => r.evs.map((e) => e.id))).size;
+    $('[data-ml-sub]', root).textContent = rows.length ? `${plural(rows.length, 'song', 'songs')} in ${plural(memCount, 'memory', 'memories')}, in the order they come in your life.` : '';
+    $('[data-ml-tools]', root).hidden = !rows.length;
+    const list = $('[data-ml-list]', root);
+    if (!rows.length) {
+      list.innerHTML = '<p class="ml-empty">No songs yet. Open a memory, choose <b>Edit</b>, and add a song under <b>Songs</b>.</p>';
+      return;
+    }
+    const hit = (r) => !ML.q || `${r.s.title} ${r.s.versionTitle || ''} ${r.s.artist} ${r.s.album}`.toLowerCase().includes(ML.q);
+    const shownRows = rows.filter(hit);
+    const ids = (s) => {
+      const d = [];
+      if (s.byHand) d.push(['Added by hand', 'No details looked up']);
+      else d.push(['Apple Music ID', s.ids.apple || '—']);
+      d.push(['ISRC', s.ids.isrc || (s.byHand ? '—' : songNeedsIds(s) ? 'Not looked up yet' : 'Not in MusicBrainz yet')]);
+      if (s.ids.musicbrainz) d.push(['MusicBrainz ID', s.ids.musicbrainz]);
+      return `<dl class="ml-ids">${d.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`;
+    };
+    list.innerHTML = shownRows.length
+      ? `<ul class="ml-songs">${shownRows.map((r) => `<li class="ml-song">${songLine(r.s, { size: 'm' })}
+          <div class="ml-mems"><span class="lbl">In</span>${r.evs.map((e) => `<button type="button" class="ml-mem" data-ev="${e.id}" title="See it on your timeline"><i style="background:${evColor(e)}"></i><span dir="auto">${esc(e.title)}</span><small>${esc(e.start ? whenText(e) : 'Unplaced')}</small></button>`).join('')}</div>
+          ${ML.details ? ids(r.s) : ''}</li>`).join('')}</ul>`
+      : `<p class="ml-empty">No songs match “${esc(ML.q)}”.</p>`;
   }
 
   // ═══════════════════════════════════════════════════════════ memory card
@@ -6127,7 +6750,8 @@
     const inPosts = new Set(posts.flatMap((p) => (p.links || []).map((l) => cleanUrl(l && l.url))));
     const ownLinks = (ev.links || []).map((l) => ({ url: cleanUrl(l && l.url), label: String((l && l.label) || '') })).filter((l) => l.url && !inPosts.has(l.url));
     const ownNote = ev.notes && !(window.LLImport && ev.notes === LLImport.mirror(ev)) ? paras(ev.notes) : '';
-    const own = ownNote || ownLinks.length ? `<section class="ds-notes"><div class="ds-margin"><p class="ds-kind"><span>Added by you</span></p></div><div class="ds-body">${ownNote}${sheetLinks(ownLinks)}</div></section>` : '';
+    const daySongs = songsBlock(ev, 'ds-songs');
+    const own = ownNote || ownLinks.length || daySongs ? `<section class="ds-notes"><div class="ds-margin"><p class="ds-kind"><span>Added by you</span></p></div><div class="ds-body">${ownNote}${sheetLinks(ownLinks)}${daySongs}</div></section>` : '';
     // The day's own details (the import's tag, or what you gave the whole day) sit under the date.
     const dayMeta = sheetMeta({ colorId: ev.colorId, people: ev.people, tags: ev.tags, related: ev.related }, ev);
     const dayPlace = ev.place && ev.place.name ? `<span class="ds-code">at ${esc(ev.place.name)}</span>` : '';
@@ -6440,6 +7064,7 @@
           ${others.length ? `<div class="card-photos">${others.map((p) => `<button type="button" data-photo="${p.id}" title="See it large"><img src="${photoUrl(p.thumb)}" alt=""></button>`).join('')}</div>` : ''}
           ${imp.tail}
           ${ev.notes ? `<p class="notes" dir="auto">${esc(ev.notes)}</p>` : ''}
+          ${songsBlock(ev, 'card-songs')}
           ${rel.length ? `<div class="card-related"><span class="lbl">Linked</span>${rel.map((x) => `<button type="button" data-rel="${x.id}"><i style="background:${evColor(x)}"></i><span>${esc(x.title)}</span><small>${esc(whenText(x))}</small></button>`).join('')}</div>` : ''}
           ${ev.links.length ? `<ul class="card-links">${ev.links.map((l) => `<li><span class="lk-ico">${ICON.link}</span><a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer" title="${esc(l.url)}">${esc(l.label || linkLabel(l.url))}</a></li>`).join('')}</ul>` : ''}
         </div>
@@ -8129,7 +8754,7 @@
 
   function storageNote() {
     return Store.mode === 'server'
-      ? 'Everything is saved on this computer as you go, and LifeLine keeps a backup for each of the last 30 days. Nothing is sent anywhere.'
+      ? 'Everything is saved on this computer as you go, and LifeLine keeps a backup for each of the last 30 days. Your memories are never sent anywhere. When you search for a song, only the words you type go to Apple’s song search, and a song’s name and artist go to MusicBrainz to find its ISRC.'
       : '<b>You opened LifeLine straight from its file, so memories are saved in this browser only, and photos can’t be added.</b> To keep everything safely in files, start LifeLine with <code>Start LifeLine.cmd</code> — and use <b>Export backup</b> now and then.';
   }
 
@@ -9338,7 +9963,7 @@
       if (
         !pop.hidden &&
         !pop.contains(e.target) &&
-        !e.target.closest('.modal, .lightbox') &&
+        !e.target.closest('.modal, .lightbox, #toast button') && // a message's own button (Undo) acts on the open form
         performance.now() - S.popOpenedAt > 300
       ) {
         closePopover();
@@ -10094,6 +10719,7 @@
     else if (act === 'photos') $('#photoImportFile').click();
     else if (act === 'social') openFbImport();
     else if (act === 'stats') openStats();
+    else if (act === 'music') openMusicLibrary();
     else if (act === 'map') openMap({});
   });
   $('#photoImportFile').addEventListener('change', (e) => {
@@ -11897,6 +12523,7 @@
     undo: () => undo(),
     redo: () => redo(),
     steps: () => ({ past: Hist.past.length, future: Hist.future.length, bytes: JSON.stringify(Hist.past).length + JSON.stringify(Hist.future).length }),
+    labels: () => Hist.past.map((e) => e.label),
     flash: () => (S.flash ? [...S.flash] : []),
     save: async () => {
       await Store.flush();
@@ -11960,6 +12587,7 @@
         maybeShowWhatsNew(true);
       } else {
         placeCountries();
+        setTimeout(songIdsAtStart, 4000); // ISRCs that MusicBrainz was too busy to give last time
         if (S.data.settings.tourDone === false) tourStartSoon(); // she closed LifeLine mid-tour
         else maybeShowWhatsNew(false);
       }
