@@ -265,6 +265,20 @@ async function check({ log = true, shots = null } = {}) {
     const tp = await tallOf();
     if (shots) await b.shot(path.join(shots, 'dl-tall-posts.png'));
     expect(tp.p === 160 && tp.posts >= 3 && tp.busy && tp.video > 22 && tp.play, `a taller posts layer should show each day's photo and a bigger video still: ${JSON.stringify(tp)}`);
+    // A posts day without a photo of its own shows the photo of that date's photos day.
+    const borrow = await b.ev(`(() => {
+      const evs = __lifelineUndo.data().events;
+      const day = evs.find((e) => e.layerId === 'fbp' && /^2014-12/.test(e.start) && !e.photos.length && !(e.videos || []).length && evs.some((m) => m.id === 'm' + e.start.replace(/-/g, '')));
+      const g = day && document.querySelector('#lanes [data-ev="' + day.id + '"]');
+      return { id: day && day.id, img: !!(g && g.querySelector('image')) };
+    })()`);
+    expect(borrow.id && borrow.img, `a posts day without its own photo should show its photos day's picture: ${JSON.stringify(borrow)}`);
+    // An imported day can't be dragged to another date (the drag pans instead).
+    const at = await b.ev(`(() => { const r = document.querySelector('#lanes [data-ev="d20141213"]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await b.drag(at, { x: at.x + 160, y: at.y });
+    await sleep(300);
+    const kept = await b.ev(`(() => ({ start: __lifelineUndo.data().events.find((e) => e.id === 'd20141213').start, toast: document.body.textContent.includes('stay on the date they happened') }))()`);
+    expect(kept.start === '2014-12-13' && kept.toast, `dragging an imported day should leave its date alone and say why: ${JSON.stringify(kept)}`);
     await b.ev(`__lifelineUndo.undo()`);
 
     // ── Speed: redraws while scrolling and zooming, with the demo and the made-up days.

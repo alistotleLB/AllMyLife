@@ -1786,7 +1786,9 @@
     const stamp = `${S.data.updatedAt}|${evs.length}`;
     if (dlCache && dlCache.evs === evs && dlCache.stamp === stamp) return dlCache.layers;
     const layers = new Map();
+    const media = new Map(); // a platform's photos day by its date (platform|day), for its posts day
     for (const ev of evs) {
+      if (ev.source && ev.source.part === 'media' && coverOf(ev)) media.set(`${ev.source.kind}|${ev.source.day || ev.start}`, ev);
       if (!ev.start || !parseD(ev.start)) continue;
       let L = layers.get(ev.layerId);
       if (!L) layers.set(ev.layerId, (L = { all: 0, days: 0, media: 0, list: [], periods: [], bins: new Map(), maxBin: 0, day: false, photos: false }));
@@ -1820,7 +1822,7 @@
       L.list.sort((a, b) => a.t - b.t);
       for (const b of L.bins.values()) L.maxBin = Math.max(L.maxBin, b.n);
     }
-    dlCache = { evs, stamp, layers, dim: null };
+    dlCache = { evs, stamp, layers, media, dim: null };
     return layers;
   }
   const dayLayerOf = (layer) => {
@@ -1858,7 +1860,7 @@
     const tier = c.n === 1 ? 1 : c.n <= 4 ? 2 : 3;
     const it = { ev, color: evColor(ev), code: evCode(ev), dim: dimOk && isDimmed(ev), period: false, x, label: '', c, tier, row: 0, kind: 'dot', half: 3, num: false };
     const v0 = c.videoOnly && ev.videos[0];
-    const tallCov = big > DL_BIG ? (c.ph ? coverOf(ev) : null) || (v0 && v0.poster ? { thumb: v0.poster, still: true } : null) : null;
+    const tallCov = big > DL_BIG ? (c.ph ? coverOf(ev) : null) || (v0 && v0.poster ? { thumb: v0.poster, still: true } : null) || sameDayCover(ev) : null;
     if (tallCov) {
       it.cover = tallCov;
       it.play = !!tallCov.still;
@@ -1885,6 +1887,14 @@
     it.o1 = x + it.half + 2;
     return it;
   }
+  // A posts day without a picture of its own shows the cover of the same platform's photos day on
+  // that date (Facebook keeps a day's uploads apart from its posts).
+  function sameDayCover(ev) {
+    const src = ev.source;
+    if (!src || src.part !== 'posts' || !dlCache) return null;
+    const m = dlCache.media.get(`${src.kind}|${src.day || ev.start}`);
+    return m ? coverOf(m) : null;
+  }
   // A thumbnail on a taller layer at side `room` (at most what it wants): a plain square when too small.
   function tallSize(it, room) {
     const side = clamp(room, 6, it.want);
@@ -1895,27 +1905,30 @@
     it.o0 = it.x - it.half - 2;
     it.o1 = it.x + it.half + 2;
   }
-  // On a taller layer the thumbnails share one size: the gap most days have to the next one (the
-  // closest quarter may overlap a little, the later day on top), so a lone day isn't huge beside a
-  // busy week. A day without a picture next to one stays clear of it, and days on the same date
-  // (Facebook and Instagram on a shared layer) split the room (items in time order).
+  // On a taller layer each thumbnail fills the layer (what it wants) unless a neighbour is close: next
+  // to another picture it may cover up to TALL_OVERLAP of it (the later day on top), so a lone day
+  // uses the whole height and only a busy stretch gets smaller. A day without a picture next to one
+  // stays clear of it, and days on the same date (Facebook and Instagram on a shared layer) split the
+  // room (items in time order).
+  const TALL_OVERLAP = 0.3;
   function tallFit(items) {
-    const xs = [...new Set(items.map((it) => Math.round(it.x * 2) / 2))];
-    const gaps = xs.slice(1).map((x, i) => x - xs[i]).sort((a, b) => a - b);
-    const room = gaps.length ? gaps[Math.floor(gaps.length / 4)] - 3 : Infinity;
+    const key = (it) => Math.round(it.x * 2) / 2;
     const at = new Map();
-    for (const it of items) {
-      const k = Math.round(it.x * 2) / 2;
-      at.set(k, (at.get(k) || 0) + 1);
-    }
+    for (const it of items) at.set(key(it), (at.get(key(it)) || 0) + 1);
     items.forEach((it, i) => {
       if (!it.want) return;
-      let r = room / at.get(Math.round(it.x * 2) / 2);
-      for (const nb of [items[i - 1], items[i + 1]]) {
-        const d = nb && !nb.want ? Math.abs(nb.x - it.x) : 0;
-        if (d) r = Math.min(r, 2 * (d - nb.half - 2));
+      const k = key(it);
+      let r = Infinity;
+      // The nearest item on another date, on each side.
+      for (const step of [-1, 1]) {
+        let j = i + step;
+        while (items[j] && key(items[j]) === k) j += step;
+        const nb = items[j];
+        if (!nb) continue;
+        const d = Math.abs(nb.x - it.x);
+        r = Math.min(r, nb.want ? d / (1 - TALL_OVERLAP) : 2 * (d - nb.half - 2));
       }
-      tallSize(it, r);
+      tallSize(it, r / at.get(k));
     });
   }
   // Days on the same date (Facebook and Instagram on a shared layer) sit side by side around it, so
@@ -5035,6 +5048,8 @@
     // Details only (from the day sheet): one post of an imported day (preset.post, its id), or a whole
     // photos day (preset.details). The form then holds its pictures and the "More details" fields
     // only: an imported day's words, title and date come from the backup.
+    // An imported day's date and words come from the backup: Edit opens its pictures and details.
+    if (ev && !preset.post && !preset.details && isSheetDay(ev)) preset = { ...preset, details: true };
     const dp = ev && preset.post ? postsOf(ev).find((p) => p.id === preset.post) || null : null;
     if (ev && preset.post && !dp) return;
     const detailsOnly = !!(ev && (dp || preset.details));
@@ -7049,7 +7064,8 @@
     if (tc.length) items.push({ label: 'Tag or person', sub: tc });
     items.push({ label: many ? `Duplicate ${evs.length} memories` : 'Duplicate', fn: () => duplicateMany(evs, anchor) });
     const layerLocked = evs.every((x) => (layerById(x.layerId) || {}).locked);
-    if (layerLocked) items.push({ label: 'Locked with its layer', disabled: true, fn: () => {} });
+    if (evs.every(isSheetDay)) items.push({ label: 'Stays on its date', disabled: true, fn: () => {} });
+    else if (layerLocked) items.push({ label: 'Locked with its layer', disabled: true, fn: () => {} });
     else if (evs.every((x) => x.locked)) items.push({ label: many ? `Unlock ${evs.length} memories` : 'Unlock position', fn: () => setLocked(evs, false) });
     else items.push({ label: many ? `Lock ${evs.length} memories in place` : 'Lock position', fn: () => setLocked(evs, true) });
     items.push({ sep: true });
@@ -10054,6 +10070,14 @@
       d.ev = null; // nothing to move: scroll the timeline instead
       return false;
     }
+    // An imported day keeps the date it happened: it can be deleted, not moved. Dragging one pans the
+    // timeline instead (day layers are full of them), with a word the first time.
+    if (isSheetDay(ev)) {
+      d.ev = null;
+      if (!startEvDrag.told) toast(`${sheetPlatform(ev).name} days stay on the date they happened. You can delete one, but not move it.`);
+      startEvDrag.told = true;
+      return false;
+    }
     if (isLocked(ev)) {
       d.ev = null;
       const l = layerById(ev.layerId);
@@ -10065,7 +10089,7 @@
     d.orig = { ...ev };
     // Dragging one of several picked memories moves them all (in time; they keep their layers).
     d.group = d.mode === 'move' && S.multi.size > 1 && S.multi.has(ev.id)
-      ? selectedEvents().filter((x) => x.start && x.id !== ev.id && !isLocked(x)).map((x) => ({ ev: x, orig: { ...x } }))
+      ? selectedEvents().filter((x) => x.start && x.id !== ev.id && !isLocked(x) && !isSheetDay(x)).map((x) => ({ ev: x, orig: { ...x } }))
       : null;
     d.t0 = timeAtPx(d.x - lanesSvg.getBoundingClientRect().left);
     d.b0 = extent(ev).b;
