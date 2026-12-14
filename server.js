@@ -1253,9 +1253,22 @@ const mbPhrase = (s) => `"${String(s).replace(/(["\\])/g, '\\$1')}"`;
 // first. Without any recording that has an ISRC, the closest recording still gives the MusicBrainz ID.
 // Usually 2 requests: the search, and the recording for its ISRCs.
 const MB_OTHER = /\b(live|demo|remix|mix|instrumental|karaoke|acoustic|edit|version|session|rehearsal|cover)\b/i;
+// The kinds songs.js gives a version that isn't the usual studio recording, and how MusicBrainz says so.
+const MB_KINDS = {
+  Live: /\b(live|concert|unplugged)\b/i,
+  Acoustic: /\b(acoustic|unplugged)\b/i,
+  Remix: /\b(remix|mix|dub|rework)\b/i,
+  Demo: /\b(demo|rehearsal|outtake)\b/i,
+  Instrumental: /\b(instrumental|karaoke)\b/i,
+  'Radio edit': /\b(edit|radio)\b/i,
+};
 async function findSongIds(song) {
   const album = song.album.toLowerCase().replace(/ - (single|ep)$/, '');
-  const other = MB_OTHER.test(song.title);
+  // A live, acoustic, remix… version (its kind, or its title, says so): such recordings are allowed, and
+  // one of the same kind comes before a studio recording of the same length.
+  const kindRe = Object.hasOwn(MB_KINDS, song.kind) ? MB_KINDS[song.kind] : null;
+  const other = !!kindRe || MB_OTHER.test(song.title);
+  const sameKind = (r) => (kindRe && kindRe.test(String(r.disambiguation || '')) ? 1 : 0);
   const dur = song.length ? ` AND dur:[${Math.max(0, song.length - 3000)} TO ${song.length + 3000}]` : '';
   const words = (s) => s.split(/\s+/).filter(Boolean).map((w) => `${w.replace(/([+\-&|!(){}[\]^"~*?:\\/])/g, '\\$1')}~`).join(' AND ');
   const exact = `recording:${mbPhrase(song.title)} AND artist:${mbPhrase(song.artist)}`;
@@ -1268,7 +1281,7 @@ async function findSongIds(song) {
     );
     const onAlbum = (r) => ((r.releases || []).some((x) => x && String(x.title || '').toLowerCase() === album) ? 1 : 0);
     const off = (r) => (song.length && r.length ? Math.abs(r.length - song.length) : 3001);
-    return recs.sort((a, b) => onAlbum(b) - onAlbum(a) || off(a) - off(b) || b.score - a.score);
+    return recs.sort((a, b) => onAlbum(b) - onAlbum(a) || sameKind(b) - sameKind(a) || off(a) - off(b) || b.score - a.score);
   };
   let near = await candidates(`${exact}${dur} AND isrc:*`);
   if (!near.length) near = await candidates(`${fuzzy}${dur} AND isrc:*`);
@@ -1284,7 +1297,7 @@ async function handleSongIds(req, res, query) {
   if (!songCaller(req)) return send(res, 403, 'Forbidden');
   if (req.method !== 'GET') return send(res, 405, 'Method not allowed');
   const text = (k) => String(query.get(k) || '').trim().replace(/\s+/g, ' ').slice(0, 200);
-  const song = { title: text('title'), artist: text('artist'), album: text('album'), length: Math.max(0, Math.min(36e6, Number(query.get('length')) || 0)) };
+  const song = { title: text('title'), artist: text('artist'), album: text('album'), kind: text('kind'), length: Math.max(0, Math.min(36e6, Number(query.get('length')) || 0)) };
   if (!song.title || !song.artist) return sendJson(res, 400, { error: 'short' });
   try {
     return sendJson(res, 200, await findSongIds(song));

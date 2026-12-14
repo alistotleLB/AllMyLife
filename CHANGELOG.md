@@ -2,6 +2,10 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. A fix-only release raises the last number, new features raise the middle one, and a big change, such as a new saved-file layout that older versions can't open, raises the first. 1.0.0 is the first Windows app published on GitHub.
 
+## 1.12.1 (14 December 2026)
+
+- General performance and stability improvements.
+
 ## 1.12.0 (14 December 2026)
 
 - Songs in memories: add the songs that go with a memory, found as you type.

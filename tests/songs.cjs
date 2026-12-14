@@ -42,8 +42,14 @@ const ISRC = 'GBAAA0900001';
 
 // The stub: /search (Apple) and /ws/2/recording (MusicBrainz). `state` sets how it answers next.
 function stub() {
-  const state = { appleBusy: 0, appleDrop: 0, mbBusy: 0, terms: [], mb: [], mbQueries: [], countries: [] };
+  const state = { appleBusy: 0, appleDrop: 0, mbBusy: 0, mbHold: 0, mbAnswered: 0, terms: [], mb: [], mbQueries: [], countries: [] };
   const srv = http.createServer((req, res) => {
+    // mbHold: MusicBrainz answers that many ms late (to land in the middle of a drag).
+    if (state.mbHold && !req.held && req.url.startsWith('/ws/2/recording')) {
+      req.held = true;
+      return setTimeout(() => srv.emit('request', req, res), state.mbHold);
+    }
+    if (req.url.startsWith('/ws/2/recording')) res.on('finish', () => state.mbAnswered++);
     const u = new URL(req.url, 'http://x');
     const json = (status, obj) => {
       res.writeHead(status, { 'Content-Type': 'application/json' });
@@ -171,6 +177,11 @@ async function serverLimits(api) {
     api.state.mbBusy = 0;
     r = await get(`/api/songs/ids?title=Nothing&artist=Nobody`);
     expect(r.status === 200 && r.json.isrc === '' && r.json.musicbrainz === '', `a song MusicBrainz doesn't know answered ${r.body}`);
+    // A live version is matched to the live recording of that length, never the studio one.
+    r = await get(`/api/songs/ids?title=Paper%20Lanterns&artist=The%20Harbour%20Lights&length=241000&kind=Live`);
+    expect(r.status === 200 && r.json.musicbrainz === 'aaaaaaaa-0000-4000-8000-000000000002', `a live version was matched to ${r.body}`);
+    r = await get(`/api/songs/ids?title=Paper%20Lanterns&artist=The%20Harbour%20Lights&length=241000&kind=constructor`);
+    expect(r.status === 200 && r.json.musicbrainz === MBID, `a song whose kind is "constructor" answered ${r.status} ${r.body}`);
     // The page may show Apple's covers and nothing else from outside.
     const page = await new Promise((resolve) => http.get({ host: '127.0.0.1', port, path: '/', headers: { Host: `localhost:${port}` } }, (res) => { res.resume(); resolve(res.headers['content-security-policy'] || ''); }));
     expect(/img-src 'self' data: blob: https:\/\/\*\.mzstatic\.com;/.test(page) && /connect-src 'self';/.test(page), `the page's security policy is ${page}`);
@@ -192,7 +203,10 @@ async function app(api, shots) {
   const ordinary = demo.events.find((e) => !e.end && e.start);
   ordinary.mood = { label: 'happy', level: 3 };
   delete demo.songs;
-  fs.writeFileSync(path.join(dir, 'lifeline.json'), JSON.stringify(demo).replace(/^\{/, '{"__proto__":{"polluted":true},'));
+  // Keys that could reach JavaScript's object prototype, at the top, in the settings and on a memory.
+  const BAD = '"__proto__":{"polluted":true},"constructor":{"polluted":true},"prototype":{"polluted":true},';
+  ordinary.marker = 'ordinary';
+  fs.writeFileSync(path.join(dir, 'lifeline.json'), JSON.stringify(demo).replace(/^\{/, `{${BAD}`).replace('"settings":{', `"settings":{${BAD}`).replace('"marker":"ordinary"', `${BAD}"marker":"ordinary"`));
   const saved = () => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'lifeline.json'), 'utf8')); } catch { return null; } };
   async function waitSaved(test, what, ms = 8000) {
     const end = Date.now() + ms;
@@ -272,6 +286,14 @@ async function app(api, shots) {
     expect(await b.ev(`document.activeElement.matches('.song-row') && /Mira Sol/.test(document.activeElement.textContent)`), '↓ did not move through the results');
     await b.key('Enter');
     await b.waitFor(`document.querySelectorAll('[data-song-list] .song').length === 2`, 3000).catch(() => { throw new Error('Enter on the second result did not add it'); });
+    // A letter typed on a result lands in the box, as typed (a real key press, with its character).
+    await search('paper');
+    await b.waitFor(`document.querySelectorAll('[data-song-results] .song-row').length === 3`, 4000);
+    await b.key('ArrowDown');
+    for (const type of ['keyDown', 'keyUp']) await b.cdp('Input.dispatchKeyEvent', { type, key: 's', code: 'KeyS', windowsVirtualKeyCode: 83, ...(type === 'keyDown' ? { text: 's' } : {}) });
+    await sleep(150);
+    expect(await b.ev(`document.activeElement === document.querySelector('[data-song-q]') && document.activeElement.value === 'papers'`), `a letter typed on a result left the box reading "${await b.ev(`document.querySelector('[data-song-q]').value`)}"`);
+    await b.key('Escape');
 
     // 3. The quiet ISRC lookup: MusicBrainz busy once, then found; never an Undo step.
     d = await waitSaved((x) => x.songs.some((s) => s.ids.isrc === ISRC), 'the ISRC after MusicBrainz was busy', 15000);
@@ -387,7 +409,8 @@ async function app(api, shots) {
     d = saved();
     const o = d.events.find((e) => e.id === ordinary.id);
     expect(d.futureList && d.futureList[0].a === 1 && d.settings.futureSetting === 'on' && o && o.mood && o.mood.level === 3, `fields LifeLine doesn't know were dropped: ${JSON.stringify({ futureList: d.futureList, futureSetting: d.settings.futureSetting, mood: o && o.mood })}`);
-    expect(!('polluted' in d) && !Object.prototype.polluted, 'a __proto__ field reached the saved file or the page');
+    const raw = fs.readFileSync(path.join(dir, 'lifeline.json'), 'utf8');
+    expect(!/"(__proto__|constructor|prototype)"\s*:/.test(raw) && !(await b.ev(`({}).polluted === undefined ? 0 : 1`)) && !Object.prototype.polluted, 'a __proto__, constructor or prototype key reached the saved file or the page');
     expect(d.events.length === demo.events.length && demo.events.every((e) => d.events.some((x) => x.id === e.id && x.title === e.title && x.start === e.start)), 'memories of the older file changed or went missing');
     expect(d.events.filter((e) => e.songs).length === 1, 'memories that have no songs were given a songs field');
     // 11. Deleting the memory takes its songs with it, in the same step; Undo brings both back.
@@ -395,6 +418,41 @@ async function app(api, shots) {
     expect(gone === 0, `deleting the only memory with songs left ${gone} songs behind`);
     const back = await b.ev(`(() => { __lifelineUndo.undo(); const D = __lifelineUndo.data(); return D.songs.length + ' ' + D.events.find((e) => e.id === ${JSON.stringify(target.id)}).songs.length; })()`);
     expect(back === '3 3', `Undo after deleting the memory brought back ${back} (songs, the memory's songs)`);
+
+    // 12. IDs that arrive in the middle of a drag wait until it ends: the memory is never saved half-moved,
+    // and a cancelled drag leaves Undo as it was. A live version gets the live recording's IDs.
+    await b.ev(`(() => { __lifelineUndo.change((D) => { D.songs.push({ id: 's_live', title: 'Paper Lanterns', versionTitle: 'Paper Lanterns (Live at the Pier)', artist: 'The Harbour Lights', album: 'Live at the Pier', year: '2012', length: 268000, kind: 'Live', ids: { apple: '1002', isrc: '', musicbrainz: '' } }); D.events.find((e) => e.id === ${JSON.stringify(target.id)}).songs.push('s_live'); }, 'Add a live song'); return 1; })()`);
+    await waitSaved((x) => x.songs.some((s) => s.id === 's_live'), 'the live song');
+    const orig = (({ start, end }) => ({ start, end }))(saved().events.find((e) => e.id === target.id));
+    api.state.mbHold = 1500;
+    const answered = api.state.mbAnswered;
+    await b.reload();
+    await b.waitFor(`window.__lifelineUndo && document.querySelectorAll('#lanes [data-ev]').length > 5`, 10000);
+    const bar = await b.ev(`(() => { const r = document.querySelector('#lanes [data-ev="${target.id}"] .shape').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    const mouse = (type, x, buttons) => b.cdp('Input.dispatchMouseEvent', { type, x, y: bar.y, button: 'left', buttons, clickCount: 1 });
+    await mouse('mouseMoved', bar.x, 0);
+    await mouse('mousePressed', bar.x, 1);
+    for (let i = 1; i <= 8; i++) await mouse('mouseMoved', bar.x + i * 10, 1);
+    expect(await b.ev(`__lifelineUndo.data().events.find((e) => e.id === ${JSON.stringify(target.id)}).start !== ${JSON.stringify(orig.start)}`), 'the drag did not move the memory');
+    // The lookup starts 4 s after opening; MusicBrainz answers its two requests late, while the drag goes on.
+    const until = Date.now() + 15000;
+    while (api.state.mbAnswered < answered + 2 && Date.now() < until) await sleep(100);
+    expect(api.state.mbAnswered >= answered + 2, 'MusicBrainz was never asked during the drag');
+    await sleep(600);
+    let mid = saved();
+    expect(mid.events.find((e) => e.id === target.id).start === orig.start, 'IDs found during a drag saved the memory half-moved');
+    await b.key('Escape'); // put it back
+    await mouse('mouseReleased', bar.x + 80, 0);
+    api.state.mbHold = 0;
+    d = await waitSaved((x) => (x.songs.find((s) => s.id === 's_live') || { ids: {} }).ids.musicbrainz, 'the live song\'s IDs after the drag');
+    const live = d.songs.find((s) => s.id === 's_live');
+    expect(live.ids.musicbrainz === 'aaaaaaaa-0000-4000-8000-000000000001' && live.ids.isrc === 'GBAAA0900099', `the live song got ${JSON.stringify(live.ids)}`);
+    expect(d.events.find((e) => e.id === target.id).start === orig.start && d.events.find((e) => e.id === target.id).end === orig.end, 'a cancelled drag left the memory moved in the saved file');
+    // An unrelated change and its Undo leave the memory where it was.
+    const other = await b.ev(`__lifelineUndo.data().events.find((e) => e.id !== ${JSON.stringify(target.id)} && e.start).id`);
+    await b.ev(`(() => { __lifelineUndo.change((D) => { D.events.find((e) => e.id === ${JSON.stringify(other)}).title += ' (renamed)'; }, 'Rename'); __lifelineUndo.undo(); return 1; })()`);
+    const after = await b.ev(`(({ start, end }) => ({ start, end }))(__lifelineUndo.data().events.find((e) => e.id === ${JSON.stringify(target.id)}))`);
+    expect(after.start === orig.start && after.end === orig.end, `after an unrelated Undo the dragged memory reads ${JSON.stringify(after)}, not ${JSON.stringify(orig)}`);
     expect(!b.errors.length, `the page reported errors: ${b.errors.join(' | ').slice(0, 400)}`);
   } finally {
     await b.close();
@@ -402,8 +460,30 @@ async function app(api, shots) {
   }
 }
 
+// LifeLine's own search limit: wait for room twice, then say so (never "Apple is busy").
+async function slowLimit() {
+  const L = require('../public/songs.js');
+  const real = global.fetch;
+  let calls = 0;
+  const seen = [];
+  global.fetch = async () => (calls++, { status: 429, ok: false, json: async () => ({ error: 'slow', retryIn: 500 }) });
+  try {
+    let err = null;
+    try {
+      await L.search('a slow limit check', { onStatus: (st) => seen.push(st.kind) });
+    } catch (e) {
+      err = e;
+    }
+    expect(err && err.kind === 'slow' && calls === 3 && seen.join(',') === 'slow,slow', `over LifeLine's limit: ${err && err.kind}, ${calls} requests, waits ${seen.join(',')}`);
+    expect(/a lot of searches/.test(L.failText(err)) && !/Apple/.test(L.failText(err)), `over LifeLine's limit it says "${L.failText(err)}"`);
+  } finally {
+    global.fetch = real;
+  }
+}
+
 async function check({ shots = null } = {}) {
   logic();
+  await slowLimit();
   const api = await stub();
   try {
     await serverLimits(api);

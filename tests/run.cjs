@@ -2218,8 +2218,10 @@ function otdSeed(d) {
     ev('o_leap', 'l_hobby', 'Leap day party', '2016-02-29'),
     ev('o_leaptrip', 'l_travel', 'Weekend in Bath', '2024-02-28', '2024-02-29'), // over 28 and 29 February: counts once
     ev('o_fb2', 'l_fb', 'A late day from facebook', '2012-12-13', '', { source: { kind: 'facebook', part: 'posts', day: '2012-12-13' }, posts: [{ id: 'op3', time: '2012-12-13T23:10:00', text: 'Late post' }] }), // the 9th that day, behind "Show 3 more"
-    ev('o_fb', 'l_fb', 'A day from facebook', '2014-12-13', '', { source: { kind: 'facebook', part: 'posts', day: '2014-12-13' }, posts: [{ id: 'op1', time: '2014-12-13T09:12:00', text: 'I left the kettle out because I still have to make tea tomorrow' }, { id: 'op2', time: '2014-12-13T18:40:00', text: 'Second post' }] }),
+    ev('o_fb', 'l_fb', 'A day from facebook', '2014-12-13', '', { songs: ['s_kettle'], source: { kind: 'facebook', part: 'posts', day: '2014-12-13' }, posts: [{ id: 'op1', time: '2014-12-13T09:12:00', text: 'I left the kettle out because I still have to make tea tomorrow' }, { id: 'op2', time: '2014-12-13T18:40:00', text: 'Second post' }] }),
   );
+  // A song on the imported day (added by hand, so nothing is looked up): the day sheet shows it under "Added by you".
+  d.songs = [...(d.songs || []), { id: 's_kettle', title: 'Kettle song', artist: 'The Teapots', album: '', year: '', length: 0, kind: 'Studio', ids: { apple: '', isrc: '', musicbrainz: '' }, byHand: true }];
   for (let i = 1; i <= 8; i++) d.events.push(ev(`o_busy${i}`, 'l_hobby', `Busy day, part ${i}`, '2012-12-13'));
   d.events.push(ev('o_onlynow', 'l_hobby', 'Only this year', '2026-03-03')); // 3 March: nothing in earlier years
   d.events.push(ev('o_anniv', 'l_work', 'Two years at the paper', '2020-06-05', '2022-06-05')); // began and ended on 5 June: one memory
@@ -2407,6 +2409,7 @@ async function onThisDayCheck() {
     await b.waitFor(`!document.querySelector('#daySheet').hidden`, 3000).catch(() => { throw new Error('an imported day did not open the day sheet'); });
     let s3 = await st();
     expect(s3.open && !s3.shown && s3.back, `with the day sheet open, On this day should wait behind it: ${JSON.stringify(s3)}`);
+    expect(await b.ev(`/Kettle song/.test((document.querySelector('#daySheet .ds-songs') || {}).textContent || '') && !!document.querySelector('#daySheet [data-ds-otd]')`), 'a day opened from On this day lost its song or its way back');
     await b.click('#daySheet [data-ds-otd]');
     await b.waitFor(`__lifelineOnThisDay.state().shown && document.querySelector('#daySheet').hidden`, 3000).catch(() => { throw new Error('"‹ On this day" did not come back'); });
     expect((await st()).date === T0, 'the way back came to another day');

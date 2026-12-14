@@ -1419,7 +1419,7 @@
     // (the tour and What's new are kept). Cutting a large timeline up again took as long as the Undo.
     s.settings = JSON.stringify(S.data.settings || {});
     Hist.cur = s;
-    songIdsAfterStep();
+    songIdsAfterStep((e.diff.lists && e.diff.lists.songs && e.diff.lists.songs.ch) || []);
     Store.schedule();
     applyTheme();
     renderAll();
@@ -6176,6 +6176,9 @@
         const checked = new Date().toISOString().slice(0, 10);
         SongIds.found.set(id, { ...found, apple: s.ids.apple, checked });
         if (!cur || Store.blocked) continue;
+        // A memory being dragged has its dates changed in place until it is let go: saving now would
+        // save it half-moved and leave Undo out of step. The IDs go on when the drag ends (songIdsAfterDrag).
+        if (S.evDrag) continue;
         putSongIds(cur, SongIds.found.get(id));
         S.data.updatedAt = nowIso();
         histSync(); // not an Undo step
@@ -6190,14 +6193,29 @@
     s.ids = { ...s.ids, isrc: f.isrc || s.ids.isrc, musicbrainz: f.musicbrainz || s.ids.musicbrainz };
     s.idsChecked = f.checked;
   }
-  // After Undo or Redo: what was found this session goes back on the song (still not a step of its own).
-  function songIdsAfterStep() {
+  // What MusicBrainz said this session goes (back) on songs that still need it. True when any changed.
+  function putFoundSongIds() {
     let put = false;
     for (const s of S.data.songs || []) {
       const f = SongIds.found.get(s.id);
       if (f && f.apple === s.ids.apple && songNeedsIds(s)) (putSongIds(s, f), (put = true));
     }
-    if (put) histSync();
+    return put;
+  }
+  // After Undo or Redo (still not a step of its own): what was found this session goes back on the song,
+  // and a song the step brought back without its IDs (a step from before a restart) is looked up again.
+  // `changed`: the step's song records ([id, before, after, …]).
+  function songIdsAfterStep(changed = []) {
+    if (putFoundSongIds()) histSync();
+    lookUpSongIds(changed.map((c) => c[0]).filter((id) => songNeedsIds(songById(id)) && songMemories(id).length && (SongIds.tries.get(id) || 0) <= SongIds.LATER.length));
+  }
+  // After a drag: the IDs found while it went on (songIdsWork leaves them for now).
+  function songIdsAfterDrag() {
+    if (S.evDrag || Store.blocked || !putFoundSongIds()) return;
+    S.data.updatedAt = nowIso();
+    histSync(); // not an Undo step
+    Store.schedule();
+    if (!modal.hidden && $('.music-lib', modalCard)) renderMusicLibrary();
   }
   // At most SONG_IDS_START songs a start (about 5 minutes of MusicBrainz at worst); the rest at later starts.
   const SONG_IDS_START = 50;
@@ -6212,7 +6230,7 @@
     host.innerHTML = `<ul class="song-list" data-song-list></ul>
       <div class="song-search">
         <div class="song-box"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="m13 13 4 4"/></svg>
-          <input type="search" data-song-q data-no-apply placeholder="Add a song, e.g. Wonderwall Oasis" aria-label="Add a song" autocomplete="off" spellcheck="false"></div>
+          <input type="search" data-song-q data-no-apply maxlength="200" placeholder="Add a song, e.g. Wonderwall Oasis" aria-label="Add a song" autocomplete="off" spellcheck="false"></div>
         <div class="song-status" data-song-status role="status" aria-live="polite"></div>
         <ul class="song-results" data-song-results aria-label="Songs found"></ul>
         <div data-song-hand></div>
@@ -9365,9 +9383,11 @@
     $('[name="name"]', form).focus();
   }
 
+  // What leaves the computer: shown in Settings (Your files) and About.
+  const SONG_PRIVACY = 'When you search for a song, only the words you type go to Apple’s song search, and a song’s name, artist and length go to MusicBrainz to find its ISRC.';
   function storageNote() {
     return Store.mode === 'server'
-      ? 'Everything is saved on this computer as you go, and LifeLine keeps a backup for each of the last 30 days. Your memories are never sent anywhere. When you search for a song, only the words you type go to Apple’s song search, and a song’s name and artist go to MusicBrainz to find its ISRC.'
+      ? `Everything is saved on this computer as you go, and LifeLine keeps a backup for each of the last 30 days. Your memories are never sent anywhere. ${SONG_PRIVACY}`
       : '<b>You opened LifeLine straight from its file, so memories are saved in this browser only, and photos can’t be added.</b> To keep everything safely in files, start LifeLine with <code>Start LifeLine.cmd</code> — and use <b>Export backup</b> now and then.';
   }
 
@@ -9487,7 +9507,7 @@
           <button type="button" class="btn" data-storage-act="open">Show in File Explorer</button>
           <button type="button" class="link-btn" data-storage-act="change">Move to another folder…</button>
           <button type="button" class="link-btn" data-storage-act="default" hidden>Use the standard folder</button>
-        </div>` : ''}</div>`;
+        </div>` : ''}<p class="set-privacy" data-privacy>${storageNote()}</p></div>`;
   }
   async function fillStorageBox() {
     const box = $('[data-storage]', modalCard);
@@ -9903,7 +9923,7 @@
         <p class="about-credit">Created by Ali Chehade Farhat</p>
         <p class="about-link">${local ? '<a href="#" data-whatsnew>What’s new</a> · ' : ''}<a href="${REPO_URL}" target="_blank" rel="noopener noreferrer">LifeLine on GitHub</a></p>
         <p class="about-data">Map from Natural Earth. Places from <a href="https://www.geonames.org/" target="_blank" rel="noopener noreferrer">GeoNames</a> (CC BY 4.0).</p>
-        <p class="about-note">${local ? 'Your memories and photos stay on this computer. Nothing is sent anywhere.' : 'Start LifeLine with <code>Start LifeLine.cmd</code> to keep your memories safely in files.'}</p>
+        <p class="about-note">${local ? `Your memories and photos stay on this computer. ${SONG_PRIVACY}` : 'Start LifeLine with <code>Start LifeLine.cmd</code> to keep your memories safely in files.'}</p>
         <div class="modal-actions"><span class="sp"></span><button type="button" class="btn primary" data-close>Done</button><span class="sp"></span></div>
       </div>`);
     if (local) {
@@ -10823,6 +10843,7 @@
     cancelAnimationFrame(d.raf);
     document.body.classList.remove('moving', 'edging');
     S.evDrag = null;
+    setTimeout(songIdsAfterDrag, 0); // once the move below is saved (or put back)
     hideTooltip();
     const ev = eventById(d.ev);
     const o = d.orig;

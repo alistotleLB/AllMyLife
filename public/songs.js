@@ -52,15 +52,17 @@
       } catch {
         if (signal && signal.aborted) throw new DOMException('Stopped', 'AbortError');
       }
-      if (res.status === 429 && slow < 2) {
-        // Many searches in a short time: LifeLine's server waits for room under Apple's limit.
+      if (res.status === 429) {
+        // Many searches in a short time: LifeLine's own limit, kept under Apple's. Wait for room twice,
+        // then say so (it's not Apple being busy, and trying again sooner wouldn't help).
+        if (slow >= 2) throw fail('slow');
         const ms = Math.min(61000, Math.max(500, Number(data && data.retryIn) || 5000));
         slow++;
         if (onStatus) onStatus({ kind: 'slow', retryIn: ms });
         await wait(ms, signal);
         continue;
       }
-      if (res.status === 503 || res.status === 429) {
+      if (res.status === 503) {
         if (busy >= RETRY.length) throw fail('busy');
         if (onStatus) onStatus({ kind: 'busy', retryIn: RETRY[busy] });
         await wait(RETRY[busy++], signal);
@@ -229,7 +231,8 @@
 
   // ── The ISRC and MusicBrainz ID ───────────────────────────────────────
   async function findIds(song) {
-    const q = new URLSearchParams({ title: song.title, artist: song.artist, album: song.album || '', length: String(song.length || 0) });
+    // `kind` (Live, Acoustic…): a live or acoustic version is matched to such a recording, not the studio one.
+    const q = new URLSearchParams({ title: song.title, artist: song.artist, album: song.album || '', length: String(song.length || 0), kind: song.kind || '' });
     let res;
     try {
       res = await fetch(`/api/songs/ids?${q}`);
@@ -252,6 +255,7 @@
   function failText(err) {
     return {
       busy: 'Apple’s song search isn’t answering right now.',
+      slow: 'That’s a lot of searches in a short time. Wait a minute, then try again.',
       offline: 'You’re offline. Connect to the internet to search for songs.',
       network: 'Couldn’t reach Apple’s song search. Check your internet connection.',
       server: 'Apple’s song search couldn’t run this search.',

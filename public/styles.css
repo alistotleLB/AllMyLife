@@ -1400,6 +1400,7 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .storage-sub { margin: 0 0 10px; color: var(--muted); line-height: 1.5; }
 .storage-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .modal-card > .storage-path { margin: 4px 0 12px; }
+.set-privacy { margin: 10px 0 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
 .storage-note {
   font-size: 14px;
   color: var(--muted);
@@ -2409,7 +2410,7 @@ body.fbi-dragging, body.fbi-dragging * { cursor: ew-resize !important; user-sele
 .song-box { position: relative; }
 .song-box input { width: 100%; height: 36px; padding-left: 32px; }
 .song-box > svg { position: absolute; left: 10px; top: 10px; width: 16px; height: 16px; fill: none; stroke: var(--faint); stroke-width: 1.8; stroke-linecap: round; pointer-events: none; }
-.song-status { margin: 6px 0 0; font-size: 13px; line-height: 1.6; color: var(--muted); }
+.song-status { margin: 6px 0 0; font-size: 13px; line-height: 1.6; color: var(--muted); overflow-wrap: anywhere; }
 .song-status:empty { display: none; }
 .song-status.bad { color: var(--text); }
 .song-status .spin { margin-right: 7px; vertical-align: -1px; }
