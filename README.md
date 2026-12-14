@@ -61,6 +61,8 @@ It was made by a TV producer who spends his days on edit timelines and wanted on
 - **Feel the scale of it.** Life in numbers shows your life in weeks, where the time went, and your busiest years.
 - **Take a picture of your whole life.** Snapshot makes one image you can print, frame or send to someone.
 - **Bring in your Facebook and Instagram years.** Import from Facebook or Instagram adds your posts, photos, videos and stories from a backup, and each day reads like a diary page.
+- **Look back on this day.** On this day shows what happened on today's date in earlier years, right beside your timeline.
+- **Add the soundtrack.** Find the songs that go with a memory as you type, and see them all in Your music.
 - **Watch it back.** Play turns your life, a chapter or a friendship into a slideshow.
 - **Never lose a thing.** Every change saves instantly, undo goes back step by step (even after you close LifeLine), and a daily backup is kept automatically.
 
@@ -105,7 +107,7 @@ The full list of everything you can do, with shortcuts, is in the **[user guide]
 
 ## Your memories are yours
 
-- **Nothing leaves your computer.** No account, no cloud and no tracking. LifeLine only goes online to check for a new version.
+- **Nothing leaves your computer.** No account, no cloud and no tracking. LifeLine only goes online to check for a new version, and when you look up a song: then only the words you type go to Apple, and the song's name and artist to MusicBrainz.
 - **Plain files you own, where you want them.** Your timeline is one JSON file with your photos in a folder next to it. **⋯ → Settings** shows where, and **Change folder…** moves everything to a folder you choose, such as OneDrive or a USB drive.
 - **Backups built in.** A copy is kept for each of the last 30 days you used LifeLine. **Settings → Back up now** makes one `.zip` with all your memories and photos.
 
@@ -113,7 +115,7 @@ The full list of everything you can do, with shortcuts, is in the **[user guide]
 
 **Is it really free?** Yes. It's open source under the MIT license.
 
-**Do I need an account or the internet?** Neither. Everything works offline, the world map included.
+**Do I need an account or the internet?** Neither. Everything works offline, the world map included. Only looking up a song needs the internet.
 
 **How do I move to a new computer?** Choose **Settings → Back up now** for one `.zip` file, then **Settings → Restore from backup…** on the new computer.
 

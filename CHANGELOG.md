@@ -4,19 +4,20 @@ Version numbers follow MAJOR.MINOR.PATCH. A fix-only release raises the last num
 
 ## 1.12.0 (14 December 2026)
 
-- Songs in memories: add the songs that go with a memory. Type a name and pick it from Apple's song search as you type.
-- Your music: ⋯ → Your music lists every song on your timeline and the memories it's in.
-- A music note on the timeline shows which memories have songs.
-- Search finds songs too: type a song or an artist to find its memories.
+- Songs in memories: add the songs that go with a memory, found as you type.
+- Your music: ⋯ → Your music lists every song and the memories it's in.
+- On this day: press T to see today's date in earlier years, beside your timeline.
+- Instagram import: bring in your Instagram posts, reels and stories, like Facebook.
+- General performance and stability improvements.
 
-## 1.11.0 (13 December 2026)
+## 1.11.0 (13 December 2026, released as part of 1.12.0)
 
 - On this day: press T to see what happened on today's date in earlier years, beside your timeline.
 - Today button: fill in a memory's date with one click, right beside the date boxes.
 - Clearer import start: a backup folder shows that it is opening the moment you pick or drop it.
 - General performance and stability improvements.
 
-## 1.10.0 (13 December 2026)
+## 1.10.0 (13 December 2026, released as part of 1.12.0)
 
 - Instagram import: ⋯ → Import from social media… now brings in Facebook or Instagram: your posts, reels and stories.
 - Your choice of layers: Instagram can have layers of its own or share Facebook's. Change it any time in Settings.

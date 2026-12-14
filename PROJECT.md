@@ -1,6 +1,6 @@
 # LifeLine: where things stand
 
-*Updated 14 December 2026 (songs in memories)*
+*Updated 14 December 2026 (1.12.0: songs, On this day, Instagram)*
 
 ## Now
 
