@@ -284,6 +284,25 @@ async function check({ shots = null } = {}) {
     expect((await st()).state === 'no-backup' && /isn’t a Facebook backup/.test(await text('#fbDrawer .fbi-msg')), `picking an empty folder should say it isn’t a backup: ${JSON.stringify(await st())}`);
     await b.click('#fbDrawer [data-fbi="close"]');
 
+    // While the system lists a picked folder (seconds, for a big backup), the screen says it is
+    // opening, with a moving bar; the picker cancelled, or Cancel pressed, goes back (and a folder
+    // that arrives after Cancel is let go).
+    await open();
+    const opening = async () => {
+      await b.ev(`(() => { document.querySelector('#fbFolderInput').click = () => {}; document.querySelector('#fbDrawer [data-fbi="choose"]').click(); window.dispatchEvent(new Event('focus')); return 1; })()`);
+      await b.waitFor(`/Opening your folder/.test(document.querySelector('#fbDrawer .fbi-msg').textContent)`, 2000).catch(() => { throw new Error('after the folder picker closed, the screen did not say the folder is opening'); });
+      return b.ev(`(async () => { const p = document.querySelector('#fbDrawer .fbi-progress'); const bar = p.querySelector('b'); return { busy: p.classList.contains('busy'), moving: matchMedia('(prefers-reduced-motion: reduce)').matches || await new Promise((r) => { const x0 = bar.getBoundingClientRect().left; setTimeout(() => r(Math.abs(bar.getBoundingClientRect().left - x0) > 5), 400); }), wide: bar.getBoundingClientRect().width > 0, cancel: !!document.querySelector('#fbDrawer [data-fbi="cancel-read"]') }; })()`);
+    };
+    const o1 = await opening();
+    expect(o1.busy && o1.moving && o1.wide && o1.cancel, `the opening screen's bar or Cancel is missing: ${JSON.stringify(o1)}`);
+    await b.ev(`(document.querySelector('#fbFolderInput').dispatchEvent(new Event('cancel')), 1)`);
+    expect((await st()).state === '' && /Choose the folder/.test(await text('#fbDrawer .fbi-msg')), `cancelling the picker left the screen at: ${JSON.stringify(await st())}`);
+    await opening();
+    await b.click('#fbDrawer [data-fbi="cancel-read"]');
+    await b.ev(`(() => { const f = new File(['x'], 'a.html'); Object.defineProperty(f, 'webkitRelativePath', { value: 'late/a.html' }); const i = document.querySelector('#fbFolderInput'); Object.defineProperty(i, 'files', { value: [f], configurable: true }); i.dispatchEvent(new Event('change')); delete i.files; return 1; })()`);
+    expect((await st()).state === '' && /Choose the folder/.test(await text('#fbDrawer .fbi-msg')), `a folder that arrived after Cancel was still read: ${JSON.stringify(await st())}`);
+    await b.click('#fbDrawer [data-fbi="close"]');
+
     // A narrow window: the drawer covers the timeline and there is no preview.
     await b.setSize(700, 800);
     await open();

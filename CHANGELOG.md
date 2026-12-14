@@ -5,6 +5,8 @@ Version numbers follow MAJOR.MINOR.PATCH. A fix-only release raises the last num
 ## 1.11.0 (13 December 2026)
 
 - On this day: press T to see what happened on today's date in earlier years, beside your timeline.
+- Today button: fill in a memory's date with one click, right beside the date boxes.
+- Clearer import start: a backup folder shows that it is opening the moment you pick or drop it.
 - General performance and stability improvements.
 
 ## 1.10.0 (13 December 2026)

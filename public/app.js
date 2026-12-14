@@ -4884,12 +4884,14 @@
   });
 
   // ═══════════════════════════════════════════════════════════ form pieces
-  function dateInputs(pre, p) {
+  // today: a Today button after the boxes, which fills them with today's date.
+  function dateInputs(pre, p, today = false) {
     let html = `<input name="${pre}y" class="yr" type="number" inputmode="numeric" min="1800" max="2200" placeholder="Year" aria-label="Year" value="${p ? p.y : ''}">`;
     html += `<select name="${pre}m" aria-label="Month"><option value="">Month</option>${MONTHS.map((m, i) => `<option value="${i + 1}"${p && p.m === i + 1 ? ' selected' : ''}>${m}</option>`).join('')}</select>`;
     let days = '';
     for (let d = 1; d <= 31; d++) days += `<option value="${d}"${p && p.d === d ? ' selected' : ''}>${d}</option>`;
     html += `<select name="${pre}d" aria-label="Day"><option value="">Day</option>${days}</select>`;
+    if (today) html += `<button type="button" class="btn small date-today" data-today="${pre}" title="Use today's date">Today</button>`;
     return html;
   }
   function wireDateRow(root, pre) {
@@ -4902,6 +4904,16 @@
     };
     m.addEventListener('change', sync);
     sync();
+    const t = $(`[data-today="${pre}"]`, root);
+    if (t)
+      t.addEventListener('click', () => {
+        const now = new Date();
+        $(`[name="${pre}y"]`, root).value = now.getFullYear();
+        m.value = now.getMonth() + 1;
+        sync();
+        d.value = now.getDate();
+        d.dispatchEvent(new Event('change', { bubbles: true })); // the form saves it, as if picked
+      });
   }
   function readDate(root, pre) {
     const y = parseInt($(`[name="${pre}y"]`, root).value, 10) || 0;
@@ -5097,9 +5109,9 @@
         <button type="button" data-kind="moment" class="${period ? '' : 'on'}">A moment</button>
         <button type="button" data-kind="period" class="${period ? 'on' : ''}">A period of time</button>
       </div>
-      <div class="field"><span data-from-label>${period ? 'From' : 'When'}</span><div class="date-row">${dateInputs('s', start)}</div></div>
+      <div class="field"><span data-from-label>${period ? 'From' : 'When'}</span><div class="date-row has-today">${dateInputs('s', start, true)}</div></div>
       <p class="form-note offer" data-offer hidden></p>
-      <div class="field" data-until${period ? '' : ' hidden'}><span>Until</span><div class="date-row">${dateInputs('e', end)}</div>
+      <div class="field" data-until${period ? '' : ' hidden'}><span>Until</span><div class="date-row has-today">${dateInputs('e', end, true)}</div>
         <label class="check"><input type="checkbox" name="ongoing"${ev && ev.ongoing ? ' checked' : ''}> Still going on</label></div>
       <p class="form-note" data-note hidden></p>
       <label class="field"><span>Notes</span><textarea name="notes" rows="3" placeholder="${countryMode ? 'Where you lived, what life was like there…' : 'Who was there, where it was, how it felt…'}">${esc(ev ? ev.notes : '')}</textarea></label>`}
@@ -5394,6 +5406,8 @@
     const syncOngoing = () => {
       ['ey', 'em'].forEach((n) => (field(n).disabled = ongoing.checked));
       field('ed').disabled = ongoing.checked || !field('em').value;
+      const t = $('[data-today="e"]', form);
+      if (t) t.disabled = ongoing.checked;
     };
     if (ongoing) {
       ongoing.addEventListener('change', syncOngoing);
@@ -7197,6 +7211,11 @@
     }
     if (sc.filter) {
       const f = sc.filter;
+      // On this day's memories as the timeline has them now (an edit, or a change from another window).
+      if (f.type === 'otd' && f.ids && f.stamp !== otdIndex().key) {
+        f.ids = otdFor(f.id, f.today || O.today || todayFileStamp()).ids;
+        f.stamp = otdIndex().key;
+      }
       evs = evs.filter((e) => filterHit(e, f));
     }
     if (sc.layer) evs = evs.filter((e) => e.layerId === sc.layer);
@@ -7932,7 +7951,7 @@
       <div class="ds-page otd-page" tabindex="-1">${body}</div>`;
   }
   // The day's highlight, with its ids (so fading a memory is a lookup).
-  const otdFilter = () => (O.res && O.res.ids.size ? { type: 'otd', id: O.res.date, ids: O.res.ids } : null);
+  const otdFilter = () => (O.res && O.res.ids.size ? { type: 'otd', id: O.res.date, ids: O.res.ids, today: O.today, stamp: O.stamp } : null);
   // One highlight at a time: this day's, unless a person, tag or colour was picked while the panel is open.
   function otdTakeHighlight() {
     if (O.claim || !S.filter || S.filter.type === 'otd') S.filter = otdFilter();
@@ -8038,17 +8057,22 @@
   }
   // After any change (an edit, an undo): the panel shows the day as the timeline now has it.
   // Behind a day sheet opened from it, only the day's results (and so the highlight) are worked out again.
+  // Behind a day sheet opened from the panel: the day's results, the highlight, the lens bar and a
+  // search's count are worked out again; the panel itself is drawn when you go back to it.
+  function otdBehindSheet(date) {
+    if (date !== O.cur) O.more = new Set();
+    O.cur = date;
+    O.res = otdFor(date, O.today);
+    O.stamp = otdIndex().key;
+    otdTakeHighlight();
+    renderLensState();
+    renderFilterBar();
+    requestRender();
+  }
   function refreshOnThisDay() {
     if (!O.open) return;
     if (otdIndex().key === O.stamp && otdCache.data === S.data) return;
-    if (otdEl.hidden) {
-      O.res = otdFor(O.cur, O.today);
-      O.stamp = otdIndex().key;
-      otdTakeHighlight();
-      renderLensState();
-      requestRender();
-      return;
-    }
+    if (otdEl.hidden) return otdBehindSheet(O.cur);
     const ae = document.activeElement;
     const sel = ae && otdEl.contains(ae) ? ['data-otd-open', 'data-otd-ch', 'data-otd-step', 'data-otd-more'].map((a) => (ae.hasAttribute(a) ? `[${a}="${CSS.escape(ae.getAttribute(a))}"]` : '')).find(Boolean) || '.otd-page' : null;
     otdShow(O.cur, { focus: sel, keepScroll: true });
@@ -8128,7 +8152,7 @@
       if (!otdEl.hidden) {
         const ae = document.activeElement;
         otdShow(cur, { keepScroll: cur === O.cur, focus: ae && otdEl.contains(ae) ? '.otd-page' : null });
-      } else O.cur = cur;
+      } else otdBehindSheet(cur);
     }
     renderOtdButton();
   };
@@ -8164,7 +8188,10 @@
       ids: O.res ? [...O.res.ids] : [],
       back: !!O.back,
       filter: S.filter ? `${S.filter.type}:${S.filter.id}` : '',
+      filterIds: S.filter && S.filter.ids ? [...S.filter.ids] : [],
     }),
+    play: (sc) => playList(sc).map((e) => e.id),
+    scope: () => otdFilter(), // what Play these plays
     count: (md, today) => otdCount(`${today.slice(0, 4)}-${md}`, today), // what the lens-bar button counts
     addDay: otdAddDay,
     multi: (ids) => setMulti(ids),
@@ -11558,10 +11585,13 @@
   // ── step 1: the backup
   function fbiBackupHtml() {
     const foot = `${fbiNote()}<span class="sp"></span>`;
-    if (FB.state === 'reading') {
+    // Opening (the folder's files are still being listed) and reading look the same: something is
+    // moving from the moment a folder is picked or dropped.
+    if (FB.state === 'reading' || FB.state === 'opening') {
+      const msg = FB.state === 'opening' ? 'Opening your folder…' : 'Reading your backup…';
       return {
-        main: `<div class="fbi-pane one"><div><p class="fbi-msg">Reading your backup…</p><p class="fbi-text" id="fbiReadText">${fbiReadText()}</p>
-          <div class="fbi-progress" role="progressbar" aria-label="Reading your backup" aria-valuemin="0" aria-valuemax="100"><b id="fbiReadBar"></b></div></div></div>`,
+        main: `<div class="fbi-pane one"><div><p class="fbi-msg">${msg}</p><p class="fbi-text" id="fbiReadText">${fbiReadText()}</p>
+          <div class="fbi-progress${fbiBusy() ? ' busy' : ''}" role="progressbar" aria-label="${msg.slice(0, -1)}" aria-valuemin="0" aria-valuemax="100"><b id="fbiReadBar"></b></div></div></div>`,
         foot: `${foot}<button type="button" class="btn" data-fbi="cancel-read">Cancel</button>`,
       };
     }
@@ -11590,21 +11620,59 @@
   }
   // Facebook or Instagram, picked on the backup step: its own how-to; a problem with the other's folder doesn't carry over.
   function fbiPickPlatform(k) {
-    if (!FBI_KINDS.includes(k) || !FB.open || FB.step !== 'backup' || FB.state === 'reading' || k === FB.kind) return;
+    if (!FBI_KINDS.includes(k) || !FB.open || FB.step !== 'backup' || FB.state === 'reading' || FB.state === 'opening' || k === FB.kind) return;
     Object.assign(FB, { kind: k, state: FB.state === 'needs-server' ? FB.state : '', name: '', path: '' });
     fbiDraw();
     const b = $(`[data-fbi="plat"][data-kind="${k}"]`, fbiEl);
     if (b) b.focus({ preventScroll: true });
   }
-  const fbiReadText = () => (FB.read.total ? `${fnum(FB.read.done)} of ${fpl(FB.read.total, 'page', 'pages')}` : 'Finding the pages in your backup…');
+  const fbiReadText = () =>
+    FB.state === 'opening'
+      ? FB.found
+        ? `Found ${fpl(FB.found, 'file', 'files')} so far…`
+        : 'Looking through its files. A big backup can take a moment.'
+      : FB.read.total
+        ? `${fnum(FB.read.done)} of ${fpl(FB.read.total, 'page', 'pages')}`
+        : 'Finding the pages in your backup…';
+  // No total yet: the bar moves on its own, so it never sits empty looking stuck.
+  const fbiBusy = () => FB.state === 'opening' || !FB.read.total;
   function fbiReadProgress() {
     const t = $('#fbiReadText', fbiEl);
     const bar = $('#fbiReadBar', fbiEl);
     if (!t || !bar) return;
     t.textContent = fbiReadText();
-    const pc = FB.read.total ? Math.round((FB.read.done / FB.read.total) * 100) : 0;
+    const busy = fbiBusy();
+    bar.parentElement.classList.toggle('busy', busy);
+    if (busy) {
+      bar.style.width = '';
+      bar.parentElement.removeAttribute('aria-valuenow');
+      return;
+    }
+    const pc = Math.round((FB.read.done / FB.read.total) * 100);
     bar.style.width = `${pc}%`;
     bar.parentElement.setAttribute('aria-valuenow', pc);
+  }
+  // From the moment the folder is picked or dropped until its files are listed (which, for a big
+  // backup, can take a few seconds before the app is handed anything).
+  function fbiOpening() {
+    Object.assign(FB, { state: 'opening', found: 0, name: '', path: '' });
+    fbiDraw();
+    fbiFocus();
+  }
+  // Choose: the system's folder picker. When it closes and the window has focus again, the
+  // listing has begun: say so unless the folder has already arrived (or the picker was cancelled).
+  function fbiChoose() {
+    const tok = {};
+    FB.pick = tok;
+    window.addEventListener(
+      'focus',
+      () =>
+        setTimeout(() => {
+          if (FB.pick === tok && FB.open && FB.step === 'backup' && FB.state !== 'reading' && FB.state !== 'opening' && FB.state !== 'needs-server') fbiOpening();
+        }, 250),
+      { once: true }
+    );
+    $('#fbFolderInput').click();
   }
   const fbiCanTake = () => FB.open && FB.step === 'backup' && FB.state !== 'reading' && FB.state !== 'needs-server';
   // A picked folder (<input webkitdirectory>), or the files of a dropped one.
@@ -11748,13 +11816,15 @@
     toPreview();
     animateTo({ start: mid - span / 2, end: mid + span / 2 }).then(() => requestAnimationFrame(toPreview));
   }
-  async function fbiEntries(entries) {
+  // onCount(n) hears how many files were found so far (now and then); if it throws, the walk stops.
+  async function fbiEntries(entries, onCount = () => {}) {
     const out = [];
     const walk = async (en) => {
       if (en.isFile) {
         const f = await new Promise((res, rej) => en.file(res, rej));
         Object.defineProperty(f, 'webkitRelativePath', { value: en.fullPath.replace(/^\/+/, '') });
         out.push(f);
+        if (out.length % 100 === 0) onCount(out.length);
       } else if (en.isDirectory) {
         const r = en.createReader();
         for (;;) {
@@ -12167,7 +12237,7 @@
     if (FB.ctl) FB.ctl.abort();
     const back = FB.prevView;
     FB.seq++;
-    Object.assign(FB, { open: false, ctl: null, source: null, records: null, sum: null, calc: null, result: null, undoStep: null, prevView: null });
+    Object.assign(FB, { open: false, ctl: null, source: null, records: null, sum: null, calc: null, result: null, undoStep: null, prevView: null, pick: null, walk: null });
     const ae = document.activeElement;
     const had = fbiEl.contains(ae) || !!(ae && ae.closest && ae.closest('[data-fbi-edge]')); // an edge on the timeline too
     fbiEl.hidden = true;
@@ -12191,10 +12261,15 @@
     const b = e.target.closest('[data-fbi]');
     if (!b || b.disabled) return;
     const a = b.dataset.fbi;
-    if (a === 'choose') $('#fbFolderInput').click();
+    if (a === 'choose') fbiChoose();
     else if (a === 'plat') fbiPickPlatform(b.dataset.kind);
     else if (a === 'lay-own' || a === 'lay-shared') fbiPickLayers(a === 'lay-shared'); else if (a === 'close') fbiClose(true);
-    else if (a === 'cancel-read' || a === 'stop') {
+    else if (a === 'cancel-read' && FB.state === 'opening') {
+      // Still listing the folder: back to the start; the folder, when it arrives, is let go.
+      Object.assign(FB, { state: '', pick: FB.pick ? 'off' : null, walk: null });
+      fbiDraw();
+      fbiFocus();
+    } else if (a === 'cancel-read' || a === 'stop') {
       if (FB.ctl) FB.ctl.abort();
       b.disabled = true;
     } else if (a === 'back') fbiBack();
@@ -12251,8 +12326,21 @@
   $('#fbFolderInput').addEventListener('change', (e) => {
     const files = Array.from(e.target.files || []);
     e.target.value = '';
+    const pick = FB.pick;
+    FB.pick = null;
+    if (pick === 'off') return; // Cancel was pressed while the folder was still opening
     if (!fbiUseFiles(files) && fbiCanTake()) {
       FB.state = 'no-backup'; // an empty folder: as a dropped one, say it isn't a backup
+      fbiDraw();
+      fbiFocus();
+    }
+  });
+  // The picker closed without a folder: if "Opening your folder…" showed meanwhile, go back.
+  $('#fbFolderInput').addEventListener('cancel', () => {
+    const pick = FB.pick;
+    FB.pick = null;
+    if (pick && FB.open && FB.state === 'opening') {
+      FB.state = '';
       fbiDraw();
       fbiFocus();
     }
@@ -12261,8 +12349,9 @@
   fbiEl.addEventListener('dragover', (e) => {
     if (!Array.from(e.dataTransfer.types).includes('Files')) return;
     e.preventDefault(); // never let a file dropped here open in the window
-    e.dataTransfer.dropEffect = fbiCanTake() ? 'copy' : 'none';
-    fbiEl.classList.toggle('drop-on', fbiCanTake());
+    const ok = fbiCanTake() && FB.state !== 'opening';
+    e.dataTransfer.dropEffect = ok ? 'copy' : 'none';
+    fbiEl.classList.toggle('drop-on', ok);
   });
   fbiEl.addEventListener('dragleave', (e) => {
     if (!fbiEl.contains(e.relatedTarget)) fbiEl.classList.remove('drop-on');
@@ -12271,16 +12360,26 @@
     fbiEl.classList.remove('drop-on');
     if (!Array.from(e.dataTransfer.types).includes('Files')) return;
     e.preventDefault();
-    if (!fbiCanTake()) return;
+    if (!fbiCanTake() || FB.state === 'opening') return;
     const entries = Array.from(e.dataTransfer.items || []).map((it) => it.webkitGetAsEntry && it.webkitGetAsEntry()).filter(Boolean);
     const loose = Array.from(e.dataTransfer.files || []);
     let files = loose;
     if (entries.some((en) => en.isDirectory)) {
+      // Listing a big backup takes a while: show it opening, with a running count, at once.
+      const tok = {};
+      fbiOpening();
+      FB.walk = tok;
       try {
-        files = await fbiEntries(entries);
+        files = await fbiEntries(entries, (n) => {
+          if (FB.walk !== tok) throw new Error('stopped');
+          FB.found = n;
+          fbiReadProgress();
+        });
       } catch {
         files = [];
       }
+      if (FB.walk !== tok) return; // cancelled, or the drawer closed
+      FB.walk = null;
     }
     if (!fbiUseFiles(files) && fbiCanTake()) {
       FB.state = 'no-backup';
