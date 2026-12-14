@@ -107,7 +107,7 @@ The full list of everything you can do, with shortcuts, is in the **[user guide]
 
 ## Your memories are yours
 
-- **Nothing leaves your computer.** No account, no cloud and no tracking. LifeLine only goes online to check for a new version, and when you look up a song: then only the words you type go to Apple, and the song's name and artist to MusicBrainz.
+- **Nothing leaves your computer.** No account, no cloud and no tracking. LifeLine only goes online to check for a new version, and when you look up a song: then only the words you type go to Apple, and the song's name, artist and length to MusicBrainz.
 - **Plain files you own, where you want them.** Your timeline is one JSON file with your photos in a folder next to it. **⋯ → Settings** shows where, and **Change folder…** moves everything to a folder you choose, such as OneDrive or a USB drive.
 - **Backups built in.** A copy is kept for each of the last 30 days you used LifeLine. **Settings → Back up now** makes one `.zip` with all your memories and photos.
 
