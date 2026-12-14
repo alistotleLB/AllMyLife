@@ -325,14 +325,14 @@ async function check({ shots = null } = {}) {
     const settings = async (v) => {
       await b.click('#menuBtn');
       await b.click('#menu [data-act="settings"]');
-      await b.waitFor(`document.querySelector('[data-social-seg]')`, 3000).catch(() => { throw new Error('Settings has no Facebook and Instagram row'); });
+      await b.waitFor(`document.querySelector('[data-social-seg]')`, 3000).catch(() => { throw new Error('Settings has no Social media layers row'); });
       await b.click(`[data-social-seg] [data-v="${v}"]`);
     };
     await settings('shared');
     const SHARED = { set: 'shared', layers: 'Events|Social media posts|Social media photos', ig: 'Social media photos|Social media posts', fb: 'Social media posts' };
     expect(same(await lay(), SHARED), `shared in Settings: ${JSON.stringify(await lay())}`);
     await shot('ig-05-settings-shared');
-    expect(/^Facebook and Instagram share two layers: Social media posts and Social media photos\.$/.test(await text('[data-social-note]')) && /Moved 5 Instagram memories to the shared layers/.test(await text('#toast')), `Settings' words: ${await text('[data-social-note]')} / ${await text('#toast')}`);
+    expect(/^Facebook, Instagram and X share two layers: Social media posts and Social media photos\.$/.test(await text('[data-social-note]')) && /Moved 5 Instagram memories to the shared layers/.test(await text('#toast')), `Settings' words: ${await text('[data-social-note]')} / ${await text('#toast')}`);
     await b.key('Escape');
     await shot('ig-06-timeline-shared');
     await b.ev(`__lifelineUndo.undo()`);

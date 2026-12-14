@@ -1,5 +1,5 @@
 /*
- * Runs a Facebook import in the real desktop app and records how it goes, once a second:
+ * Runs a social media import (the drawer reads the folder as Facebook, Instagram or X) in the real desktop app and records how it goes, once a second:
  * memory of every process (app.getAppMetrics), the main process's heap and its longest stall,
  * how long the page takes to answer, the import's step and file number, and any
  * `unresponsive`, `render-process-gone` or `child-process-gone`.
@@ -118,7 +118,7 @@ async function drive(win) {
   if (NO_THROTTLE) win.webContents.setBackgroundThrottling(false);
   setInterval(() => sample(win), 1000);
   await waitFor('!!window.__lifelineImportScreen && !!document.querySelector("#menuBtn")', 30000, 'the app');
-  await js(`document.querySelector('#menuBtn').click(); document.querySelector('#menu [data-act="facebook"]').click(); true`);
+  await js(`document.querySelector('#menuBtn').click(); document.querySelector('#menu [data-act="social"]').click(); true`);
   await waitFor(`!document.querySelector('#fbDrawer').hidden`, 5000, 'the import drawer');
   // The folder, as the folder picker hands it over.
   const dbg = win.webContents.debugger;

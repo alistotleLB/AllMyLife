@@ -81,7 +81,7 @@ async function check({ shots = null } = {}) {
     await open(false);
     expect((await text('#menu [data-act="social"]')) === 'Import from social media…', 'the menu item is not called “Import from social media…”');
     const plats = await b.ev(`[...document.querySelectorAll('#fbDrawer [role="radiogroup"] [data-fbi="plat"]')].map((x) => x.textContent.trim() + ':' + x.getAttribute('aria-checked') + ':' + !!x.querySelector('svg.plat-logo'))`);
-    expect(JSON.stringify(plats) === JSON.stringify(['Facebook:false:true', 'Instagram:false:true']), `the platform choice: ${JSON.stringify(plats)}`);
+    expect(JSON.stringify(plats) === JSON.stringify(['Facebook:false:true', 'Instagram:false:true', 'X:false:true']), `the platform choice: ${JSON.stringify(plats)}`);
     expect((await text('#fbiTitle')) === 'Bring in your social media posts' && !(await b.ev(`!!document.querySelector('#fbDrawer .fbi-how')`)), `before a platform is picked: ${await text('#fbDrawer .fbi-head')} / ${await text('#fbDrawer .fbi-pane')}`);
     await b.click('#fbDrawer [data-fbi="plat"][data-kind="facebook"]');
     expect((await st()).kind === 'facebook' && (await text('#fbiTitle')) === 'Bring in your Facebook posts' && (await b.ev(`document.activeElement.dataset.kind`)) === 'facebook', 'picking Facebook did not show its how-to (or lost the focus)');
@@ -89,6 +89,10 @@ async function check({ shots = null } = {}) {
     expect((await st()).kind === 'instagram' && /Accounts Center/.test(await text('#fbDrawer .fbi-how')), 'the arrow key did not move the platform choice to Instagram');
     await b.key('ArrowLeft');
     expect((await st()).kind === 'facebook', 'the arrow key did not move the platform choice back to Facebook');
+    await b.key('ArrowLeft');
+    expect((await st()).kind === 'x' && /Download an archive of your data/.test(await text('#fbDrawer .fbi-how')), 'the arrow key did not go round from Facebook to X');
+    await b.key('ArrowRight');
+    expect((await st()).kind === 'facebook', 'the arrow key did not go round from X to Facebook');
     const steps = await text('#fbDrawer .fbi-steps');
     expect(/Backup.*Choose.*Import.*Done/.test(steps), `the step line reads “${steps}”`);
     expect(/Download your information/.test(await text('#fbDrawer .fbi-how')), 'step 1 does not say how to get the backup');
@@ -202,7 +206,8 @@ async function check({ shots = null } = {}) {
     expect(!/already on your timeline|deleted before/.test(lines), `Done shows lines that aren’t true: ${lines}`);
     expect((await imported()) > 0 && (await b.ev('__lifelineUndo.steps().past')) === before + 2, 'the import is not on the timeline as one Undo step (after the rename)');
     expect((await st()).undo && !(await b.ev(`document.querySelector('#fbDrawer [data-fbi="undo"]').hidden`)), 'Done offers no Undo');
-    expect(!(await b.ev(`!!document.querySelector('#lanes [data-fbi-edge]')`)), 'the preview is still drawn after the import');
+    // The preview goes at the next redraw, which may come a frame after Done.
+    await b.waitFor(`!document.querySelector('#lanes [data-fbi-edge]')`, 2000).catch(() => { throw new Error('the preview is still drawn after the import'); });
     await shot('06-done');
     await b.click('#fbDrawer [data-fbi="undo"]');
     await browser.sleep(300);

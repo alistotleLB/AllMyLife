@@ -1,5 +1,5 @@
-/* LifeLine — bringing a Facebook or Instagram backup into the timeline: window.LLImport.
- * A reader (fbimport.js, window.LLFacebook; igimport.js, window.LLInstagram) turns a backup into the
+/* LifeLine — bringing a Facebook, Instagram or X backup into the timeline: window.LLImport.
+ * A reader (fbimport.js, window.LLFacebook; igimport.js, window.LLInstagram; ximport.js, window.LLX) turns a backup into the
  * same records; this file chooses what to
  * bring in (filter, plan), copies the pictures and videos (copy) and builds the memories (build).
  * app.js's runImport does the guards, the one Undo step and the save, so this file never touches the
@@ -27,6 +27,8 @@
   const PLATFORMS = {
     facebook: { name: 'Facebook', reader: () => window.LLFacebook, layers: { posts: 'Facebook posts', media: 'Facebook photos' } },
     instagram: { name: 'Instagram', reader: () => window.LLInstagram, layers: { posts: 'Instagram posts', media: 'Instagram stories' } },
+    // X (Twitter) has no stories or albums: every picture belongs to a post, so only the posts layer is made.
+    x: { name: 'X', reader: () => window.LLX, layers: { posts: 'X posts', media: 'X photos' } },
   };
   // With the settings' socialLayers 'shared' (options.shared), every platform's posts and pictures go
   // on two layers they share; these are their names while shared. Each day stays its own memory per
@@ -34,8 +36,9 @@
   const SHARED_LAYERS = { posts: 'Social media posts', media: 'Social media photos' };
   // New layers' colours. Instagram's: a deep rose for posts and an amber for stories, so the two
   // platforms never share a colour. The photos teal is #1d7f97, 4.6:1 on white, so its small squares
-  // still read (the style tile's imported layer). Shared layers take Facebook's.
-  const LAYER_COLORS = { facebook: { posts: '#5468c4', media: '#1d7f97' }, instagram: { posts: '#b5386e', media: '#a35a0c' } };
+  // still read (the style tile's imported layer). X's: a slate, its own black softened so the
+  // layer's beads still read on the dark theme. Shared layers take Facebook's.
+  const LAYER_COLORS = { facebook: { posts: '#5468c4', media: '#1d7f97' }, instagram: { posts: '#b5386e', media: '#a35a0c' }, x: { posts: '#4a5a6e', media: '#5b6b3a' } };
   const platform = (kind) => PLATFORMS[kind] || PLATFORMS.facebook;
   const kindOf = (kind) => (PLATFORMS[kind] ? kind : 'facebook');
   const categories = (kind) => {
