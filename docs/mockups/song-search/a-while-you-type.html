@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Song search: mockup A, results while you type</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+  .more { display: block; margin: 0 0 8px 68px; padding: 2px 4px; background: none; border: 0; border-radius: 4px; font-size: 13px; font-weight: 600; color: var(--accent); cursor: pointer; }
+  .more:hover { text-decoration: underline; }
+  .versions { list-style: none; margin: 0 0 8px 60px; padding: 0 0 0 8px; border-left: 2px solid var(--border); }
+  .versions .row { padding: 6px 8px; }
+  .versions .row b { font-weight: 500; }
+</style>
+</head>
+<body>
+<div class="mock-bar">
+  <span><b>Mockup A</b> · Results appear while you type</span>
+  <span>Not connected to your memories.</span>
+  <a href="b-search-then-choose.html">Try mockup B</a>
+</div>
+
+<main class="card">
+  <header class="card-head">
+    <h1>Road trip along the coast</h1>
+    <p>July 2014</p>
+  </header>
+
+  <section class="section" aria-labelledby="songs-label">
+    <div class="songs-head">
+      <div class="label" id="songs-label">Songs</div>
+      <label class="switch"><input type="checkbox" id="details"> Show saved details</label>
+    </div>
+    <div id="songs"></div>
+  </section>
+
+  <section>
+    <label class="label" for="q">Add a song</label>
+    <p class="hint" id="q-hint" style="margin:4px 0 8px">Type the song’s name. Adding the artist helps.</p>
+    <div class="search">
+      <div class="box">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+        <input id="q" type="search" placeholder="e.g. Wonderwall Oasis" autocomplete="off" spellcheck="false" aria-describedby="q-hint" aria-controls="results">
+      </div>
+    </div>
+    <div class="status" id="status" role="status" aria-live="polite"></div>
+    <ul class="results" id="results" aria-label="Songs found"></ul>
+    <div id="hand"></div>
+    <p class="credit">
+      <button type="button" class="link" data-hand style="font-size:12px">Can’t find it? Add it by hand</button>
+      <br>Search by Apple Music. Covers show while you’re online. ISRCs from <a href="https://musicbrainz.org" target="_blank" rel="noopener">MusicBrainz</a>.
+    </p>
+  </section>
+</main>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="core.js"></script>
+<script>
+(function () {
+  'use strict';
+  const S = window.SongSearch;
+  const q = document.getElementById('q');
+  const statusEl = document.getElementById('status');
+  const resultsEl = document.getElementById('results');
+  const handEl = document.getElementById('hand');
+  const toast = S.toaster(document.getElementById('toast'));
+  const PAUSE = 450; // search this long after the last key
+  let timer = 0;
+  let ctrl = null;
+  let seq = 0;
+  let shown = { text: '', songs: [] };
+  const open = new Set();
+  let tick = 0;
+  // Removing a song redraws the results, so its row says Add again.
+  const list = S.songList(document.getElementById('songs'), { toast, detailsSwitch: document.getElementById('details'), onChange: () => render() });
+
+  function setStatus(html, bad) {
+    statusEl.className = 'status' + (bad ? ' bad' : '');
+    statusEl.innerHTML = html;
+  }
+  function stopCountdown() { clearInterval(tick); tick = 0; }
+  function countdown(s) {
+    const ms = s.retryIn;
+    stopCountdown();
+    let left = Math.ceil(ms / 1000);
+    const say = () => setStatus(`<span class="spin" aria-hidden="true"></span>${S.esc(S.waitText(s, left))}`);
+    say();
+    tick = setInterval(() => { left = Math.max(0, left - 1); say(); if (!left) stopCountdown(); }, 1000);
+  }
+
+  function rowHTML(g, v, id, main) {
+    const added = list.has(S.reference(v, g));
+    const title = main ? g.title : v.title;
+    const parts = main
+      ? [v.artist, g.year || v.year, S.fmtLen(v.length)]
+      : [v.release ? `${v.release.title}${v.release.year ? ` (${v.release.year})` : ''}` : v.year, S.fmtLen(v.length)];
+    const kind = !main ? `<span class="kind">${S.esc(v.kind === 'Studio' ? 'Studio' : v.kind)}</span>` : '';
+    return `<button type="button" class="row" data-pick="${id}"${added ? ' aria-disabled="true"' : ''}>
+        ${S.cover(v.cover, main ? 'm' : 's')}
+        <span class="txt"><b title="${S.esc(title)}">${S.esc(title)}</b><span class="meta">${kind}${S.meta(parts)}</span></span>
+        ${added ? '<span class="added">Added</span>' : '<span class="act"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add</span>'}
+      </button>`;
+  }
+
+  function render() {
+    resultsEl.innerHTML = shown.songs.map((g, gi) => {
+      const others = g.versions.length - 1;
+      const isOpen = open.has(g.key);
+      return `<li>
+        ${rowHTML(g, g.best, `${gi}:0`, true)}
+        ${others ? `<button type="button" class="more" data-more="${gi}" aria-expanded="${isOpen}">${isOpen ? 'Hide other versions' : `Other versions (${others})`}</button>` : ''}
+        ${isOpen ? `<ul class="versions">${g.versions.slice(1).map((v, vi) => `<li>${rowHTML(g, v, `${gi}:${vi + 1}`, false)}</li>`).join('')}</ul>` : ''}
+      </li>`;
+    }).join('');
+  }
+
+  function abort() {
+    if (ctrl) ctrl.abort();
+    ctrl = null;
+    stopCountdown();
+  }
+
+  async function run(text) {
+    if (text === shown.text) { resultsEl.classList.remove('stale'); return; }
+    abort();
+    const my = ++seq;
+    ctrl = new AbortController();
+    setStatus('<span class="spin" aria-hidden="true"></span>Searching…');
+    try {
+      const songs = await S.search(text, { signal: ctrl.signal, onStatus: (s) => { if (my === seq) countdown(s); } });
+      if (my !== seq) return;
+      stopCountdown();
+      shown = { text, songs };
+      open.clear();
+      resultsEl.classList.remove('stale');
+      render();
+      if (!songs.length) setStatus(`No songs found for “${S.esc(text)}”. <button type="button" class="link" data-hand>Add it by hand</button>`);
+      else setStatus(`${songs.length} ${songs.length === 1 ? 'song' : 'songs'} found. Press Enter to add the first, or ↓ to choose.`);
+    } catch (e) {
+      if (e.name === 'AbortError' || my !== seq) return;
+      stopCountdown();
+      // A failed search never shows as an empty or old list.
+      shown = { text: '', songs: [] };
+      resultsEl.classList.remove('stale');
+      render();
+      setStatus(`<span class="warn" aria-hidden="true"></span>${S.esc(S.failText(e))} <button type="button" class="link" data-retry>Try again</button><button type="button" class="link" data-hand>Add it by hand</button>`, true);
+    }
+  }
+
+  function pick(id) {
+    const [gi, vi] = id.split(':').map(Number);
+    const g = shown.songs[gi];
+    const v = g && g.versions[vi];
+    if (!v) return;
+    const ref = S.reference(v, g);
+    if (!list.add(ref)) return;
+    setStatus(`Added “${S.esc(ref.title)}” by ${S.esc(ref.artist)}.`);
+    abort();
+    seq++;
+    q.value = '';
+    shown = { text: '', songs: [] };
+    render();
+    q.focus();
+  }
+
+  function addByHand() {
+    abort();
+    seq++;
+    S.byHand(handEl, q.value.trim(), (ref) => {
+      list.add(ref);
+      handEl.innerHTML = '';
+      setStatus(`Added “${S.esc(ref.title)}”.`);
+      q.value = '';
+      shown = { text: '', songs: [] };
+      render();
+      q.focus();
+    }, () => { handEl.innerHTML = ''; q.focus(); });
+  }
+
+  q.addEventListener('input', () => {
+    clearTimeout(timer);
+    handEl.innerHTML = '';
+    const text = q.value.trim();
+    if (text.length < 2) {
+      abort();
+      seq++;
+      shown = { text: '', songs: [] };
+      render();
+      setStatus('');
+      return;
+    }
+    if (text !== shown.text) resultsEl.classList.add('stale');
+    timer = setTimeout(() => run(text), PAUSE);
+  });
+
+  const focusables = () => [...resultsEl.querySelectorAll('.row, .more')];
+  q.addEventListener('keydown', (e) => {
+    const text = q.value.trim();
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (text.length < 2) return;
+      if (text === shown.text && shown.songs.length) pick('0:0');
+      else { clearTimeout(timer); run(text); }
+    } else if (e.key === 'ArrowDown' && shown.songs.length) {
+      e.preventDefault();
+      focusables()[0].focus();
+    } else if (e.key === 'Escape' && q.value) {
+      e.preventDefault();
+      q.value = '';
+      q.dispatchEvent(new Event('input'));
+    }
+  });
+  resultsEl.addEventListener('keydown', (e) => {
+    const all = focusables();
+    const i = all.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const j = i + (e.key === 'ArrowDown' ? 1 : -1);
+      if (j < 0) q.focus();
+      else if (all[j]) all[j].focus();
+    } else if (e.key === 'Escape') {
+      q.focus();
+    } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && e.key !== ' ') {
+      q.focus(); // typing goes back to the box
+    }
+  });
+
+  document.addEventListener('click', (e) => {
+    const p = e.target.closest('[data-pick]');
+    if (p && p.getAttribute('aria-disabled') !== 'true') return pick(p.dataset.pick);
+    const m = e.target.closest('[data-more]');
+    if (m) {
+      const g = shown.songs[Number(m.dataset.more)];
+      if (open.has(g.key)) open.delete(g.key); else open.add(g.key);
+      render();
+      const again = resultsEl.querySelector(`[data-more="${m.dataset.more}"]`);
+      if (again) again.focus();
+      return;
+    }
+    if (e.target.closest('[data-retry]')) { shown = { text: '', songs: [] }; run(q.value.trim()); return; }
+    if (e.target.closest('[data-hand]')) addByHand();
+  });
+
+  q.focus();
+})();
+</script>
+</body>
+</html>
