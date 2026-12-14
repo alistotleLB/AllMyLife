@@ -16,7 +16,9 @@
  * email address or phone number, is never opened):
  *   data/tweets.js (tweet.js in archives before 2020; tweets-partN.js in big ones): the posts
  *   data/note-tweet.js: the whole words of posts longer than 280 characters
- *   data/account.js: only the account's id and name, to tell a thread from a reply to someone else
+ *   data/manifest.js: only the account's id and name, to tell a thread from a reply to someone else
+ *   (data/account.js instead, only in an archive without manifest.js; it also holds the email address,
+ *   which is never kept)
  *   data/tweets_media/ (tweet_media/): the posts' photos and videos, named "<post id>-<file>"
  *   data/js/tweets/YYYY_MM.js: the older archive ("Grailbird", before 2018), read the same way
  * The files are JavaScript ("window.YTD.tweets.part0 = [ … ]"); only the JSON after "=" is read, never run.
@@ -67,6 +69,8 @@
   // X writes &, < and > as HTML entities in a post's words (and only those).
   const unescape = (s) => String(s || '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
   const ID = /^\d{1,25}$/;
+  // A list from the archive, or an empty one when it isn't a list (a hostile or broken entry).
+  const arr = (v) => (Array.isArray(v) ? v : []);
   const idOf = (v) => (ID.test(String(v == null ? '' : v)) ? String(v) : '');
 
   // ═══════════════════════════════════════════════════════════ dates
@@ -123,7 +127,8 @@
     if (/^tweets?(-part\d+)?\.js$/.test(name)) return { path, kind: 'tweets', order: 0, n: +((/part(\d+)/.exec(name) || [])[1] || 0), root: parts.slice(0, -1).join('/') };
     if (/^\d{4}_\d\d\.js$/.test(name) && dir === 'tweets' && lower(parts[parts.length - 3] || '') === 'js') return { path, kind: 'grailbird', order: 1, n: +name.slice(0, 4) * 12 + +name.slice(5, 7), root: parts.slice(0, -3).join('/') };
     if (/^note-tweet(-part\d+)?\.js$/.test(name)) return { path, kind: 'notes', order: 2, n: 0, root: parts.slice(0, -1).join('/') };
-    if (name === 'account.js') return { path, kind: 'account', order: 3, n: 0, root: parts.slice(0, -1).join('/') };
+    if (name === 'manifest.js') return { path, kind: 'manifest', order: 3, n: 0, root: parts.slice(0, -1).join('/') };
+    if (name === 'account.js') return { path, kind: 'account', order: 4, n: 0, root: parts.slice(0, -1).join('/') };
     return null;
   }
   // A post's photos and videos, by their file name ("<post id>-<file>"), in a tweets_media folder.
@@ -139,13 +144,14 @@
     return byName;
   }
   // "window.YTD.tweets.part0 = [ … ]" or "Grailbird.data.tweets_2013_01 = [ … ]": the JSON after "=".
+  // manifest.js holds one object ("window.__THAR_CONFIG = { … }"): returned as a list of one.
   function readJs(text) {
     const t = String(text || '');
     const at = t.indexOf('=');
     if (at < 0) return null;
     try {
       const v = JSON.parse(t.slice(at + 1).trim().replace(/;\s*$/, ''));
-      return Array.isArray(v) ? v : null;
+      return Array.isArray(v) ? v : v && typeof v === 'object' ? [v] : null;
     } catch {
       return null;
     }
@@ -155,16 +161,21 @@
   // ═══════════════════════════════════════════════════════════ one post
   // The words as written: no reply names X put in front, no links to its own pictures, the short
   // t.co links as the addresses they stand for, and &amp; as &.
-  function wordsOf(tw, longText) {
-    const ents = tw.entities || {};
+  function wordsOf(tw, longText, noteUrls) {
+    const ents = tw.entities && typeof tw.entities === 'object' ? tw.entities : {};
     let text = longText != null ? String(longText) : String(tw.full_text != null ? tw.full_text : tw.text || '');
     const range = Array.isArray(tw.display_text_range) ? tw.display_text_range.map(Number) : null;
     if (longText == null && range && range[0] > 0 && range[0] < 400) text = Array.from(text).slice(range[0]).join('');
-    const media = [...((tw.extended_entities || {}).media || []), ...(ents.media || [])];
+    const media = [...arr((tw.extended_entities || {}).media), ...arr(ents.media)];
     for (const m of media) if (m && typeof m.url === 'string' && m.url) text = text.split(m.url).join('');
     const links = [];
-    for (const u of Array.isArray(ents.urls) ? ents.urls : []) {
+    // A long post's own links (note-tweet.js: shortUrl, expandedUrl) as the tweet's own (url, expanded_url).
+    const notes = arr(noteUrls).map((u) => u && { url: u.shortUrl, expanded_url: u.expandedUrl });
+    for (const u of [...arr(ents.urls), ...notes]) {
       if (!u || typeof u.url !== 'string' || !u.url) continue;
+      // Only a link the words hold: a long post's truncated copy ends with a link to the post itself,
+      // which isn't in its whole words.
+      if (!text.includes(u.url)) continue;
       const to = typeof u.expanded_url === 'string' && /^https?:\/\//i.test(u.expanded_url) ? u.expanded_url : '';
       text = text.split(u.url).join(to || u.url);
       if (to && !links.some((l) => l.url === to) && links.length < 10) links.push({ url: to, label: '' });
@@ -210,12 +221,13 @@
   }
   // A post's photos and videos, as file names to look for in the media folder (best first).
   function mediaNames(tw, id) {
-    const list = ((tw.extended_entities || {}).media || (tw.entities || {}).media || []).filter((m) => m && typeof m === 'object');
+    const ext = arr((tw.extended_entities || {}).media);
+    const list = (ext.length ? ext : arr((tw.entities || {}).media)).filter((m) => m && typeof m === 'object');
     return list.map((m) => {
       const video = m.type === 'video' || m.type === 'animated_gif';
       let names = [];
       if (video && m.video_info && Array.isArray(m.video_info.variants)) {
-        names = m.video_info.variants
+        names = arr(m.video_info.variants)
           .filter((v) => v && /mp4/i.test(String(v.content_type || '')) && typeof v.url === 'string')
           .sort((a, b) => (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0))
           .map((v) => `${id}-${baseName(v.url)}`);
@@ -261,6 +273,8 @@
       if (!found.some((f) => f.kind === 'tweets' || f.kind === 'grailbird')) return answer('no-backup');
       // Today's archive holds the older one's posts too: Grailbird files only count when there is no tweets.js.
       if (found.some((f) => f.kind === 'tweets')) found = found.filter((f) => f.kind !== 'grailbird');
+      // account.js also holds the email address: it is only opened when there is no manifest.js.
+      if (found.some((f) => f.kind === 'manifest')) found = found.filter((f) => f.kind !== 'account');
       found.sort((a, b) => a.order - b.order || a.root.localeCompare(b.root) || a.n - b.n);
       const media = indexMedia(listing);
       const total = found.length;
@@ -283,16 +297,17 @@
           if (f.kind === 'tweets' || f.kind === 'grailbird') return answer('unreadable');
           continue; // a side file that can't be read only loses what it adds
         }
-        if (f.kind === 'account') {
-          const a = (list[0] && list[0].account) || {};
+        if (f.kind === 'manifest' || f.kind === 'account') {
+          const a = (list[0] && (f.kind === 'manifest' ? list[0].userInfo : list[0].account)) || {};
           me.id = me.id || idOf(a.accountId);
-          me.name = me.name || (/^[A-Za-z0-9_]{1,15}$/.test(a.username || '') ? a.username : '');
+          const name = f.kind === 'manifest' ? a.userName : a.username;
+          me.name = me.name || (/^[A-Za-z0-9_]{1,15}$/.test(name || '') ? name : '');
         } else if (f.kind === 'notes') {
           for (const x of list) {
             const n = x && (x.noteTweet || x);
             const core = n && n.core;
             const at = n && parseTime(n.createdAt);
-            if (core && typeof core.text === 'string' && at != null) notes.push({ at, text: core.text, urls: Array.isArray(core.urls) ? core.urls : [], used: false });
+            if (core && typeof core.text === 'string' && at != null) notes.push({ at, text: core.text, urls: arr(core.urls), used: false });
           }
         } else read.push({ f, list });
         progress(i + 1, total);
@@ -315,7 +330,7 @@
       const have = new Set(all.map((x) => x.id));
       const chainOf = (tw) => {
         const ei = tw.edit_info || {};
-        const ids = ((ei.initial || (ei.edit && ei.edit.editControlInitial) || {}).editTweetIds || []).map(idOf).filter(Boolean);
+        const ids = arr((ei.initial || (ei.edit && ei.edit.editControlInitial) || {}).editTweetIds).map(idOf).filter(Boolean);
         return ids.length > 1 ? ids : null;
       };
       const firstOf = new Map(); // a post's id → the id of its first version
@@ -330,6 +345,7 @@
         }
       }
       report.edits = [...stale].filter((v) => have.has(v)).length;
+      stopIfCancelled();
 
       const posts = [];
       const items = [];
@@ -350,7 +366,9 @@
         return places.get(k);
       };
       const seen = new Set();
-      for (const { tw, id, page } of all) {
+      for (let i = 0; i < all.length; i++) {
+        const { tw, id, page } = all[i];
+        if (i % 500 === 0) stopIfCancelled();
         if (stale.has(id)) continue;
         const ms = parseTime(tw.created_at);
         const when = ms == null ? null : clockAt(ms, zone);
@@ -369,21 +387,35 @@
         // A post longer than 280 characters: its whole words are in note-tweet.js, written within a
         // few seconds of it and starting the same way.
         const short = norm(unescape(String(tw.full_text || '').replace(/https:\/\/t\.co\/\w+/g, ''))).replace(/…$/, '').slice(0, 60);
-        const note = short.length >= 10 ? notes.find((n) => !n.used && Math.abs(n.at - ms) <= 5000 && norm(n.text).startsWith(short.slice(0, 40))) : null;
-        let longText = null;
+        const grail = page.kind === 'grailbird';
+        const bare = (t) => norm(unescape(String(t || '').replace(/https:\/\/t\.co\/\w+/g, '')));
+        const note = short.length >= 10 ? notes.find((n) => !n.used && Math.abs(n.at - ms) <= 5000 && bare(n.text).startsWith(short.slice(0, 40))) : null;
         if (note) {
           note.used = true;
           report.longPosts++;
-          longText = note.text;
-          for (const u of note.urls) if (u && typeof u.shortUrl === 'string' && typeof u.expandedUrl === 'string') longText = longText.split(u.shortUrl).join(u.expandedUrl);
         }
         const kind = kindOf(tw, me);
-        let { text, links } = wordsOf(tw, longText);
+        let { text, links } = wordsOf(tw, note ? note.text : null, note ? note.urls : null);
         if (kind.cut && text.startsWith('RT @')) text = tidy(text.replace(/^RT @[A-Za-z0-9_]{1,15}:\s?/, ''));
+        // Older replies (and the older archive) keep the name replied to at the start of the words; it
+        // is said once, in the "Replying to" line (and a thread's own name isn't said at all).
+        const to = String(tw.in_reply_to_screen_name || '');
+        if (/^[A-Za-z0-9_]{1,15}$/.test(to) && lower(text).startsWith(`@${lower(to)} `)) text = tidy(text.slice(to.length + 2));
         const keys = [];
         for (const m of mediaNames(tw, id)) {
-          if (!byKey.has(m.key)) {
-            const file = m.names.map((n) => media.get(n)).find(Boolean) || null;
+          const file = m.names.map((n) => media.get(n)).find(Boolean) || null;
+          // The older archive (before 2018) never held pictures: they are only on X's servers.
+          if (grail && !file) {
+            report.notInBackup++;
+            continue;
+          }
+          const had = byKey.get(m.key);
+          if (had && !had.path && file) {
+            // The same picture in another post (a repost of your own), whose copy is in the folder.
+            Object.assign(had, { path: file.path, size: file.size });
+            report.missingFiles--;
+          }
+          if (!had) {
             if (!file) report.missingFiles++;
             const item = { key: m.key, type: m.type, path: file ? file.path : '', size: file ? file.size : 0, time: when.time, day: when.day, taken: null, album: { key: '', name: '', kind: 'none' }, caption: '', story: false, postKey: key, postOnly: true };
             byKey.set(m.key, item);
@@ -395,7 +427,7 @@
         const place = await placeOf(pointOf(tw));
         posts.push({ key, time: when.time, day: when.day, cat, by: 'layout', title: kind.title, text, links, media: keys, place, item: '', with: '', event: null, edited: null, url: `https://x.com/i/web/status/${id}` });
       }
-      const dated = all.length - stale.size - report.undated;
+      const dated = report.pages.reduce((n, p) => n + p.dated, 0);
       // An archive that can't be dated isn't half-read: nothing comes in until it is.
       if (report.undated > 1 && report.undated > 0.05 * (dated + report.undated)) return answer('dates');
       if (report.undated) report.warnings.push({ code: 'undated-entries', n: report.undated });

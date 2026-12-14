@@ -73,6 +73,8 @@ const D = 'data/';
 const js = (name, list) => `window.YTD.${name}.part0 = ${JSON.stringify(list, null, 2)}`;
 const PAGES = {
   [`${D}tweets.js`]: js('tweets', TWEETS),
+  [`${D}manifest.js`]: `window.__THAR_CONFIG = ${JSON.stringify({ userInfo: { accountId: ME, userName: 'ada_lagos', displayName: 'Ada' }, archiveInfo: { isPartialArchive: false } }, null, 2)}`,
+  // Holds the email address: never opened while manifest.js is there.
   [`${D}account.js`]: js('account', [{ account: { email: 'ada@example.com', createdVia: 'web', username: 'ada_lagos', accountId: ME, createdAt: '2009-03-28T18:00:00.000Z', accountDisplayName: 'Ada' } }]),
   [`${D}note-tweet.js`]: js('note_tweet', [{ noteTweet: { noteTweetId: '1', createdAt: '2024-01-05T10:00:01.000Z', core: { styletags: [], urls: [], text: LONG, mentions: [], cashtags: [], hashtags: [] } } }]),
   // Never read: messages and likes.
@@ -140,7 +142,7 @@ async function check({ shots = null } = {}) {
     expect(by['04'].text === 'Congratulations! Read this:' && by['04'].title === 'Replying to @tunde_b' && same(by['04'].links, [{ url: 'https://example.com/news/ferry', label: '' }]), `a reply with a link: ${JSON.stringify(by['04'])}`);
     expect(by['05'].text === 'Market day in Lagos' && by['05'].title === 'Reposted from @ifeoma_c', `a repost: ${JSON.stringify(by['05'])}`);
     expect(by['06'].text === 'Ferry timetable at last' && by['06'].url.endsWith(id(7)), `an edited post, latest words: ${JSON.stringify(by['06'])}`);
-    expect(by['08'].text === LONG, `a long post's whole words: ${by['08'].text.slice(-40)}`);
+    expect(by['08'].text === LONG && same(by['08'].links, []), `a long post's whole words, and no card linking to itself: ${by['08'].text.slice(-40)} ${JSON.stringify(by['08'].links)}`);
     const m = (k) => r.media.find((x) => x.key === k);
     expect(m('xm-180000000000000001').path === `${ROOT}${D}tweets_media/${id(1)}-GPic1.jpg` && m('xm-180000000000000001').postOnly && m('xm-180000000000000001').postKey === swim.key, `a post's photo: ${JSON.stringify(m('xm-180000000000000001'))}`);
     expect(m('xm-1800000000000000003').type === 'video' && m('xm-1800000000000000003').path.endsWith('-highV3.mp4'), `a post's video: ${JSON.stringify(m('xm-1800000000000000003'))}`);
@@ -161,6 +163,51 @@ async function check({ shots = null } = {}) {
     // Two copies in one folder: every post once.
     const twice = await b.ev(`(async () => { const r = await LLX.read(LLImport.folderSource([...__x.asFiles('a/'), ...__x.asFiles('b/')])); return [r.ok, r.posts.length, r.report.merged]; })()`);
     expect(same(twice, [true, 10, 10]), `two copies of the archive: ${JSON.stringify(twice)}`);
+
+    // Review fixes: account.js unopened; a broken entry; a long post with a link early on; the same
+    // picture in two posts with only the second's copy; the older archive's pictures; Cancel at the end.
+    const fixes = await b.ev(`(async () => {
+      const src = __x.source();
+      const opened = [];
+      const text = src.text.bind(src);
+      src.text = (p) => (opened.push(p), text(p));
+      const r = await LLX.read(src, { timeZone: 'Africa/Lagos' });
+      const t = ${JSON.stringify(PAGES[`${D}tweets.js`])};
+      const head = 'window.YTD.tweets.part0 = ';
+      const list = JSON.parse(t.slice(head.length));
+      const tw = (n, created, text, extra) => ({ tweet: { id_str: n, created_at: created, full_text: text, entities: { urls: [] }, ...extra } });
+      const more = [...list,
+        tw('31', 'Wed Mar 01 08:00:00 +0000 2023', 'Broken one', { extended_entities: { media: {} }, edit_info: { initial: { editTweetIds: '31' } } }),
+        tw('32', 'Thu Mar 02 08:00:00 +0000 2023', 'See https://t.co/early1 for the full story of the day we took the ferry to Tarkwa Bay and the long… https://t.co/more32', {}),
+        tw('33', 'Fri Mar 03 08:00:00 +0000 2023', 'Shared twice https://t.co/m33', { extended_entities: { media: [{ type: 'photo', id_str: '1899', url: 'https://t.co/m33', media_url_https: 'https://pbs.twimg.com/media/Twice.jpg' }] } }),
+        tw('34', 'Sat Mar 04 08:00:00 +0000 2023', 'RT @ada_lagos: Shared twice', { extended_entities: { media: [{ type: 'photo', id_str: '1899', url: 'https://t.co/m34', media_url_https: 'https://pbs.twimg.com/media/Twice.jpg' }] } }),
+      ];
+      const note = 'See https://t.co/early1 for the full story of the day we took the ferry to Tarkwa Bay and the long ride back, which is far too long for one post of 280 characters, so it carries on here with every detail of the waves, the boat and the people on it, and ends here.';
+      const files = { '${D}tweets.js': head + JSON.stringify(more), '${D}manifest.js': ${JSON.stringify(PAGES[`${D}manifest.js`])},
+        '${D}note-tweet.js': 'window.YTD.note_tweet.part0 = ' + JSON.stringify([{ noteTweet: { createdAt: '2023-03-02T08:00:01.000Z', core: { text: note, urls: [{ shortUrl: 'https://t.co/early1', expandedUrl: 'https://example.com/ferry' }] } } }]),
+        // The other made-up pictures aren't in this copy: 4 missing, and Twice.jpg found under the second post.
+        '${D}tweets_media/34-twice.jpg': 'x' };
+      const r2 = await LLX.read(LLImport.memorySource('m', files), { timeZone: 'Africa/Lagos' });
+      const p = (id) => r2.posts.find((x) => x.key === 'xp-' + id);
+      const old = await LLX.read(LLImport.memorySource('o', { 'data/js/tweets/2012_05.js': 'Grailbird.data.tweets_2012_05 = [{ "id_str": "5", "created_at": "2012-05-01 10:00:00 +0000", "text": "Old photo http://t.co/x", "entities": { "media": [{ "id_str": "77", "url": "http://t.co/x", "media_url_https": "https://pbs.twimg.com/media/Old.jpg" }] } }, { "id_str": "6", "created_at": "2012-05-02 10:00:00 +0000", "text": "@Tunde_B well done", "in_reply_to_screen_name": "tunde_b", "in_reply_to_user_id_str": "900000002" }]' }));
+      const ctl = new AbortController();
+      let stopped = '';
+      try {
+        await LLX.read(__x.source(), { signal: ctl.signal, onProgress: (q) => q.total && q.done === q.total && ctl.abort() });
+        stopped = 'not stopped';
+      } catch (e) { stopped = e.name; }
+      const tw4 = r.posts.find((x) => x.key.endsWith('${id(4)}'));
+      return { opened: opened.filter((x) => /account|manifest/.test(x)).map((x) => x.split('/').pop()), threadOk: r.posts.find((x) => x.key.endsWith('${id(3)}')).cat, ok: r2.ok,
+        broken: p(31) && p(31).cat, long: p(32) && [p(32).text === note.replace('https://t.co/early1', 'https://example.com/ferry'), p(32).links.map((l) => l.url).join()],
+        twice: [r2.media.filter((m) => m.key === 'xm-1899').map((m) => m.path.split('/').pop()).join(), r2.report.missingFiles, p(33).media.join(), p(34).media.join()],
+        old: [old.ok, old.posts[0].media.length, old.media.length, old.report.notInBackup, old.report.missingFiles, old.posts[1].text, old.posts[1].title], stopped, reply: tw4.cat };
+    })()`);
+    expect(same(fixes.opened, ['manifest.js']) && fixes.threadOk === 'posts' && fixes.reply === 'reply', `account.js is opened, or the account is not known from manifest.js: ${JSON.stringify(fixes)}`);
+    expect(fixes.ok && fixes.broken === 'posts', `one broken entry stops the archive: ${JSON.stringify(fixes)}`);
+    expect(fixes.long && fixes.long[0] && fixes.long[1] === 'https://example.com/ferry', `a long post with a link early on: ${JSON.stringify(fixes.long)}`);
+    expect(same(fixes.twice, ['34-twice.jpg', 4, 'xm-1899', 'xm-1899']), `the same picture in two posts: ${JSON.stringify(fixes.twice)}`);
+    expect(same(fixes.old, [true, 0, 0, 1, 0, 'well done', 'Replying to @tunde_b']), `the older archive's pictures are on X's servers, not missing from the folder: ${JSON.stringify(fixes.old)}`);
+    expect(fixes.stopped === 'AbortError', `Cancel after the last file was read: ${fixes.stopped}`);
 
     // ── the engine: X's own layer, never a Facebook day, no photos layer
     const built = await b.ev(`(async () => {
@@ -224,6 +271,8 @@ async function check({ shots = null } = {}) {
     await shot('x-04-done');
     const after = await b.ev(`(() => { const D = __lifelineUndo.data(); const xs = D.events.filter((e) => e.source && e.source.kind === 'x'); return { days: xs.length, layers: [...new Set(xs.map((e) => D.layers.find((l) => l.id === e.layerId).name))], reply: (xs.find((e) => e.start === '2023-03-16') || {}).id }; })()`);
     expect(after.days === 8 && same(after.layers, ['X posts']), `after the import: ${JSON.stringify(after)}`);
+    const again = await b.ev(`__lifelineImport.run(__x.source(), { kind: 'x', categories: ['posts', 'instagram', 'reply'], dryRun: true })`);
+    expect(again.ok && again.plan.memories === 0 && again.plan.posts === 0, `a second import of the same archive would add: ${JSON.stringify(again.plan)}`);
     await b.ev(`document.querySelector('#fbDrawer [data-fbi="close"]')?.click(), 1`);
     await b.ev(`__lifelineDayLayer.show(Date.UTC(2023, 2, 10), Date.UTC(2023, 2, 22)), 1`);
     await b.waitFor(`document.querySelector('#lanes [data-ev="${after.reply}"]')`, 4000).catch(() => { throw new Error('the reply\'s day is not on the timeline'); });
@@ -238,8 +287,14 @@ async function check({ shots = null } = {}) {
     await b.ev(`__lifelineUndo.undo()`);
     expect((await b.ev(`__lifelineUndo.data().events.filter((e) => e.source && e.source.kind === 'x').length`)) === 0, 'Undo did not take the X import back');
 
-    // With no Facebook posts on the timeline, the ones Facebook sent to X start ticked.
-    await b.ev(`__lifelineUndo.change((d) => { d.events = d.events.filter((e) => e.id !== 'f1'); }, 'Delete'), 1`);
+    // With no Facebook posts on the timeline (Facebook photos don't count), the ones Facebook sent to X
+    // start ticked; with Instagram posts there, Instagram's start unticked and X would share Instagram's layers.
+    await b.ev(`__lifelineUndo.change((d) => {
+      const f = d.events.find((e) => e.id === 'f1');
+      f.source = { ...f.source, part: 'media' };
+      d.layers.push({ id: 'li', name: 'Instagram posts', icon: '💬', glyph: '', color: '#b5386e', kind: 'moment', from: 'instagram:posts' });
+      d.events.push({ id: 'i1', layerId: 'li', title: 'Swim', start: '2022-06-01', source: { kind: 'instagram', part: 'posts', day: '2022-06-01' }, posts: [{ id: 'q1', key: 'igp-x-1', time: '2022-06-01T10:00:00', cat: 'photos', title: '', text: 'Swim' }], notes: 'Swim', photos: [] });
+    }, 'Change'), 1`);
     await b.ev(`document.querySelector('#fbDrawer [data-fbi="close"]')?.click(), 1`);
     await b.click('#menuBtn');
     await b.click('#menu [data-act="social"]');
@@ -247,8 +302,11 @@ async function check({ shots = null } = {}) {
     await b.click('#fbDrawer [data-fbi="plat"][data-kind="x"]');
     await b.ev(`__lifelineImportScreen.files(__x.asFiles(${JSON.stringify(ROOT)}))`);
     await b.waitFor(`__lifelineImportScreen.state().step === 'choose' && __lifelineImportScreen.state().calc`, 8000).catch(async () => { throw new Error(`the X archive was not read again: ${JSON.stringify(await st())}`); });
-    const fbOn = await b.ev(`document.querySelector('#fbDrawer .fbi-kind input[value="facebook"]').checked`);
-    expect(fbOn && (await st()).calc.posts === 9, `with no Facebook posts on the timeline: ${fbOn} ${JSON.stringify((await st()).calc)}`);
+    const ticks = await b.ev(`[...document.querySelectorAll('#fbDrawer .fbi-kind input')].map((x) => x.value + ':' + x.checked).join()`);
+    expect(ticks === 'posts:true,facebook:true,instagram:false,reply:true,repost:false' && (await st()).calc.posts === 8, `with Facebook photos and Instagram posts on the timeline: ${ticks} ${JSON.stringify((await st()).calc)}`);
+    // Facebook has only photos there, so X would share Instagram's posts layer, and says so.
+    const shareWith = await b.ev(`[document.querySelector('#fbDrawer [data-fbi="lay-shared"]').textContent, (LLImport.findLayer(__lifelineUndo.data(), 'x', 'posts', true) || {}).id].join('|')`);
+    expect(shareWith === 'Shared with Instagram|li', `the layers choice with Facebook photos and Instagram posts: ${shareWith}`);
 
     expect(!b.errors.length, `the page reported errors: ${b.errors.join(' | ')}`);
   } finally {

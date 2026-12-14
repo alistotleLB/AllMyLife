@@ -6625,13 +6625,16 @@
     return h ? `${h}:${String(m).padStart(2, '0')}:${r}` : `${m}:${r}`;
   }
   // What kind of post it was, for the margin, in a few words.
+  // A reply, a repost or a post another platform shared says so even with pictures (X's).
+  const POST_KINDS_FIRST = { reply: 'You replied', repost: 'You reposted', facebook: 'Shared from Facebook', instagram: 'Shared from Instagram' };
   function postKind(p, nPhotos, nVideos) {
+    if (Object.prototype.hasOwnProperty.call(POST_KINDS_FIRST, p.cat)) return POST_KINDS_FIRST[p.cat];
     if (nPhotos || nVideos) {
       if (!nPhotos) return nVideos === 1 ? 'A video you posted' : 'Videos you posted';
       if (!nVideos) return nPhotos === 1 ? 'A photo you posted' : 'Photos you posted';
       return 'Photos and videos';
     }
-    return { status: 'You wrote', photos: 'You posted', link: 'A link you shared', reshare: 'You shared', checkin: 'You checked in', app: 'An app posted', review: 'You recommended', wall: 'On a friend’s page', reply: 'You replied', repost: 'You reposted', facebook: 'Shared from Facebook', instagram: 'Shared from Instagram' }[p.cat] || 'You posted';
+    return { status: 'You wrote', photos: 'You posted', link: 'A link you shared', reshare: 'You shared', checkin: 'You checked in', app: 'An app posted', review: 'You recommended', wall: 'On a friend’s page' }[p.cat] || 'You posted';
   }
   const upFirst = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
@@ -12465,7 +12468,7 @@
     Object.assign(FB, {
       records: rec, sum, K0: k0, K1: k1, pFirst: p0 === Infinity ? null : p0, pLast: p1 === -Infinity ? null : p1,
       maxP: Math.max(1, ...perP), maxM: Math.max(1, ...perM), busy, hasMedia: own.length > 0, vidsAll: vids,
-      kinds, cats: new Set(kinds.filter((c) => c.default && !(c.offWith && S.data.events.some((ev) => ev.source && ev.source.kind === c.offWith))).map((c) => c.key)), mode: 'all', from: k0, to: k1, keep: null, videos: true,
+      kinds, cats: new Set(kinds.filter((c) => c.default && !(c.offWith && S.data.events.some((ev) => ev.source && ev.source.kind === c.offWith && ev.source.part === 'posts'))).map((c) => c.key)), mode: 'all', from: k0, to: k1, keep: null, videos: true,
       calc: null, free: null, allIn: false, state: '', step: 'choose', prevView: FB.prevView || { ...S.view },
     });
     const all = await runImport(FB.source, { records: rec, dryRun: true, categories: 'all', kind: FB.kind });
@@ -12599,11 +12602,12 @@
   }
   // Shared or own layers: offered once two platforms are in play (an Instagram or X import, their
   // memories already in, or layers already shared). The words below say where it goes (fbiFill).
-  // "Shared with" names Facebook, whose layers the others join; on a Facebook import, the first
-  // other platform already on the timeline.
+  // "Shared with" names the platform whose posts layer this one would join: the first other one with
+  // posts on the timeline, in FBI_KINDS order (as LLImport.findLayer ranks them), else Facebook
+  // (Instagram on a Facebook import).
   function fbiLayersHtml() {
-    const has = (k) => S.data.events.some((ev) => ev.source && ev.source.kind === k);
-    const other = FB.kind !== 'facebook' ? 'facebook' : FBI_KINDS.find((k) => k !== 'facebook' && has(k)) || 'instagram';
+    const has = (k) => S.data.events.some((ev) => ev.source && ev.source.kind === k && ev.source.part === 'posts');
+    const other = FBI_KINDS.find((k) => k !== FB.kind && has(k)) || (FB.kind !== 'facebook' ? 'facebook' : 'instagram');
     const show = FB.kind !== 'facebook' || FB.shared || has(other);
     if (!show) return '';
     return `<div class="fbi-sep tight"></div><div class="fbi-lay"><h3 id="fbiLayH">Layers</h3>
