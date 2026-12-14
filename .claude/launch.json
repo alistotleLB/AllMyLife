@@ -12,6 +12,12 @@
         "LIFELINE_PORT": "4748",
         "LIFELINE_DATA_DIR": ".preview-data"
       }
+    },
+    {
+      "name": "song-mockups",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "http.server", "4790", "--bind", "127.0.0.1", "--directory", "docs/mockups/song-search"],
+      "port": 4790
     }
   ]
 }
