@@ -60,7 +60,7 @@ It was made by a TV producer who spends his days on edit timelines and wanted on
 - **See where life took you.** Your map pins every place you've added, from home towns to weekend trips.
 - **Feel the scale of it.** Life in numbers shows your life in weeks, where the time went, and your busiest years.
 - **Take a picture of your whole life.** Snapshot makes one image you can print, frame or send to someone.
-- **Bring in your Facebook and Instagram years.** Import from Facebook or Instagram adds your posts, photos, videos and stories from a backup, and each day reads like a diary page.
+- **Bring in your Facebook, Instagram and X years.** ⋯ → Import from social media adds your posts, photos, videos and stories from a Facebook, Instagram or X (Twitter) backup, and each day reads like a diary page.
 - **Look back on this day.** On this day shows what happened on today's date in earlier years, right beside your timeline.
 - **Add the soundtrack.** Find the songs that go with a memory as you type, and see them all in Your music.
 - **Watch it back.** Play turns your life, a chapter or a friendship into a slideshow.
