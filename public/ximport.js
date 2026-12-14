@@ -23,15 +23,17 @@
  *
  * Times are written in UTC ("Wed Oct 10 20:19:24 +0000 2018") and turned into this computer's time.
  * Every post goes on the posts layer with its own photos and videos (postOnly): X has no stories.
- * A post Facebook sent to X (its source is Facebook) is a kind of its own, "Shared from Facebook".
+ * A post Facebook or Instagram sent to X (its source names that app) is a kind of its own, "Shared from …".
  */
 'use strict';
 (() => {
   const CATEGORIES = Object.freeze([
     Object.freeze({ key: 'posts', label: 'Your posts', hint: 'What you posted, threads included, with its photos and videos', default: true }),
-    // Facebook's old "share to Twitter" setting posted a copy of a Facebook post on X. Ticked unless
-    // Facebook posts are already on the timeline (offWith: the import screen reads it).
+    // Facebook's old "share to Twitter" setting posted a copy of a Facebook post on X, and Instagram's
+    // did the same. Ticked unless that platform's posts are already on the timeline (offWith: the
+    // import screen reads it).
     Object.freeze({ key: 'facebook', label: 'Shared from Facebook', hint: 'Posts Facebook also put on X for you. They may already be on your timeline from your Facebook backup.', default: true, offWith: 'facebook' }),
+    Object.freeze({ key: 'instagram', label: 'Shared from Instagram', hint: 'Posts Instagram also put on X for you. They may already be on your timeline from your Instagram backup.', default: true, offWith: 'instagram' }),
     Object.freeze({ key: 'reply', label: 'Replies to others', hint: 'What you wrote in reply to other people’s posts', default: true }),
     Object.freeze({ key: 'repost', label: 'Reposts', hint: 'Other people’s posts you reposted (retweets)', default: false }),
   ]);
@@ -191,16 +193,20 @@
     const toName = String(tw.in_reply_to_screen_name || '');
     const self = (me.id && toId === me.id) || (me.name && lower(toName) === lower(me.name));
     if ((toId || toName) && !self) return { cat: 'reply', title: /^[A-Za-z0-9_]{1,15}$/.test(toName) ? `Replying to @${toName}` : 'A reply', cut: 0 };
-    if (fromFacebook(tw)) return { cat: 'facebook', title: '', cut: 0 };
+    const app = sentBy(tw);
+    if (app) return { cat: app, title: '', cut: 0 };
     return { cat: 'posts', title: '', cut: 0 };
   }
-  // The app that sent a post, as X writes it: <a href="http://www.facebook.com/twitter" …>Facebook</a>.
-  // Only read as text, never as markup.
-  function fromFacebook(tw) {
+  // The platform whose share-to-X setting sent a post ('facebook', 'instagram' or ''), from the app
+  // X names for it: <a href="http://www.facebook.com/twitter" …>Facebook</a>. Only read as text, never as markup.
+  function sentBy(tw) {
     const s = String(tw.source || '');
     const href = (/href="([^"]*)"/i.exec(s) || [])[1] || '';
     const name = s.replace(/<[^>]*>/g, '').trim();
-    return /^https?:\/\/(www\.)?facebook\.com(\/|$)/i.test(href) || /^facebook$/i.test(name);
+    for (const k of ['facebook', 'instagram']) {
+      if (new RegExp(`^https?://(www\\.)?${k}\\.com(/|$)`, 'i').test(href) || new RegExp(`^${k}$`, 'i').test(name)) return k;
+    }
+    return '';
   }
   // A post's photos and videos, as file names to look for in the media folder (best first).
   function mediaNames(tw, id) {

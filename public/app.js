@@ -6631,7 +6631,7 @@
       if (!nVideos) return nPhotos === 1 ? 'A photo you posted' : 'Photos you posted';
       return 'Photos and videos';
     }
-    return { status: 'You wrote', photos: 'You posted', link: 'A link you shared', reshare: 'You shared', checkin: 'You checked in', app: 'An app posted', review: 'You recommended', wall: 'On a friend’s page', reply: 'You replied', repost: 'You reposted', facebook: 'Shared from Facebook' }[p.cat] || 'You posted';
+    return { status: 'You wrote', photos: 'You posted', link: 'A link you shared', reshare: 'You shared', checkin: 'You checked in', app: 'An app posted', review: 'You recommended', wall: 'On a friend’s page', reply: 'You replied', repost: 'You reposted', facebook: 'Shared from Facebook', instagram: 'Shared from Instagram' }[p.cat] || 'You posted';
   }
   const upFirst = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 

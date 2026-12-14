@@ -66,6 +66,8 @@ const TWEETS = [
   tweet(9, 'Tue Mar 14 12:00:00 +0000 2023', 'The ferry https://t.co/m9', { extended_entities: { media: [photo(9, 9, 1)] } }),
   // Sent to X by Facebook's "share to Twitter" setting.
   tweet(10, 'Mon Mar 13 12:00:00 +0000 2023', 'Lunch by the lagoon http://fb.me/1abcDEF', { source: '<a href="http://www.facebook.com/twitter" rel="nofollow">Facebook</a>' }),
+  // …and by Instagram's.
+  tweet(11, 'Sun Mar 12 12:00:00 +0000 2023', 'Sunset at Elegushi https://t.co/ig11', { source: '<a href="http://instagram.com" rel="nofollow">Instagram</a>', entities: { hashtags: [], symbols: [], user_mentions: [], urls: [{ url: 'https://t.co/ig11', expanded_url: 'https://www.instagram.com/p/AbCdEf/', display_url: 'instagram.com/p/AbCdEf/' }] } }),
 ];
 const D = 'data/';
 const js = (name, list) => `window.YTD.${name}.part0 = ${JSON.stringify(list, null, 2)}`;
@@ -128,8 +130,8 @@ async function check({ shots = null } = {}) {
     const r = await b.ev(`__x.read().then((r) => JSON.parse(JSON.stringify(r)))`);
     expect(r.ok && r.report.pages.length === 1 && r.report.edits === 1 && r.report.longPosts === 1, `the made-up archive gave ${r.problem || JSON.stringify(r.report)}`);
     const by = Object.fromEntries(r.posts.map((p) => [p.key.slice(-2), p]));
-    expect(same(r.posts.map((p) => p.key.slice(-2)), ['10', '09', '03', '04', '05', '06', '02', '01', '08']), `posts in time order, one per edited post: ${r.posts.map((p) => p.key)}`);
-    expect(same(r.posts.map((p) => p.cat), ['facebook', 'posts', 'posts', 'reply', 'repost', 'posts', 'posts', 'posts', 'posts']), `kinds: a thread is yours, one Facebook sent is its own kind, a reply to someone else and a repost aren't: ${r.posts.map((p) => p.cat)}`);
+    expect(same(r.posts.map((p) => p.key.slice(-2)), ['11', '10', '09', '03', '04', '05', '06', '02', '01', '08']), `posts in time order, one per edited post: ${r.posts.map((p) => p.key)}`);
+    expect(same(r.posts.map((p) => p.cat), ['instagram', 'facebook', 'posts', 'posts', 'reply', 'repost', 'posts', 'posts', 'posts', 'posts']), `kinds: a thread is yours, one Facebook or Instagram sent is its own kind, a reply to someone else and a repost aren't: ${r.posts.map((p) => p.cat)}`);
     // UTC into Lagos time, across midnight.
     const swim = by['01'];
     expect(swim.time === '2024-01-01T00:30:00' && swim.day === '2024-01-01' && swim.key === `xp-${id(1)}`, `11:30 PM UTC on 31 December is ${swim.time} in Lagos`);
@@ -158,7 +160,7 @@ async function check({ shots = null } = {}) {
     expect(same(problems, ['no-backup', 'unreadable', 'dates', 1, 'Old times & good', '2012-05-01T11:00:00']), `no archive, a file cut short, undated posts, the older archive: ${JSON.stringify(problems)}`);
     // Two copies in one folder: every post once.
     const twice = await b.ev(`(async () => { const r = await LLX.read(LLImport.folderSource([...__x.asFiles('a/'), ...__x.asFiles('b/')])); return [r.ok, r.posts.length, r.report.merged]; })()`);
-    expect(same(twice, [true, 9, 9]), `two copies of the archive: ${JSON.stringify(twice)}`);
+    expect(same(twice, [true, 10, 10]), `two copies of the archive: ${JSON.stringify(twice)}`);
 
     // ── the engine: X's own layer, never a Facebook day, no photos layer
     const built = await b.ev(`(async () => {
@@ -173,8 +175,8 @@ async function check({ shots = null } = {}) {
       return { cats: [...new Set(f.posts.map((p) => p.cat))].sort(), posts: lay(made.layerIds.posts).name, from: lay(made.layerIds.posts).from, media: made.layerIds.media, layers: data.layers.length, fb: data.events.find((e) => e.id === 'f1').posts.length,
         days: xs.length, tags: [...new Set(xs.flatMap((e) => e.tags))], newYear: xs.filter((e) => e.start === '2024-01-01').map((e) => [e.source.part, e.title, e.posts.length, e.photos.length]) };
     })()`);
-    expect(same(built.cats, ['facebook', 'posts', 'reply']) && built.posts === 'X posts' && built.from === 'x:posts' && !built.media && built.layers === 3 && built.fb === 1, `X's layer, with reposts left out by default: ${JSON.stringify(built)}`);
-    expect(built.days === 8 && same(built.tags, ['X']) && same(built.newYear, [['posts', 'First swim of the year at Tarkwa Bay & it was…', 1, 2]]), `the X days: ${JSON.stringify(built)}`);
+    expect(same(built.cats, ['facebook', 'instagram', 'posts', 'reply']) && built.posts === 'X posts' && built.from === 'x:posts' && !built.media && built.layers === 3 && built.fb === 1, `X's layer, with reposts left out by default: ${JSON.stringify(built)}`);
+    expect(built.days === 9 && same(built.tags, ['X']) && same(built.newYear, [['posts', 'First swim of the year at Tarkwa Bay & it was…', 1, 2]]), `the X days: ${JSON.stringify(built)}`);
 
     // ── the screen: ⋯ → Import from social media…, then X
     const shot = async (name) => {
@@ -200,13 +202,14 @@ async function check({ shots = null } = {}) {
     const s1 = await st();
     expect(s1.kind === 'x' && (await text('#fbiTitle')) === 'Bring in your X posts', `an X archive in the Facebook drawer: ${JSON.stringify(s1)}`);
     const kinds = await b.ev(`[...document.querySelectorAll('#fbDrawer .fbi-kind')].map((k) => k.querySelector('.nm').textContent + ':' + k.querySelector('input').checked + ':' + k.querySelector('.n').textContent)`);
-    // Facebook posts are on the timeline already, so the ones Facebook sent to X start unticked.
-    expect(same(kinds, ['Your posts:true:6', 'Shared from Facebook:false:1', 'Replies to others:true:1', 'Reposts:false:1']), `the kinds: ${JSON.stringify(kinds)}`);
-    expect(s1.calc.posts === 7 && s1.calc.media === 0, `what will be added: ${JSON.stringify(s1.calc)}`);
+    // Facebook posts are on the timeline already, so the ones Facebook sent to X start unticked;
+    // Instagram's aren't, so the ones it sent start ticked.
+    expect(same(kinds, ['Your posts:true:6', 'Shared from Facebook:false:1', 'Shared from Instagram:true:1', 'Replies to others:true:1', 'Reposts:false:1']), `the kinds: ${JSON.stringify(kinds)}`);
+    expect(s1.calc.posts === 8 && s1.calc.media === 0, `what will be added: ${JSON.stringify(s1.calc)}`);
     await b.click('#fbDrawer .fbi-kind:has(input[value="facebook"])');
-    expect((await st()).calc.posts === 8, `Shared from Facebook ticked: ${JSON.stringify((await st()).calc)}`);
+    expect((await st()).calc.posts === 9, `Shared from Facebook ticked: ${JSON.stringify((await st()).calc)}`);
     await b.click('#fbDrawer .fbi-kind:has(input[value="facebook"])');
-    expect((await st()).calc.posts === 7, `Shared from Facebook unticked again: ${JSON.stringify((await st()).calc)}`);
+    expect((await st()).calc.posts === 8, `Shared from Facebook unticked again: ${JSON.stringify((await st()).calc)}`);
     const lanes = await text('#lanes');
     expect(lanes.includes('X posts') && !lanes.includes('X photos'), 'the preview layer is not X posts alone');
     const lay0 = await b.ev(`[...document.querySelectorAll('#fbDrawer [data-fbi^="lay-"]')].map((x) => x.textContent + ':' + x.getAttribute('aria-checked')).join('|')`);
@@ -217,10 +220,10 @@ async function check({ shots = null } = {}) {
     await b.click('#fbiGo');
     await b.waitFor(`__lifelineImportScreen.state().step === 'done'`, 30000).catch(async () => { throw new Error(`the import did not finish: ${JSON.stringify(await st())} ${await text('#fbDrawer .fbi-body')}`); });
     const done = await text('#fbiDoneHead');
-    expect(done === 'Added 7 posts on 7 days and 2 photos.', `Done says “${done}” / “${await text('#fbiDoneLines')}”`);
+    expect(done === 'Added 8 posts on 8 days and 2 photos.', `Done says “${done}” / “${await text('#fbiDoneLines')}”`);
     await shot('x-04-done');
     const after = await b.ev(`(() => { const D = __lifelineUndo.data(); const xs = D.events.filter((e) => e.source && e.source.kind === 'x'); return { days: xs.length, layers: [...new Set(xs.map((e) => D.layers.find((l) => l.id === e.layerId).name))], reply: (xs.find((e) => e.start === '2023-03-16') || {}).id }; })()`);
-    expect(after.days === 7 && same(after.layers, ['X posts']), `after the import: ${JSON.stringify(after)}`);
+    expect(after.days === 8 && same(after.layers, ['X posts']), `after the import: ${JSON.stringify(after)}`);
     await b.ev(`document.querySelector('#fbDrawer [data-fbi="close"]')?.click(), 1`);
     await b.ev(`__lifelineDayLayer.show(Date.UTC(2023, 2, 10), Date.UTC(2023, 2, 22)), 1`);
     await b.waitFor(`document.querySelector('#lanes [data-ev="${after.reply}"]')`, 4000).catch(() => { throw new Error('the reply\'s day is not on the timeline'); });
@@ -245,7 +248,7 @@ async function check({ shots = null } = {}) {
     await b.ev(`__lifelineImportScreen.files(__x.asFiles(${JSON.stringify(ROOT)}))`);
     await b.waitFor(`__lifelineImportScreen.state().step === 'choose' && __lifelineImportScreen.state().calc`, 8000).catch(async () => { throw new Error(`the X archive was not read again: ${JSON.stringify(await st())}`); });
     const fbOn = await b.ev(`document.querySelector('#fbDrawer .fbi-kind input[value="facebook"]').checked`);
-    expect(fbOn && (await st()).calc.posts === 8, `with no Facebook posts on the timeline: ${fbOn} ${JSON.stringify((await st()).calc)}`);
+    expect(fbOn && (await st()).calc.posts === 9, `with no Facebook posts on the timeline: ${fbOn} ${JSON.stringify((await st()).calc)}`);
 
     expect(!b.errors.length, `the page reported errors: ${b.errors.join(' | ')}`);
   } finally {
