@@ -127,6 +127,7 @@
     if (/^tweets?(-part\d+)?\.js$/.test(name)) return { path, kind: 'tweets', order: 0, n: +((/part(\d+)/.exec(name) || [])[1] || 0), root: parts.slice(0, -1).join('/') };
     if (/^\d{4}_\d\d\.js$/.test(name) && dir === 'tweets' && lower(parts[parts.length - 3] || '') === 'js') return { path, kind: 'grailbird', order: 1, n: +name.slice(0, 4) * 12 + +name.slice(5, 7), root: parts.slice(0, -3).join('/') };
     if (/^note-tweet(-part\d+)?\.js$/.test(name)) return { path, kind: 'notes', order: 2, n: 0, root: parts.slice(0, -1).join('/') };
+    if (name === 'user_details.js' && dir === 'js') return { path, kind: 'manifest', order: 3, n: 0, root: parts.slice(0, -2).join('/'), grail: true };
     if (name === 'manifest.js') return { path, kind: 'manifest', order: 3, n: 0, root: parts.slice(0, -1).join('/') };
     if (name === 'account.js') return { path, kind: 'account', order: 4, n: 0, root: parts.slice(0, -1).join('/') };
     return null;
@@ -220,7 +221,9 @@
     return '';
   }
   // A post's photos and videos, as file names to look for in the media folder (best first).
-  function mediaNames(tw, id) {
+  // ids: the post's id first, then its other versions' (an edited post's files may carry either).
+  function mediaNames(tw, ids) {
+    const id = ids[0];
     const ext = arr((tw.extended_entities || {}).media);
     const list = (ext.length ? ext : arr((tw.entities || {}).media)).filter((m) => m && typeof m === 'object');
     return list.map((m) => {
@@ -230,11 +233,12 @@
         names = arr(m.video_info.variants)
           .filter((v) => v && /mp4/i.test(String(v.content_type || '')) && typeof v.url === 'string')
           .sort((a, b) => (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0))
-          .map((v) => `${id}-${baseName(v.url)}`);
+          .map((v) => baseName(v.url));
       }
-      if (!video) names = [`${id}-${baseName(m.media_url_https || m.media_url)}`];
+      if (!video) names = [baseName(m.media_url_https || m.media_url)];
+      names = names.filter(Boolean).flatMap((n) => ids.map((v) => `${v}-${n}`));
       const mid = idOf(m.id_str || m.id);
-      return { key: mid ? `xm-${mid}` : `xm-h${hash(`${id}|${names[0] || ''}`)}`, type: video ? 'video' : 'photo', names: names.filter((n) => !n.endsWith('-')) };
+      return { key: mid ? `xm-${mid}` : `xm-h${hash(`${id}|${names[0] || ''}`)}`, type: video ? 'video' : 'photo', names };
     });
   }
   // A place: GeoJSON's [longitude, latitude].
@@ -298,9 +302,11 @@
           continue; // a side file that can't be read only loses what it adds
         }
         if (f.kind === 'manifest' || f.kind === 'account') {
-          const a = (list[0] && (f.kind === 'manifest' ? list[0].userInfo : list[0].account)) || {};
-          me.id = me.id || idOf(a.accountId);
-          const name = f.kind === 'manifest' ? a.userName : a.username;
+          // manifest.js: userInfo { accountId, userName }; account.js: account { accountId, username };
+          // the older archive's js/user_details.js: { id, screen_name }.
+          const a = (list[0] && (f.grail ? list[0] : f.kind === 'manifest' ? list[0].userInfo : list[0].account)) || {};
+          me.id = me.id || idOf(f.grail ? a.id : a.accountId);
+          const name = f.grail ? a.screen_name : f.kind === 'manifest' ? a.userName : a.username;
           me.name = me.name || (/^[A-Za-z0-9_]{1,15}$/.test(name || '') ? name : '');
         } else if (f.kind === 'notes') {
           for (const x of list) {
@@ -328,6 +334,7 @@
         }
       }
       const have = new Set(all.map((x) => x.id));
+      const byId = new Map(all.map((x) => [x.id, x.tw]));
       const chainOf = (tw) => {
         const ei = tw.edit_info || {};
         const ids = arr((ei.initial || (ei.edit && ei.edit.editControlInitial) || {}).editTweetIds).map(idOf).filter(Boolean);
@@ -370,7 +377,10 @@
         const { tw, id, page } = all[i];
         if (i % 500 === 0) stopIfCancelled();
         if (stale.has(id)) continue;
-        const ms = parseTime(tw.created_at);
+        // An edited post is dated when it was first posted, not when it was last edited.
+        const firstTw = firstOf.has(id) ? byId.get(firstOf.get(id)) : null;
+        const msLast = parseTime(tw.created_at);
+        const ms = (firstTw && parseTime(firstTw.created_at)) ?? msLast;
         const when = ms == null ? null : clockAt(ms, zone);
         if (!when) {
           report.undated++;
@@ -386,10 +396,12 @@
         seen.add(key);
         // A post longer than 280 characters: its whole words are in note-tweet.js, written within a
         // few seconds of it and starting the same way.
-        const short = norm(unescape(String(tw.full_text || '').replace(/https:\/\/t\.co\/\w+/g, ''))).replace(/…$/, '').slice(0, 60);
+        const range = arr(tw.display_text_range).map(Number);
+        const shown = range[0] > 0 && range[0] < 400 ? Array.from(String(tw.full_text || '')).slice(range[0]).join('') : String(tw.full_text || '');
+        const short = norm(unescape(shown.replace(/https:\/\/t\.co\/\w+/g, ''))).replace(/…$/, '').replace(/^(@[A-Za-z0-9_]{1,15} )+/, '').slice(0, 60);
         const grail = page.kind === 'grailbird';
         const bare = (t) => norm(unescape(String(t || '').replace(/https:\/\/t\.co\/\w+/g, '')));
-        const note = short.length >= 10 ? notes.find((n) => !n.used && Math.abs(n.at - ms) <= 5000 && bare(n.text).startsWith(short.slice(0, 40))) : null;
+        const note = short.length >= 10 ? notes.find((n) => !n.used && bare(n.text).replace(/^(@[A-Za-z0-9_]{1,15} )+/, '').startsWith(short.slice(0, 40)) && [ms, msLast].some((t) => Math.abs(n.at - t) <= 5000)) : null;
         if (note) {
           note.used = true;
           report.longPosts++;
@@ -402,7 +414,7 @@
         const to = String(tw.in_reply_to_screen_name || '');
         if (/^[A-Za-z0-9_]{1,15}$/.test(to) && lower(text).startsWith(`@${lower(to)} `)) text = tidy(text.slice(to.length + 2));
         const keys = [];
-        for (const m of mediaNames(tw, id)) {
+        for (const m of mediaNames(tw, [id, ...[...firstOf.entries()].filter(([v, f]) => f === firstOf.get(id) && v !== id).map(([v]) => v)])) {
           const file = m.names.map((n) => media.get(n)).find(Boolean) || null;
           // The older archive (before 2018) never held pictures: they are only on X's servers.
           if (grail && !file) {

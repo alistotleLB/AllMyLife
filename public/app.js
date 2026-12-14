@@ -12277,7 +12277,8 @@
     }
     const plats = FBI_KINDS.map((k) => {
       const on = FB.kind === k;
-      const logo = window.LLPlatforms ? LLPlatforms.platform(k).icon : '';
+      // Today's logo (X's, not the bird it had before 2023).
+      const logo = window.LLPlatforms ? LLPlatforms.platform(k, new Date().toISOString()).icon : '';
       return `<button type="button" role="radio" class="${on ? 'on' : ''}" data-fbi="plat" data-kind="${k}" aria-checked="${on}" tabindex="${on || (!FB.kind && k === FBI_KINDS[0]) ? 0 : -1}">${logo}<span>${LLImport.platform(k).name}</span></button>`;
     }).join('');
     const steps = FB.kind
@@ -12602,16 +12603,18 @@
   }
   // Shared or own layers: offered once two platforms are in play (an Instagram or X import, their
   // memories already in, or layers already shared). The words below say where it goes (fbiFill).
-  // "Shared with" names the platform whose posts layer this one would join: the first other one with
+  // "Shared with" names the platforms whose posts would share the layers with this one: the others with
   // posts on the timeline, in FBI_KINDS order (as LLImport.findLayer ranks them), else Facebook
   // (Instagram on a Facebook import).
   function fbiLayersHtml() {
     const has = (k) => S.data.events.some((ev) => ev.source && ev.source.kind === k && ev.source.part === 'posts');
-    const other = FBI_KINDS.find((k) => k !== FB.kind && has(k)) || (FB.kind !== 'facebook' ? 'facebook' : 'instagram');
+    const others = FBI_KINDS.filter((k) => k !== FB.kind && has(k));
+    const other = others[0] || (FB.kind !== 'facebook' ? 'facebook' : 'instagram');
     const show = FB.kind !== 'facebook' || FB.shared || has(other);
     if (!show) return '';
+    const withNames = andList((others.length ? others : [other]).map((k) => LLImport.platform(k).name));
     return `<div class="fbi-sep tight"></div><div class="fbi-lay"><h3 id="fbiLayH">Layers</h3>
-      <div class="seg" role="radiogroup" aria-labelledby="fbiLayH"><button type="button" role="radio" data-fbi="lay-own">Own layers</button><button type="button" role="radio" data-fbi="lay-shared">Shared with ${LLImport.platform(other).name}</button></div></div>
+      <div class="seg" role="radiogroup" aria-labelledby="fbiLayH"><button type="button" role="radio" data-fbi="lay-own">Own layers</button><button type="button" role="radio" data-fbi="lay-shared">Shared with ${esc(withNames)}</button></div></div>
       <p class="fbi-hint" id="fbiLayS"></p>`;
   }
   function fbiChooseHtml() {
