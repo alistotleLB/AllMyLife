@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /*
  * Songs in memories: Apple's song search through LifeLine's server, the one search box in the memory form,
- * Undo, saving and reopening, the card, the music note on the timeline, Your music, and the quiet ISRC
+ * Undo, saving and reopening, the card, the music note on the timeline, Your library, and the quiet ISRC
  * lookup. Never goes online: a local stub stands in for Apple and MusicBrainz (LIFELINE_SONGS_API), and
  * Apple's covers are blocked in the test browser.
  *
  *   node tests/songs.cjs                 or   npm test -- --only songs
- *   node tests/songs.cjs --shots <dir>   also save pictures of the form, the card and Your music
+ *   node tests/songs.cjs --shots <dir>   also save pictures of the form, the card and Your library
  *
  * Exports check({ shots }), which resolves, or throws an Error with a plain-English message.
  */
@@ -363,6 +363,7 @@ async function app(api, shots) {
     const nEv = await b.ev(`__lifelineUndo.data().events.length`);
     const nSongs = await b.ev(`__lifelineUndo.data().songs.length`);
     await b.click('#addBtn');
+    await b.click('#ctxMenu [data-ci="0"]'); // Add memory's menu: Memory
     await b.waitFor(`document.querySelector('#popover form.ev-form')`, 4000);
     await search('paper lanterns');
     await b.waitFor(`document.querySelectorAll('[data-media-results] .song-row').length === 3`, 4000).catch(async () => { throw new Error(`a new memory's song search found nothing (${await status()})`); });
@@ -377,7 +378,7 @@ async function app(api, shots) {
     await b.waitFor(`document.querySelector('#popover').hidden`, 3000).catch(() => { throw new Error('Esc did not close the new memory form'); });
     expect((await b.ev(`__lifelineUndo.data().events.length`)) === nEv && (await b.ev(`__lifelineUndo.data().songs.length`)) === nSongs, 'a new memory with no name that was closed left a memory or a song behind');
 
-    // 8. Reopen: the songs are still there, on the card, as a note on the mark, and in Your music.
+    // 8. Reopen: the songs are still there, on the card, as a note on the mark, and in Your library.
     await b.reload();
     await b.waitFor(`window.__lifelineUndo && document.querySelectorAll('#lanes [data-ev]').length > 5`, 10000);
     await sleep(300);
@@ -392,18 +393,18 @@ async function app(api, shots) {
       await b.shot(path.join(shots, 'songs-3-card.png'));
     }
     await b.ev(`document.querySelector('#popover [data-close]').click()`);
+    // Your library (it replaced Your music): the three songs, each with its memory; its find box narrows them.
     await b.click('#menuBtn');
-    await b.click('#menu [data-act="music"]');
-    await b.waitFor(`document.querySelector('.music-lib .ml-song')`, 3000).catch(() => { throw new Error('Your music shows no songs'); });
-    const lib = await b.ev(`({ sub: document.querySelector('.ml-sub').textContent, n: document.querySelectorAll('.ml-song').length, mem: document.querySelector('.ml-mem span').textContent })`);
-    expect(lib.n === 3 && lib.sub === '3 songs in 1 memory, in the order they come in your life.' && lib.mem === target.title, `Your music reads ${JSON.stringify(lib)}`);
-    await b.click('[data-ml-details]');
-    expect(await b.ev(`[...document.querySelectorAll('.ml-ids dd')].some((x) => x.textContent === '${ISRC}')`), 'Show saved details does not show the ISRC');
-    await b.ev(`(() => { const q = document.querySelector('[data-ml-q]'); q.value = 'grandma'; q.dispatchEvent(new Event('input')); return 1; })()`);
-    expect(await b.ev(`document.querySelectorAll('.ml-song').length === 1`), 'finding a song in Your music did not narrow the list');
+    await b.click('[data-act="library"]');
+    await b.waitFor(`!document.querySelector('#libPanel').hidden && document.querySelectorAll('#libPanel [data-lib-item^="s:"]').length === 3`, 3000).catch(() => { throw new Error('Your library does not show the three songs'); });
+    expect(await b.ev(`[...document.querySelectorAll('#libPanel .lib-item')].every((li) => li.querySelector('.ml-mem span').textContent === ${JSON.stringify(target.title)})`), 'a song in Your library does not show its memory');
+    expect(await b.ev(`__lifelineUndo.data().songs.some((x) => x.ids.isrc === '${ISRC}')`), 'the ISRC was not saved');
+    await b.ev(`(() => { const q = document.querySelector('[data-lib-q]'); q.value = 'grandma'; q.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+    expect(await b.ev(`document.querySelectorAll('#libPanel .lib-item').length === 1`), 'finding a song in Your library did not narrow the list');
     if (shots) await b.shot(path.join(shots, 'songs-4-music.png'));
-    await b.click('.ml-mem');
-    await b.waitFor(`document.querySelector('#modal').hidden`, 3000).catch(() => { throw new Error('clicking a memory in Your music did not close it'); });
+    await b.click('[data-lib-close]');
+    await b.waitFor(`document.querySelector('#libPanel').hidden`, 3000).catch(() => { throw new Error('Your library did not close'); });
+    expect(await b.ev(`!document.querySelector('#menu [data-act="music"]')`), 'the menu still has Your music');
 
     // 9. The search box finds memories by their songs.
     await b.click('#search');

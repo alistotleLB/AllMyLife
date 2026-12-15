@@ -6,7 +6,7 @@
  *   npm test -- --only server        one check (syntax, server, tidy, storage, missing, safety, undo, tour, flags,
  *                                    add, memform, dates, drag, undokeys, unsaved, keyboard, view, focus, search, startover, backup,
  *                                    reader, media, import, daysheet, daylayer, importscreen, instagram, x, desktop, health, dblclick, card, photoimport,
- *                                    bigsave, songs, titles, onthisday, scrub)
+ *                                    bigsave, songs, titles, items, onthisday, scrub)
  *   node tests/import-reader.cjs     the Facebook reader, the media server and the import also run alone
  *   node tests/server-media.cjs      (import-flow.cjs --alone skips the part that needs the fixture)
  *   node tests/import-flow.cjs
@@ -14,6 +14,7 @@
  *   node tests/import-x.cjs           the X (Twitter) reader, layer and screen
  *   node tests/songs.cjs [--shots <dir>]  songs in memories, against a local stub of Apple and MusicBrainz
  *   node tests/titles.cjs [--shots <dir>] movies, series and games, and Your library, against a stub of TMDB and RAWG
+ *   node tests/items.cjs [--shots <dir>]  movies, series, songs and games on their own, against the same stub
  *   npm test -- --only tour --shots <folder>
  *                                    also save a picture of each tour step
  *   npm test -- --built              run the desktop check on the built app
@@ -43,7 +44,7 @@ function expect(cond, msg) {
 
 // ---------- syntax ----------
 async function syntax() {
-  for (const f of ['server.js', 'electron/main.cjs', 'electron/preload.cjs', 'electron/quiet.cjs', 'electron/storage.cjs', 'electron/health.cjs', 'public/app.js', 'public/fbimport.js', 'public/igimport.js', 'public/ximport.js', 'public/import.js', 'public/platforms.js', 'public/songs.js', 'public/titles.js', 'scripts/publish.cjs', 'tools/make-fb-fixture.cjs', 'tools/make-fb-stress.cjs', 'tools/stress-import.cjs', 'tools/bench-save.cjs', 'tools/bench-page.cjs', 'tests/browser.cjs', 'tests/edge.cjs', 'tests/import-reader.cjs', 'tests/server-media.cjs', 'tests/import-flow.cjs', 'tests/day-sheet.cjs', 'tests/day-layer.cjs', 'tests/import-screen.cjs', 'tests/import-instagram.cjs', 'tests/import-x.cjs', 'tests/songs.cjs', 'tests/titles.cjs', 'tools/screenshot-shots.cjs']) {
+  for (const f of ['server.js', 'electron/main.cjs', 'electron/preload.cjs', 'electron/quiet.cjs', 'electron/storage.cjs', 'electron/health.cjs', 'public/app.js', 'public/fbimport.js', 'public/igimport.js', 'public/ximport.js', 'public/import.js', 'public/platforms.js', 'public/songs.js', 'public/titles.js', 'scripts/publish.cjs', 'tools/make-fb-fixture.cjs', 'tools/make-fb-stress.cjs', 'tools/stress-import.cjs', 'tools/bench-save.cjs', 'tools/bench-page.cjs', 'tests/browser.cjs', 'tests/edge.cjs', 'tests/import-reader.cjs', 'tests/server-media.cjs', 'tests/import-flow.cjs', 'tests/day-sheet.cjs', 'tests/day-layer.cjs', 'tests/import-screen.cjs', 'tests/import-instagram.cjs', 'tests/import-x.cjs', 'tests/songs.cjs', 'tests/titles.cjs', 'tests/items.cjs', 'tools/screenshot-shots.cjs']) {
     execFileSync(process.execPath, ['--check', path.join(ROOT, f)], { stdio: 'pipe' });
   }
   // Two functions with the same name in one scope pass --check, but the later one silently replaces the
@@ -1193,12 +1194,14 @@ async function addFlow() {
     const before = await memoryCount(b);
     // Opening the form and closing it with nothing typed adds nothing.
     await b.click('#addBtn');
+    await b.click('#ctxMenu [data-ci="0"]'); // Add memory's menu: Memory
     await b.waitFor(`document.querySelector('#popover form.ev-form')`, 4000).catch(() => { throw new Error('"Add" did not open the memory form'); });
     await b.key('Escape');
     await b.waitFor(`!document.querySelector('#popover form.ev-form')`, 3000).catch(() => { throw new Error('Esc did not close an empty memory form'); });
     expect((await memoryCount(b)) === before, 'an empty form that was closed still added a memory');
     // A real one.
     await b.click('#addBtn');
+    await b.click('#ctxMenu [data-ci="0"]'); // Add memory's menu: Memory
     await b.waitFor(`document.querySelector('#popover form.ev-form')`, 4000);
     await b.click('.ev-form [name="title"]');
     await b.type('Learned to sail');
@@ -1281,6 +1284,7 @@ async function addFormSteady() {
     const formState = `(() => { const f = document.querySelector('#popover form.ev-form'); return f && { layer: f.querySelector('[name="layer"]').value, kind: f.dataset.kind }; })()`;
     const openAdd = async () => {
       await b.click('#addBtn');
+      await b.click('#ctxMenu [data-ci="0"]'); // Add memory's menu: Memory
       await b.waitFor(`document.querySelector('#popover form.ev-form')`, 4000).catch(() => { throw new Error('"Add" did not open the memory form'); });
       await browser.sleep(200);
     };
@@ -1406,6 +1410,7 @@ async function memFormCheck() {
     await browser.sleep(300);
     const open = async (sel) => {
       await b.click(sel);
+      if (sel === '#addBtn') await b.click('#ctxMenu [data-ci="0"]'); // Add memory's menu: Memory
       await b.waitFor(`document.querySelector('#popover form.ev-form')`, 4000).catch(() => { throw new Error(`${sel} did not open the memory form`); });
       await browser.sleep(200);
     };
@@ -1642,6 +1647,7 @@ async function datesCheck() {
     await b.key('Escape');
     // Today, beside the date boxes of a new memory: fills them with today's date, on the same row.
     await b.click('#addBtn');
+    await b.click('#ctxMenu [data-ci="0"]'); // Add memory's menu: Memory
     await b.waitFor(`document.querySelector('.ev-form [data-today="s"]')`, 4000).catch(() => { throw new Error('the new memory form has no Today button'); });
     const today = await b.ev(`(() => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].join('-'); })()`);
     const row = await b.ev(`(() => {
@@ -3293,10 +3299,11 @@ async function scrubCheck() {
     desktop, health: healthCheck, dblclick: dblclickFlow, photoimport: photoImportFlow,
     // A timeline near the limit: what saving it costs the server, and the start-up clean-up with many leftover photos.
     bigsave: bigSaveCheck,
-    // Songs in memories: the search through the server (limits, stub), the form, Undo, the ISRC lookup, Your music.
+    // Songs in memories: the search through the server (limits, stub), the form, Undo, the ISRC lookup, Your library.
     songs: () => require('./songs.cjs').check({ shots: SHOTS }),
     // Movies, series and games: the keys, the search through the server (stub), the form, Undo, the card, Your library.
     titles: () => require('./titles.cjs').check({ shots: SHOTS }),
+    items: () => require('./items.cjs').check({ shots: SHOTS }),
     // On this day: what matches a day, the panel, its keys and ways in, and that it never saves.
     onthisday: onThisDayCheck,
     // The scrubber: dragging along the ruler, the card's age, country and post, its keys, and that it never saves.

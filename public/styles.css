@@ -984,6 +984,7 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
    the name, dates and facts sit on the faded part. A strip in the memory's color runs down the left. */
 /* A memory card is a 16:9 title card; what's behind it is dimmed and softly blurred. */
 .popover.pop-card { width: 600px; padding: 0; aspect-ratio: 16 / 9; min-height: 300px; overflow: hidden; display: flex; }
+.popover.pop-card.pop-item-card { aspect-ratio: 3 / 2; } /* a movie, series, song or game: a little taller, so the picture shows above the words */
 .pop-dim { position: fixed; inset: 0; z-index: 58; background: rgba(8, 10, 14, 0.34); backdrop-filter: blur(2px); animation: dim-in 0.16s ease-out; }
 @keyframes dim-in { from { opacity: 0; } to { opacity: 1; } }
 /* A card with a photo or flag is always dark, so its white text stays readable in light mode too. */
@@ -2515,21 +2516,7 @@ body.fbi-dragging, body.fbi-dragging * { cursor: ew-resize !important; user-sele
 /* The music note on a memory's mark. */
 .song-badge rect { stroke-width: 1; }
 
-/* Your music (⋯ menu) */
-.modal-card.music-modal { width: min(720px, 100%); }
-.music-lib { display: flex; flex-direction: column; max-height: calc(100vh - 80px); }
-.ml-head { display: flex; align-items: center; gap: 10px; }
-.ml-head h2 { flex: 1; margin: 0; }
-.ml-sub { margin: 4px 0 12px; font-size: 13px; color: var(--muted); }
-.ml-sub:empty { display: none; }
-.ml-tools { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 0 0 10px; }
-.ml-tools[hidden] { display: none; }
-.ml-tools input[type="search"] { flex: 1; min-width: 200px; height: 36px; }
-.ml-tools .check { margin: 0; font-size: 13px; }
-.ml-list { overflow-y: auto; margin: 0 -8px; padding: 0 8px; min-height: 0; }
-.ml-songs { list-style: none; margin: 0; padding: 0; }
-.ml-song { padding: 10px 0; border-top: 1px solid var(--border); }
-.ml-song:first-child { border-top: 0; }
+/* A memory's chips (Your library) */
 .ml-mems { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 6px 0 0 54px; }
 .ml-mems .lbl { font-size: 12px; color: var(--faint); margin-right: 2px; }
 .ml-mem {
@@ -2541,11 +2528,6 @@ body.fbi-dragging, body.fbi-dragging * { cursor: ew-resize !important; user-sele
 .ml-mem i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 .ml-mem span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
 .ml-mem small { font-size: 12px; color: var(--muted); white-space: nowrap; }
-.ml-ids { margin: 8px 0 0 54px; display: grid; gap: 2px; font-size: 12px; }
-.ml-ids div { display: flex; gap: 8px; }
-.ml-ids dt { color: var(--muted); min-width: 110px; }
-.ml-ids dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.ml-empty { margin: 8px 0 16px; font-size: 14px; color: var(--muted); }
 .music-lib .song-credit { margin-top: 10px; }
 
 /* ═══════════════════════════════════════════════════════════ On this day (Direction B, "side by side")
@@ -2713,6 +2695,7 @@ body.scrubbing, body.scrubbing * { cursor: col-resize !important; user-select: n
 .title-note .link-btn { font-size: 13px; padding: 2px 6px; }
 .hand-pair { display: grid; grid-template-columns: minmax(0, 1fr) 110px; gap: 10px; }
 .hand-pair select { width: 100%; }
+.hand-pair:has(> .field[hidden]) { grid-template-columns: minmax(0, 1fr); }
 
 /* Search keys: in the form and as a dialog from Settings. */
 .tk-part { padding: 12px 0; border-top: 1px solid var(--border); }
@@ -2761,3 +2744,76 @@ body.scrubbing, body.scrubbing * { cursor: col-resize !important; user-select: n
 .lib-credit { flex: none; margin: 0; padding: 8px 22px 10px; border-top: 1px solid var(--grid-major); }
 @media (max-width: 1000px) { .day-sheet.lib-panel { width: 44%; } }
 @media (max-width: 720px) { .day-sheet.lib-panel { width: auto; } }
+
+/* ── A movie, series, song or game on its own (1.15.0, Direction A, docs/mockups/standalone/plan.md) ── */
+/* Add memory's menu: each kind's line icon. */
+.ctx-menu .ctx-ico { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; color: var(--muted); }
+/* The short form: wider, centred and tall (positionPopover); the dates show once something is picked,
+   and then its row replaces the search. */
+.popover.pop-form.pop-item { width: 500px; }
+.item-form:not(.has-pick) .item-when { display: none; }
+.item-form.has-pick .song-search { display: none; }
+.item-form [data-dated][hidden], .item-form [data-add-date-row][hidden] { display: none; }
+.item-add-date { flex-direction: row; align-items: center; gap: 12px; }
+.item-add-date .hint { margin: 0; }
+/* The date, with a × in a small circle at its left that takes it away. */
+.item-date-line { display: flex; align-items: center; gap: 10px; }
+.item-date-line .date-row { flex: 1; min-width: 0; }
+.item-form [data-dated] .add-end { margin-left: 36px; } /* under the date, past the × */
+.x-circle { flex: none; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 1.5px solid var(--muted); border-radius: 50%; background: transparent; color: var(--text); cursor: pointer; }
+.x-circle:hover { background: var(--hover); }
+.x-circle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.x-circle svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.item-form .media-field .song-list:empty { display: none; }
+/* The card (Ali's design, 15 Dec 2026): the kind, title, year and stars at the top left over the picture;
+   below, the poster beside the date, at most 3 lines of synopsis (fitSyn in openItemCard) and "More".
+   The picture fades diagonally to dark, all the way to the foot, darkest behind the poster. A picture
+   with no separate wide version (poster, game picture, album cover) is blurred. */
+.item-card.soft .card-media img { filter: blur(22px) saturate(1.35) brightness(0.85); transform: scale(1.2); }
+.item-card.hero-photo .card-media::after {
+  background:
+    linear-gradient(to bottom left, rgba(23, 26, 31, 0) 0%, rgba(23, 26, 31, 0.3) 28%, rgba(23, 26, 31, 0.78) 52%, rgba(23, 26, 31, 0.95) 74%, #171a1f 100%),
+    linear-gradient(to bottom, rgba(23, 26, 31, 0) 35%, rgba(23, 26, 31, 0.55) 80%, rgba(23, 26, 31, 0.75) 100%),
+    linear-gradient(to right, rgba(23, 26, 31, 0.55) 0%, rgba(23, 26, 31, 0) 50%);
+}
+.item-card .card-hero { justify-content: flex-start; padding-top: 26px; padding-bottom: 18px; }
+.item-card .hero-text { flex: 1; align-items: stretch; }
+.item-main { display: flex; flex-direction: column; justify-content: space-between; gap: 18px; }
+.item-card .card-layer { margin-bottom: 6px; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.75); }
+.item-card .card-layer .card-mark { filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.85)); }
+.item-card h3 { font-size: 32px; line-height: 1.1; text-shadow: 0 1px 10px rgba(0, 0, 0, 0.55); }
+.item-card h3 .item-year { margin-left: 4px; font-size: 20px; font-weight: 500; letter-spacing: 0; color: rgba(241, 238, 233, 0.68); white-space: nowrap; }
+.item-head { display: flex; align-items: flex-start; gap: 20px; min-width: 0; }
+.item-head .t-cover, .item-head .song-cover { flex: none; width: 100px; height: 100px; border-radius: 8px; box-shadow: 0 0 0 1px rgba(241, 238, 233, 0.3), 0 8px 24px rgba(0, 0, 0, 0.55); }
+.item-card.k-movie .item-head .t-cover, .item-card.k-series .item-head .t-cover { height: 150px; } /* a poster, 2:3 */
+.item-card.k-game .item-head .t-cover { width: 132px; height: 88px; }
+/* The box is already the picture's shape: the whole poster (or game picture) fills it, uncropped. */
+.item-head .t-cover:not(.none) img { inset: 0; width: 100%; height: 100%; border-radius: 8px; box-shadow: none; }
+.item-titles { flex: 1; min-width: 0; }
+.item-head:not(:has(.item-syn)) { align-items: center; } /* just the date: level with the cover's middle */
+.item-card .card-when { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 16px; font-weight: 400; }
+.item-card .card-when svg { flex: none; width: 20px; height: 20px; fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-linecap: round; }
+/* Your rating: 5 stars, half steps; hovering shows what a click gives. */
+.item-stars { position: relative; display: inline-block; height: 26px; width: 140px; margin: 10px 0 0; cursor: pointer; border-radius: 4px; touch-action: none; }
+.item-stars:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.item-stars > span { position: absolute; top: 0; left: 0; display: flex; height: 100%; overflow: hidden; white-space: nowrap; }
+.item-stars svg { flex: none; width: 28px; height: 26px; }
+.stars-bg svg { fill: none; stroke: rgba(241, 238, 233, 0.9); stroke-width: 1.5; stroke-linejoin: round; }
+.stars-fg svg { fill: #f2c14e; stroke: #f2c14e; stroke-width: 1.4; stroke-linejoin: round; }
+.item-syn { margin: 12px 0 0; max-width: 560px; font-size: 15px; line-height: 1.45; color: rgba(241, 238, 233, 0.88); white-space: pre-line; word-break: break-word; }
+.item-syn.cut { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+.item-syn.is-notes { font-style: italic; }
+.item-card .item-syn-more { margin-top: 8px; padding-left: 0; color: var(--accent); }
+.item-syn-more[hidden], .item-card [data-full-syn][hidden] { display: none; }
+.item-facts { display: flex; flex-wrap: wrap; gap: 0 7px; margin: 8px 0 0; font-size: 15px; font-weight: 600; color: rgba(241, 238, 233, 0.92); text-shadow: 0 1px 8px rgba(0, 0, 0, 0.55); }
+.item-facts .dot { opacity: 0.6; }
+@media (max-width: 500px) {
+  .item-head .t-cover, .item-head .song-cover { width: 64px; height: 64px; }
+  .item-card.k-movie .item-head .t-cover, .item-card.k-series .item-head .t-cover { height: 96px; }
+  .item-card.k-game .item-head .t-cover { width: 84px; height: 56px; }
+}
+/* Your library: a row can be dragged onto a memory; the memory under it lights up. */
+.lib-row[draggable="true"] { cursor: grab; }
+.lib-dragging .lib-row { cursor: grabbing; }
+#lanes .lib-drop .shape { stroke: var(--accent); stroke-width: 3; }
+.ml-mem.lib-own span { font-weight: 600; }

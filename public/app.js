@@ -87,6 +87,8 @@
     gift: { label: 'Gifts', emoji: '🎁', d: 'M4 9h16v3H4zM5 12v8.5h14V12M12 9v11.5M12 9C10.5 5 7 4.5 7 6.8 7 8.5 9.5 9 12 9zm0 0c1.5-4 5-4.5 5-2.2C17 8.5 14.5 9 12 9z' },
     flag: { label: 'Goals', emoji: '🚩', d: 'M5 21V4M5 4.5c4-2 7 2 14 0v9c-7 2-10-2-14 0' },
     laptop: { label: 'Tech', emoji: '💻', d: 'M5 6h14v9H5zM3 18.5h18' },
+    film: { label: 'Movies', emoji: '🎬', d: 'M4.5 4h15a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM8 4v16M16 4v16M3.5 8.5H8M3.5 15.5H8M16 8.5h4.5M16 15.5h4.5M8 12h8' },
+    tv: { label: 'Series', emoji: '📺', d: 'M4 6.5h16a1 1 0 0 1 1 1V17a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7.5a1 1 0 0 1 1-1zM9 21h6M8.5 3l3.5 3.5L15.5 3' },
     game: { label: 'Games', emoji: '🎮', d: 'M7 8h10a4 4 0 0 1 4 4v1.5a3 3 0 0 1-5.4 1.8L14.5 14h-5l-1.1 1.3A3 3 0 0 1 3 13.5V12a4 4 0 0 1 4-4zM8 10.5v3M6.5 12h3M15.5 11.5h.01M17.5 13h.01' },
     sun: { label: 'Sun', emoji: '☀️', d: `${cir(12, 12, 4)}M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4` },
   };
@@ -96,7 +98,7 @@
   const GLYPH_BY_NAME = [
     [/^countr(y|ies)$/, 'globe'], [/^travels?|trips?$/, 'plane'], [/^homes?|houses?$/, 'home'], [/^relationships?|love$/, 'heart'],
     [/^education|school|studies$/, 'school'], [/^health$/, 'health'], [/^events?$/, 'star'], [/^work|career|jobs?$/, 'work'],
-    [/^family|kids|children$/, 'family'], [/^pets?$/, 'paw'], [/^music$/, 'music'], [/^sports?$/, 'sport'], [/^money|finances?$/, 'money'],
+    [/^family|kids|children$/, 'family'], [/^pets?$/, 'paw'], [/^music$/, 'music'], [/^movies|films?$/, 'film'], [/^series|tv|tv shows$/, 'tv'], [/^games?$/, 'game'], [/^sports?$/, 'sport'], [/^money|finances?$/, 'money'],
   ];
   function guessGlyph(icon, name) {
     const e = strOf(icon).replace(/️/g, '').trim();
@@ -546,9 +548,9 @@
   const KNOWN = {
     top: ['app', 'version', 'settings', 'layers', 'colors', 'chapters', 'people', 'events', 'songs', 'titles', 'removedImports', 'createdAt', 'updatedAt'],
     settings: ['name', 'birth', 'theme', 'startYear', 'endYear', 'tourDone', 'seenVersion', 'socialLayers', 'photoPosts', 'oneLayer'],
-    event: ['id', 'layerId', 'title', 'start', 'end', 'ongoing', 'approx', 'locked', 'colorId', 'hex', 'notes', 'photos', 'cover', 'noCover', 'links', 'people', 'tags', 'related', 'place', 'createdAt', 'updatedAt', 'source', 'posts', 'videos', 'songs', 'degree', 'titles'],
+    event: ['id', 'layerId', 'title', 'start', 'end', 'ongoing', 'approx', 'locked', 'colorId', 'hex', 'notes', 'photos', 'cover', 'noCover', 'links', 'people', 'tags', 'related', 'place', 'createdAt', 'updatedAt', 'source', 'posts', 'videos', 'songs', 'degree', 'titles', 'solo', 'rating'],
     song: ['id', 'title', 'versionTitle', 'artist', 'album', 'year', 'length', 'kind', 'ids', 'cover', 'link', 'byHand', 'idsChecked'],
-    title: ['id', 'kind', 'title', 'original', 'year', 'endYear', 'ongoing', 'by', 'length', 'seasons', 'platforms', 'ids', 'cover', 'link', 'byHand', 'needsDetails'],
+    title: ['id', 'kind', 'title', 'original', 'year', 'endYear', 'ongoing', 'by', 'length', 'seasons', 'platforms', 'ids', 'cover', 'link', 'byHand', 'needsDetails', 'synopsis', 'backdrop', 'cast'],
   };
   function keepUnknown(out, from, known) {
     if (!from || typeof from !== 'object') return out;
@@ -631,7 +633,12 @@
           // 'shared:all' for the one layer from 1.15.0). Added in 1.10.0; a layer without one is found by
           // its days (LLImport.findLayer).
           ...(fits(/^([a-z]+:(posts|media)|shared:all)$/, l.from) ? { from: l.from } : {}),
+          // A layer for movies, series, songs or games added on their own (1.15.0): new ones of that kind go there.
+          ...(['movie', 'series', 'song', 'game'].includes(l.holds) ? { holds: l.holds } : {}),
         }));
+      // One layer per kind: a second one marked for the same kind (two files merged by hand) is ordinary.
+      const held = new Set();
+      for (const l of out.layers) if (l.holds && (held.has(l.holds) || !held.add(l.holds))) delete l.holds;
     }
     if (!out.layers.length) out.layers = freshData().layers;
     if (Array.isArray(d.colors)) {
@@ -708,6 +715,8 @@
           ...importedParts(e, videos, photoId, videoId, { colorId, personId }),
           ...songRefs(e.songs, songId),
           ...titleRefs(e.titles, titleId),
+          ...(e.solo === true ? { solo: true } : {}),
+          ...(typeof e.rating === 'number' && e.rating >= 0.5 && e.rating <= 5 && Number.isInteger(e.rating * 2) ? { rating: e.rating } : {}), // your stars (1.15.0) // a movie, series, song or game on its own (1.15.0); checked below
         }, e, KNOWN.event);
       });
     for (const e of out.events) {
@@ -719,6 +728,15 @@
         if (rel.length) p.related = rel;
         else delete p.related;
       }
+    }
+    // A solo memory holds exactly one song or one movie, series or game that the file has; else it's ordinary.
+    const songIds = new Set(out.songs.map((x) => x.id));
+    const titleIds = new Set(out.titles.map((x) => x.id));
+    for (const e of out.events) {
+      if (!e.solo) continue;
+      const ss = e.songs || [];
+      const ts = e.titles || [];
+      if (!((ss.length === 1 && !ts.length && songIds.has(ss[0])) || (ts.length === 1 && !ss.length && titleIds.has(ts[0])))) delete e.solo;
     }
     importedRepairs(out);
     const usedPeople = new Set(out.events.flatMap((e) => evPeopleIds(e)));
@@ -922,7 +940,7 @@
     const posts = (ev.posts || []).map((p) => `${p.title} ${p.text} ${p.item || ''} ${p.with || ''} ${(p.links || []).map((l) => `${l.label} ${l.url}`).join(' ')}`).join('\n');
     const media = [...(ev.photos || []), ...(ev.videos || [])].map((x) => `${x.cap || ''} ${x.album || ''}`).join(' ');
     const songs = ev.songs ? songsOf(ev).map((x) => `${x.title} ${x.artist} ${x.album}`).join(' ') : '';
-    const titles = ev.titles ? titlesOf(ev).map((x) => `${x.title} ${x.original || ''} ${x.by || ''}`).join(' ') : '';
+    const titles = ev.titles ? titlesOf(ev).map((x) => `${x.title} ${x.original || ''} ${x.by || ''} ${(x.cast || []).join(' ')}`).join(' ') : '';
     return `${ev.title}\n${ev.degree || ''}\n${ev.notes}\n${layer ? layer.name : ''}\n${code}\n${links}\n${who}\n${tags}\n${place}\n${posts}\n${media}\n${songs}\n${titles}`.toLowerCase().includes(q);
   }
 
@@ -1843,7 +1861,7 @@
     const color = evColor(ev);
     const code = evCode(ev);
     const dim = dimOk && isDimmed(ev);
-    const cover = coverOf(ev);
+    const cover = coverOf(ev) || soloCover(ev);
     // A degree goes under the name, before the dates; a layer with room for one line shows it after the name.
     const deg = ev.degree || '';
     const sub = M.two ? [deg, whenText(ev)].filter(Boolean).join(' · ') : '';
@@ -1860,7 +1878,7 @@
       // A bar too short for its photo (zoomed out) is drawn as wide as the photo, so the photo
       // stays on its memory instead of floating next to it like a second one.
       const x1v = th && !tIn ? x0 + th + 4 : x1;
-      const inside = x1v === x1 && w >= (tIn ? th + 9 : 0) + lw + 18 + (isLocked(ev) ? 14 : 0) + (ev.songs && ev.songs.length ? 15 : 0);
+      const inside = x1v === x1 && w >= (tIn ? th + 9 : 0) + lw + 18 + (isLocked(ev) ? 14 : 0) + (ev.songs && ev.songs.length && !ev.solo ? 15 : 0);
       // A country is drawn as its flag alone. Its name and dates only come in on hover, always inside
       // the bar, cut at its end when they don't fit (zooming in gives them room).
       if (flag) return { ev, color, code, dim, cover, sub, period: true, x0, x1, x1v, label, th, tIn, inside: true, flag, o0: x0, o1: x1v };
@@ -2777,7 +2795,7 @@
     const locked = sfx !== 'S' && isLocked(ev);
     if (locked) q.push(lockMarkup(lockX, top + 1, t));
     // Songs: a small music note beside the lock (snapshots too).
-    if (ev.songs && ev.songs.length) q.push(songNoteMarkup(Math.max(lockX - (locked ? 15 : 0), x0 + 4), top + 1, ev.songs.length, t));
+    if (ev.songs && ev.songs.length && !ev.solo) q.push(songNoteMarkup(Math.max(lockX - (locked ? 15 : 0), x0 + 4), top + 1, ev.songs.length, t));
     return q.join('');
   }
 
@@ -2865,7 +2883,7 @@
       if (it.code) q.push(badgeMarkup(x + r * 0.78, cy - r * 0.78, clamp(r * 0.55, 3, 4.5), it.code, t));
     }
     if (sfx !== 'S' && isLocked(ev)) q.push(lockMarkup(x + it.half - (it.code ? 9 : 0) - 2, cy - it.half - 1, t));
-    if (ev.songs && ev.songs.length) q.push(songNoteMarkup(x + it.half - 1, cy + it.half, ev.songs.length, t));
+    if (ev.songs && ev.songs.length && !ev.solo) q.push(songNoteMarkup(x + it.half - 1, cy + it.half, ev.songs.length, t));
     if (it.flip) q.push(labelMarkup(it, x - it.half - 7, cy, LABEL_MAX, M, M.fP, 500, t.text, t.muted, 1, true));
     else q.push(labelMarkup(it, x + it.half + 7, cy, it.cutW ?? LABEL_MAX, M, M.fP, 500, t.text, t.muted, 1));
     return q.join('');
@@ -2873,7 +2891,7 @@
 
   function lanesMarkup(L, t, opts = {}) {
     const snapshot = !!opts.snapshot;
-    const imgSrc = opts.img || ((name) => photoUrl(name));
+    const imgSrc = opts.img || thumbSrc;
     const sfx = snapshot ? 'S' : '';
     const { width: W, g, xOf } = L;
     const H = Math.max(L.height, 1);
@@ -3296,7 +3314,7 @@
     const nTags = allTags().length;
     $('#tagsBtn').hidden = !nTags;
     $('#tagCount').textContent = nTags || '';
-    const nUn = S.data.events.filter((e) => !e.start).length;
+    const nUn = S.data.events.filter((e) => !e.start && !libOnly(e)).length;
     $('#unplacedBtn').hidden = !nUn;
     $('#unplacedCount').textContent = nUn || '';
 
@@ -3423,7 +3441,7 @@
   }
 
   function openUnplacedMenu(btn) {
-    const un = S.data.events.filter((e) => !e.start);
+    const un = S.data.events.filter((e) => !e.start && !libOnly(e));
     openPopover(
       `<div class="lens-pop">
         <div class="lp-head"><h3>Unplaced memories</h3><span class="lp-sub">No date yet. Click one to place it.</span></div>
@@ -3644,7 +3662,11 @@
     // The memory form keeps the top edge it opened with and grows (then scrolls) downward, so it never
     // jumps and its Discard / Done row always stays inside the window.
     const holdTop = pop.classList.contains('pop-ev') && pop.dataset.fitTop != null;
-    if (!a) {
+    if (pop.classList.contains('pop-item')) {
+      // The short form for a movie, series, song or game: centred, with room below it for results.
+      x = (vw - r.width) / 2;
+      y = Math.max(m, Math.min(vh * 0.08, (vh - 680) / 2));
+    } else if (!a) {
       x = (vw - r.width) / 2;
       y = Math.max(m, vh * 0.1);
     } else if (a.above) {
@@ -3746,7 +3768,8 @@
         if (toastEl.hidden) showQueuedToast();
       };
     }
-    toastLeft = action ? 10000 : 3600;
+    // An Undo or Redo message goes after 3 seconds (Ali, 15 Dec 2026); other buttons stay longer.
+    toastLeft = isUndoAction(action) ? 3000 : action ? 10000 : 3600;
     runToastTimer();
   }
   function runToastTimer() {
@@ -5307,6 +5330,11 @@
 
   // ═══════════════════════════════════════════════════════════ memory form (saves as you type)
   function openEventForm(ev, preset = {}, anchor = null) {
+    // A movie, series, song or game on its own, or a new one on its kind's layer: the short form.
+    const solo = ev && !preset.post && !preset.details ? soloOf(ev) : null;
+    if (solo) return openItemForm(solo.kind, ev, preset, anchor);
+    const holds = !ev && preset.layerId && (layerById(preset.layerId) || {}).holds;
+    if (holds && ITEM_KINDS[holds] && (holds === 'song' ? songsOn() : titlesOn())) return openItemForm(holds, null, preset, anchor);
     const isNew = !ev;
     // Details only (from the day sheet): one post of an imported day (preset.post, its id), or a whole
     // photos day (preset.details). The form then holds its pictures and the "More details" fields
@@ -6725,10 +6753,10 @@
   const songMetaParts = (s) => [s.artist, window.LLSongs ? LLSongs.kindNote(s.kind) : '', s.album ? `${s.album}${s.year ? ` (${s.year})` : ''}` : s.year, window.LLSongs ? LLSongs.fmtLen(s.length) : ''].filter(Boolean);
   const songMeta = (parts) => parts.map((p) => `<span>${esc(p)}</span>`).join('<span class="dot" aria-hidden="true">·</span>');
   // One saved song: cover, title, artist · album (year) · length, and Open in Apple Music.
-  function songLine(s, { remove = null, size = 's', kindWord = false } = {}) {
-    const link = LLSongs.linkOf(s.link);
+  function songLine(s, { remove = null, size = 's', kindWord = false, link: withLink = true } = {}) {
+    const link = withLink ? LLSongs.linkOf(s.link) : '';
     return `<div class="song-main">${songCover(LLSongs.coverOf(s.cover), size)}
-      <span class="song-txt"><b dir="auto" title="${esc(s.versionTitle || s.title)}">${esc(s.title)}</b><span class="song-meta" dir="auto">${songMeta(kindWord ? ['Song', ...songMetaParts(s)] : songMetaParts(s))}</span></span>
+      <span class="song-txt"><b dir="auto" title="${esc(s.versionTitle || s.title)}">${esc(s.title)}</b><span class="song-meta" dir="auto">${songMeta(!withLink ? libMeta({ s }) : kindWord ? ['Song', ...songMetaParts(s)] : songMetaParts(s))}</span></span>
       ${link ? `<a class="song-open" href="${esc(link)}" target="_blank" rel="noopener noreferrer" title="Open in Apple Music">Open in Apple Music</a>` : ''}
       ${remove != null ? `<button type="button" class="x small" data-song-remove="${remove}" aria-label="Remove ${esc(s.title)}" title="Remove song">×</button>` : ''}</div>`;
   }
@@ -6781,7 +6809,6 @@
         S.data.updatedAt = nowIso();
         histSync(); // not an Undo step
         Store.schedule();
-        if (!modal.hidden && $('.music-lib', modalCard)) renderMusicLibrary();
       }
     } finally {
       SongIds.working = false;
@@ -6813,78 +6840,10 @@
     S.data.updatedAt = nowIso();
     histSync(); // not an Undo step
     Store.schedule();
-    if (!modal.hidden && $('.music-lib', modalCard)) renderMusicLibrary();
   }
   // At most SONG_IDS_START songs a start (about 5 minutes of MusicBrainz at worst); the rest at later starts.
   const SONG_IDS_START = 50;
   const songIdsAtStart = () => lookUpSongIds((S.data.songs || []).filter((s) => songNeedsIds(s) && songMemories(s.id).length).slice(0, SONG_IDS_START).map((s) => s.id));
-
-  // ---- Your music: every song and the memories it's in ----
-  const ML = { q: '', details: false };
-  function openMusicLibrary() {
-    ML.q = '';
-    openModal(`<div class="music-lib">
-        <div class="ml-head"><h2>Your music</h2><button type="button" class="x" data-close aria-label="Close">×</button></div>
-        <p class="ml-sub" data-ml-sub></p>
-        <div class="ml-tools" data-ml-tools>
-          <input type="search" data-ml-q placeholder="Find a song, artist or album" aria-label="Find a song, artist or album" autocomplete="off" spellcheck="false">
-          <label class="check"><input type="checkbox" data-ml-details${ML.details ? ' checked' : ''}> Show saved details</label>
-        </div>
-        <div class="ml-list" data-ml-list></div>
-        <p class="song-credit"><span>Search by Apple Music. Covers show while you’re online. ISRCs from <a href="https://musicbrainz.org" target="_blank" rel="noopener noreferrer">MusicBrainz</a>.</span></p>
-      </div>`, { cls: 'music-modal' });
-    const root = $('.music-lib', modalCard);
-    $('[data-ml-q]', root).addEventListener('input', (e) => {
-      ML.q = e.target.value.trim().toLowerCase();
-      renderMusicLibrary();
-    });
-    $('[data-ml-details]', root).addEventListener('change', (e) => {
-      ML.details = e.target.checked;
-      renderMusicLibrary();
-    });
-    root.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-ev]');
-      if (!b) return;
-      closeModal();
-      focusEvent(b.dataset.ev);
-    });
-    renderMusicLibrary();
-    const qIn = $('[data-ml-q]', root);
-    if (!$('[data-ml-tools]', root).hidden) setTimeout(() => qIn.focus(), 0);
-  }
-  function renderMusicLibrary() {
-    const root = $('.music-lib', modalCard);
-    if (!root) return;
-    // Each song with its memories, in the order of your life: the first memory it's in, undated last.
-    const rows = (S.data.songs || [])
-      .map((s) => ({ s, evs: songMemories(s.id).sort((a, b) => (a.start ? extent(a).a : Infinity) - (b.start ? extent(b).a : Infinity)) }))
-      .filter((r) => r.evs.length);
-    const firstAt = (r) => (r.evs[0].start ? extent(r.evs[0]).a : Infinity);
-    rows.sort((a, b) => firstAt(a) - firstAt(b) || a.s.title.localeCompare(b.s.title));
-    const memCount = new Set(rows.flatMap((r) => r.evs.map((e) => e.id))).size;
-    $('[data-ml-sub]', root).textContent = rows.length ? `${plural(rows.length, 'song', 'songs')} in ${plural(memCount, 'memory', 'memories')}, in the order they come in your life.` : '';
-    $('[data-ml-tools]', root).hidden = !rows.length;
-    const list = $('[data-ml-list]', root);
-    if (!rows.length) {
-      list.innerHTML = '<p class="ml-empty">No songs yet. Open a memory, choose <b>Edit</b>, and add a song under <b>Songs</b>.</p>';
-      return;
-    }
-    const hit = (r) => !ML.q || `${r.s.title} ${r.s.versionTitle || ''} ${r.s.artist} ${r.s.album}`.toLowerCase().includes(ML.q);
-    const shownRows = rows.filter(hit);
-    const ids = (s) => {
-      const d = [];
-      if (s.byHand) d.push(['Added by hand', 'No details looked up']);
-      else d.push(['Apple Music ID', s.ids.apple || '—']);
-      d.push(['ISRC', s.ids.isrc || (s.byHand ? '—' : songNeedsIds(s) ? 'Not looked up yet' : 'Not in MusicBrainz yet')]);
-      if (s.ids.musicbrainz) d.push(['MusicBrainz ID', s.ids.musicbrainz]);
-      return `<dl class="ml-ids">${d.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`;
-    };
-    list.innerHTML = shownRows.length
-      ? `<ul class="ml-songs">${shownRows.map((r) => `<li class="ml-song">${songLine(r.s, { size: 'm' })}
-          <div class="ml-mems"><span class="lbl">In</span>${r.evs.map((e) => `<button type="button" class="ml-mem" data-ev="${e.id}" title="See it on your timeline"><i style="background:${evColor(e)}"></i><span dir="auto">${esc(e.title)}</span><small>${esc(e.start ? whenText(e) : 'Unplaced')}</small></button>`).join('')}</div>
-          ${ML.details ? ids(r.s) : ''}</li>`).join('')}</ul>`
-      : `<p class="ml-empty">No songs match “${esc(ML.q)}”.</p>`;
-  }
 
   // ═══════════════════════════════════════════════════════════ movies, series and games
   // In memories (1.15.0, docs/mockups/library/plan.md): like songs, a record in the top-level `titles`
@@ -7005,11 +6964,11 @@
     return `<span class="t-cover ${size} k-${t.kind}${img ? '' : ' none'}">${KIND_ICON[t.kind] || KIND_ICON.movie}${img}</span>`;
   }
   // One saved movie, series or game: cover, title, kind · years · who made it · length, and a link to its page.
-  function titleLine(t, { remove = null, size = 's' } = {}) {
-    const link = LLTitles.linkOf(t.link);
+  function titleLine(t, { remove = null, size = 's', link: withLink = true } = {}) {
+    const link = withLink ? LLTitles.linkOf(t.link) : '';
     const site = LLTitles.siteName(t);
     return `<div class="song-main title-main">${titleCover(t, size)}
-      <span class="song-txt"><b dir="auto" title="${esc(t.original ? `${t.title} (${t.original})` : t.title)}">${esc(t.title)}</b><span class="song-meta" dir="auto">${songMeta(LLTitles.metaParts(t))}</span></span>
+      <span class="song-txt"><b dir="auto" title="${esc(t.original ? `${t.title} (${t.original})` : t.title)}">${esc(t.title)}</b><span class="song-meta" dir="auto">${songMeta(withLink ? LLTitles.metaParts(t) : libMeta({ t }))}</span></span>
       ${link ? `<a class="song-open" href="${esc(link)}" target="_blank" rel="noopener noreferrer" title="Open on ${site}">Open on ${site}</a>` : ''}
       ${remove != null ? `<button type="button" class="x small" data-title-remove="${remove}" aria-label="Remove ${esc(t.title)}" title="Remove">×</button>` : ''}</div>`;
   }
@@ -7118,10 +7077,12 @@
   const MEDIA_TABS = [['all', 'All'], ['songs', 'Songs'], ['movies', 'Movies'], ['series', 'Series'], ['games', 'Games']];
   const MEDIA_KIND = { movies: 'movie', series: 'series', games: 'game' }; // a tab's kind in LLTitles
   const MEDIA_ALL_MAX = 3; // rows of each kind on the All tab
-  function mediaField(host, so, to, done) {
+  // `only` ('songs', 'movies', 'series' or 'games'): one kind, for a movie, series, song or game on its own.
+  function mediaField(host, so, to, done, only = '') {
     const PAUSE = 450;
-    const tabs = MEDIA_TABS.filter(([k]) => (k === 'all' ? so && to : k === 'songs' ? so : to));
-    const what = so && to ? 'a song, movie, series or game' : so ? 'a song' : 'a movie, series or game';
+    const tabs = MEDIA_TABS.filter(([k]) => (only ? k === only : k === 'all' ? so && to : k === 'songs' ? so : to));
+    const ONE = { songs: 'a song', movies: 'a movie', series: 'a series', games: 'a game' };
+    const what = only ? ONE[only] : so && to ? 'a song, movie, series or game' : so ? 'a song' : 'a movie, series or game';
     host.innerHTML = `<ul class="song-list" data-media-list></ul>
       <div class="song-search">
         <div class="song-box"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="m13 13 4 4"/></svg>
@@ -7164,13 +7125,15 @@
     // Who searches, or, with a key missing, one short way to add it in Settings.
     function drawFoot() {
       const k = TK.known;
-      const miss = to && canSearch && k ? [!k.tmdb && 'movies', !k.tmdb && 'series', !k.rawg && 'games'].filter(Boolean) : [];
-      const from = [so && 'Apple Music', to && hasKey('tmdb') && 'TMDB', to && hasKey('rawg') && 'RAWG'].filter(Boolean);
-      const link = miss.length ? `<button type="button" class="link-btn" data-title-keys>Also search ${joinOr(miss, 'and')}</button>` : '';
-      const html = miss.length === 3 || !canSearch ? link : `From ${joinOr(from, 'and')}${link ? ` · ${link}` : ''}`;
+      const mine = (kind) => !only || only === kind;
+      const miss = to && canSearch && k ? [!k.tmdb && 'movies', !k.tmdb && 'series', !k.rawg && 'games'].filter((x) => x && mine(x)) : [];
+      const from = [so && 'Apple Music', to && hasKey('tmdb') && (mine('movies') || mine('series')) && 'TMDB', to && hasKey('rawg') && mine('games') && 'RAWG'].filter(Boolean);
+      // One kind without its key: the status line already says so, with the way to Settings.
+      const link = miss.length && !only ? `<button type="button" class="link-btn" data-title-keys>Also search ${joinOr(miss, 'and')}</button>` : '';
+      const html = only && miss.length ? '' : miss.length === 3 || !canSearch ? link : `From ${joinOr(from, 'and')}${link ? ` · ${link}` : ''}`;
       if (fromEl.innerHTML !== html) fromEl.innerHTML = html;
-      const words = [so && 'a song', avail('movies') && 'movie', avail('series') && 'series', avail('games') && 'game'].filter(Boolean);
-      const ph = `Add ${joinOr(words.length ? words : ['a song'], 'or')}`.replace('Add movie', 'Add a movie').replace('Add game', 'Add a game');
+      const words = [so && 'a song', avail('movies') && mine('movies') && 'movie', avail('series') && mine('series') && 'series', avail('games') && mine('games') && 'game'].filter(Boolean);
+      const ph = only ? `Find ${ONE[only]}` : `Add ${joinOr(words.length ? words : ['a song'], 'or')}`.replace('Add movie', 'Add a movie').replace('Add game', 'Add a game');
       if (q.placeholder !== ph) { q.placeholder = ph; q.setAttribute('aria-label', ph); }
     }
     let tab = tabs[0][0];
@@ -7207,8 +7170,10 @@
     function drawList() {
       const songs = so ? so.songs() : [];
       const titles = to ? to.titles() : [];
-      listEl.innerHTML = songs.map((s, i) => `<li class="song">${songLine(s, { remove: i, kindWord: true })}</li>`).join('')
-        + titles.map((t, i) => `<li class="song">${titleLine(t, { remove: i })}</li>`).join('');
+      // The one-kind form (a movie, series, song or game on its own): the pick alone, no link and no ×.
+      const bare = !!only;
+      listEl.innerHTML = songs.map((s, i) => `<li class="song">${songLine(s, { remove: bare ? null : i, kindWord: true, link: !bare })}</li>`).join('')
+        + titles.map((t, i) => `<li class="song">${titleLine(t, { remove: bare ? null : i, link: !bare })}</li>`).join('');
       listEl.hidden = !songs.length && !titles.length;
     }
     const songAdded = (rec) => so.songs().some((s) => LLSongs.sameSong(s, rec));
@@ -7450,12 +7415,12 @@
     // By hand: the kind picks its second field (a song's artist, the others' year).
     function byHand() {
       stopAll();
-      const kinds = [so && ['song', 'Song'], ...(to ? Object.entries(LLTitles.KINDS) : [])].filter(Boolean);
+      const kinds = [so && ['song', 'Song'], ...(to ? Object.entries(LLTitles.KINDS) : [])].filter((x) => x && (!only || x[0] === (MEDIA_KIND[only] || 'song')));
       const want = tab === 'songs' || (tab === 'all' && so) ? 'song' : MEDIA_KIND[tab] || kinds[0][0];
       handEl.innerHTML = `<div class="song-hand" role="group" aria-label="Add by hand">
           <p class="hint">Add it as you know it.</p>
           <div class="hand-pair"><label class="field"><span>Title</span><input type="text" data-hand-title data-no-apply maxlength="200" autocomplete="off"></label>
-            <label class="field"><span>It’s a</span><select data-hand-kind data-no-apply>${kinds.map(([k, n]) => `<option value="${k}"${k === want ? ' selected' : ''}>${n.toLowerCase()}</option>`).join('')}</select></label></div>
+            <label class="field"${kinds.length === 1 ? ' hidden' : ''}><span>It’s a</span><select data-hand-kind data-no-apply>${kinds.map(([k, n]) => `<option value="${k}"${k === want ? ' selected' : ''}>${n.toLowerCase()}</option>`).join('')}</select></label></div>
           <label class="field" data-hand-for="song"><span>Artist <em>(optional)</em></span><input type="text" data-hand-artist data-no-apply maxlength="200" autocomplete="off"></label>
           <label class="field" data-hand-for="title"><span>Year <em>(optional)</em></span><input type="text" inputmode="numeric" data-hand-year data-no-apply maxlength="4" autocomplete="off"></label>
           <p class="form-err" data-hand-err hidden></p>
@@ -7686,7 +7651,7 @@
     const items = [];
     for (const t of S.data.titles || []) {
       const evs = [...(use.titles.get(t.id) || [])].sort(byStart);
-      if (evs.length) items.push({ key: `t:${t.id}`, kind: t.kind, t, evs, find: `${t.title} ${t.original || ''} ${t.by || ''} ${(t.platforms || []).join(' ')}`.toLowerCase() });
+      if (evs.length) items.push({ key: `t:${t.id}`, kind: t.kind, t, evs, find: `${t.title} ${t.original || ''} ${t.by || ''} ${(t.cast || []).join(' ')} ${(t.platforms || []).join(' ')}`.toLowerCase() });
     }
     for (const s of S.data.songs || []) {
       const evs = [...(use.songs.get(s.id) || [])].sort(byStart);
@@ -7721,6 +7686,13 @@
     const y = new Date(it.at).getUTCFullYear();
     const age = ageAt(it.at);
     return { key: `y:${y}`, title: String(y), sub: age != null && age >= 0 ? `age ${age}` : '' };
+  }
+  // A row's facts (Ali, 15 Dec 2026): the kind and year; a series' seasons, a song's artist and album.
+  // No length, platforms or director.
+  function libMeta(it) {
+    if (it.s) return ['Song', it.s.artist, it.s.album ? `${it.s.album}${it.s.year ? ` (${it.s.year})` : ''}` : it.s.year].filter(Boolean);
+    const t = it.t;
+    return [LLTitles.KINDS[t.kind], LLTitles.yearsText(t), t.kind === 'series' && t.seasons ? `${t.seasons} ${t.seasons === 1 ? 'season' : 'seasons'}` : '', t.byHand ? 'Added by hand' : ''].filter(Boolean);
   }
   const libFilter = (it) => ({ type: 'lib', id: it.key, ids: new Set(it.evs.map((e) => e.id)) });
   function openLibrary() {
@@ -7794,7 +7766,7 @@
     $('.lib-kinds', libEl).hidden = !all.length;
     $('.lib-find', libEl).hidden = !all.length;
     if (!all.length) {
-      list.innerHTML = `<div class="lib-empty"><p class="ds-empty">Nothing in your library yet.</p><p>Open a memory, choose <b>Edit</b>, and add a song, movie, series or game under <b>Songs, movies, series and games</b>. Everything you add shows here, in the order of your life.</p></div>`;
+      list.innerHTML = `<div class="lib-empty"><p class="ds-empty">Nothing in your library yet.</p><p>Choose <b>Add memory</b>, then <b>Movie</b>, <b>Series</b>, <b>Song</b> or <b>Game</b>, or add one to a memory while you edit it. Everything you add shows here, in the order of your life.</p></div>`;
       return;
     }
     const shownItems = all.filter((it) => (LB.kind === 'all' || it.kind === LB.kind) && (!LB.q || it.find.includes(LB.q) || it.evs.some((e) => e.title.toLowerCase().includes(LB.q))));
@@ -7813,17 +7785,23 @@
         html += `<section class="lib-group"><h3>${h.color ? `<i style="background:${h.color}"></i>` : ''}<span dir="auto">${esc(h.title)}</span>${h.sub ? `<small>${esc(h.sub)}</small>` : ''}</h3><ul>`;
       }
       const x = it.t || it.s;
-      const meta = it.t ? LLTitles.metaParts(it.t) : ['Song', ...songMetaParts(it.s)];
+      const meta = libMeta(it);
       const sel = LB.sel === it.key;
       html += `<li class="lib-item${sel ? ' on' : ''}">
-          <button type="button" class="lib-row" data-lib-item="${esc(it.key)}" aria-pressed="${sel}" title="${sel ? 'Stop lighting up its memories' : 'Light up its memories on your timeline'}">
+          <button type="button" class="lib-row" draggable="true" data-lib-item="${esc(it.key)}" aria-pressed="${sel}" title="${sel ? 'Stop lighting up its memories' : 'Light up its memories on your timeline'}. Drag it onto a memory to add it there.">
             ${it.t ? titleCover(it.t, 's') : songCover(LLSongs.coverOf(it.s.cover), 's')}
             <span class="song-txt"><b dir="auto">${esc(x.title)}</b><span class="song-meta" dir="auto">${songMeta(meta)}</span></span>
           </button>
-          <div class="ml-mems">${it.evs.map((e) => `<button type="button" class="ml-mem" data-ev="${e.id}" title="See it on your timeline"><i style="background:${evColor(e)}"></i><span dir="auto">${esc(e.title)}</span><small>${esc(e.start ? whenText(e) : 'Unplaced')}</small></button>`).join('')}</div>
+          <div class="ml-mems">${it.evs.map((e) => (e.solo ? libOwnPill(e) : `<button type="button" class="ml-mem" data-ev="${e.id}" title="See it on your timeline"><i style="background:${evColor(e)}"></i><span dir="auto">${esc(e.title)}</span><small>${esc(e.start ? whenText(e) : 'Unplaced')}</small></button>`)).join('')}</div>
         </li>`;
     }
     list.innerHTML = `${html}</ul></section>`;
+  }
+  // A movie, series, song or game on its own: its pill says when (or that it has no date yet).
+  function libOwnPill(e) {
+    const it = soloOf(e);
+    const verb = it ? ITEM_KINDS[it.kind].verb : 'Added';
+    return `<button type="button" class="ml-mem lib-own" data-ev="${e.id}" title="${e.start ? 'See it on your timeline' : 'Give it a date to put it on your timeline'}"><i style="background:${evColor(e)}"></i><span>${esc(e.start ? `${verb} ${whenText(e)}` : 'No date yet')}</span></button>`;
   }
   // Light up one row's memories (again: off). The panel's highlight gives back the one from before.
   function libSelect(key) {
@@ -7858,6 +7836,81 @@
     }
     const m = e.target.closest('[data-ev]');
     if (m) focusEvent(m.dataset.ev);
+  });
+  // Drag a row onto a memory on the timeline to add that movie, series, game or song to it (Ali, 15 Dec 2026).
+  // Not onto a movie, series, song or game on its own (it holds just itself). One Undo step.
+  const LIB_DRAG = 'text/x-lifeline-lib';
+  let libDrag = null; // { key, rec, song }
+  let libDropEl = null;
+  const libDropOff = () => {
+    if (libDropEl) libDropEl.classList.remove('lib-drop');
+    libDropEl = null;
+  };
+  libEl.addEventListener('dragstart', (e) => {
+    const row = e.target.closest && e.target.closest('[data-lib-item]');
+    const it = row && libItems().find((x) => x.key === row.dataset.libItem);
+    if (!it) return;
+    libDrag = { key: it.key, rec: it.t || it.s, song: !it.t };
+    e.dataTransfer.effectAllowed = 'copy';
+    e.dataTransfer.setData(LIB_DRAG, it.key);
+    e.dataTransfer.setData('text/plain', libDrag.rec.title);
+    document.body.classList.add('lib-dragging');
+  });
+  libEl.addEventListener('dragend', () => {
+    libDrag = null;
+    libDropOff();
+    document.body.classList.remove('lib-dragging');
+  });
+  // The memory under the pointer that can take it, or null.
+  function libDropTarget(e) {
+    const el = e.target.closest && e.target.closest('[data-ev]');
+    const ev = el && eventById(el.dataset.ev);
+    return ev && !ev.solo && !isCountryLayer(layerById(ev.layerId)) ? { el, ev } : null;
+  }
+  lanesSvg.addEventListener('dragover', (e) => {
+    if (!libDrag) return;
+    const t = libDropTarget(e);
+    if (!t) {
+      libDropOff();
+      return;
+    }
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    if (libDropEl !== t.el) {
+      libDropOff();
+      libDropEl = t.el;
+      libDropEl.classList.add('lib-drop');
+      tip.innerHTML = `<b>Add “${esc(shortName(libDrag.rec.title))}”</b><span>to “${esc(shortName(t.ev.title))}”</span>`;
+      tip.dataset.id = '';
+      tip.hidden = false;
+    }
+    const r = tip.getBoundingClientRect();
+    tip.style.left = `${clamp(e.clientX + 14, 8, innerWidth - r.width - 8)}px`;
+    tip.style.top = `${clamp(e.clientY + 18, 8, innerHeight - r.height - 8)}px`;
+  });
+  lanesSvg.addEventListener('dragleave', (e) => {
+    if (libDropEl && !libDropEl.contains(e.relatedTarget)) {
+      libDropOff();
+      hideTooltip();
+    }
+  });
+  lanesSvg.addEventListener('drop', (e) => {
+    if (!libDrag) return;
+    const t = libDropTarget(e);
+    libDropOff();
+    hideTooltip();
+    if (!t) return;
+    e.preventDefault();
+    const { rec, song } = libDrag;
+    const list = song ? 'songs' : 'titles';
+    const ev = t.ev;
+    const have = ev[list] || [];
+    if (have.includes(rec.id)) return toast(`“${shortName(rec.title)}” is already in “${shortName(ev.title)}”.`);
+    if (have.length >= (song ? EV_SONGS : EV_TITLES)) return toast(`A memory holds at most ${song ? `${EV_SONGS} songs` : `${EV_TITLES} movies, series and games`}.`);
+    ev[list] = [...have, rec.id];
+    ev.updatedAt = nowIso();
+    commit(`Add “${shortName(rec.title)}” to “${shortName(ev.title)}”`);
+    toast(`Added “${rec.title}” to “${ev.title}”`, { label: 'Undo', fn: undo });
   });
   libEl.addEventListener('input', (e) => {
     if (!e.target.matches('[data-lib-q]')) return;
@@ -8381,6 +8434,527 @@
   // note's second line, then the whole peek (the card then looks as it does without one). The title,
   // date, facts, peek and the round buttons never overlap, and no peek line runs out of its room.
   // "More ›" shows only when the details hold something the peek doesn't show in full.
+  // ═══════════════════════════════════════════════════════════ movies, series, songs and games on their own
+  // (1.15.0; Ali chose Direction A, docs/mockups/standalone/plan.md.) Added straight onto the timeline,
+  // not inside a memory: a memory marked `solo: true` that holds exactly one record (`titles: [id]` or
+  // `songs: [id]`), titled like it and dated when it was watched, played or listened to. Each kind has a
+  // layer of its own (`layer.holds`), made the first time one is added. Add memory's menu, or a click on
+  // that layer, opens a short form (openItemForm); its card shows the artwork, the facts and, for movies
+  // and series, TMDB's synopsis (openItemCard). Older versions show it as a memory with the record in it.
+  const ITEM_KINDS = {
+    movie: { name: 'Movie', a: 'a movie', layer: 'Movies', glyph: 'film', color: '#5468c4', verb: 'Watched', tab: 'movies' },
+    series: { name: 'Series', a: 'a series', layer: 'Series', glyph: 'tv', color: '#d65aa6', verb: 'Watched', tab: 'series' },
+    song: { name: 'Song', a: 'a song', layer: 'Music', glyph: 'music', color: '#a35fd0', verb: 'Listened to', tab: 'songs' },
+    game: { name: 'Game', a: 'a game', layer: 'Games', glyph: 'game', color: '#8fb53a', verb: 'Played', tab: 'games' },
+  };
+  // A movie, series, song or game with no date: it shows in Your library only (not on the timeline or in Unplaced).
+  const libOnly = (e) => e.solo === true && !e.start;
+  // What a solo memory holds: { kind, rec }, or null (an ordinary memory, or its record is gone).
+  function soloOf(ev) {
+    if (!ev || ev.solo !== true) return null;
+    const s = ev.songs || [];
+    const t = ev.titles || [];
+    if (s.length === 1 && !t.length) {
+      const rec = songById(s[0]);
+      return rec ? { kind: 'song', rec } : null;
+    }
+    if (t.length === 1 && !s.length) {
+      const rec = titleById(t[0]);
+      return rec && ITEM_KINDS[rec.kind] ? { kind: rec.kind, rec } : null;
+    }
+    return null;
+  }
+  // The kind's layer. With `make`, one is made when there's none: under the other kinds' layers, else
+  // under your own layers (imported layers stay last).
+  function itemLayer(kind, make) {
+    let l = S.data.layers.find((x) => x.holds === kind);
+    if (l || !make) return l || null;
+    const k = ITEM_KINDS[kind];
+    l = { id: uid(), name: k.layer, icon: '', glyph: k.glyph, color: k.color, kind: 'moment', places: '', size: SIZE_DEFAULT, hidden: false, folded: false, locked: false, holds: kind };
+    const afterKinds = S.data.layers.reduce((at, x, i) => (x.holds ? i + 1 : at), -1);
+    const afterOwn = S.data.layers.reduce((at, x, i) => (x.from ? at : i + 1), 0);
+    S.data.layers.splice(afterKinds >= 0 ? afterKinds : afterOwn, 0, l);
+    return l;
+  }
+  const itemCoverSrc = (it) => (it.kind === 'song' ? LLSongs.coverOf(it.rec.cover) : LLTitles.coverOf(it.rec.cover));
+  // The picture on its mark: the poster, album cover or game picture (shown while online, never copied).
+  function soloCover(ev) {
+    if (ev.solo !== true || navigator.onLine === false) return null;
+    const it = soloOf(ev);
+    const src = it ? itemCoverSrc(it) : '';
+    return src ? { thumb: src, remote: true } : null;
+  }
+  // A photo file's address, or (an item's cover) the picture's own https address.
+  const thumbSrc = (name) => (/^https:\/\//.test(name) ? name : photoUrl(name));
+  // The card's facts (Ali, 15 Dec 2026: no length, director, cast or platforms; the release year sits by
+  // the title): a song's artist and album, a series' seasons; a movie or game has none.
+  function itemFacts(it) {
+    const t = it.rec;
+    if (it.kind === 'song') return [t.artist, t.album].filter(Boolean);
+    if (it.kind === 'series') return t.seasons ? [`${t.seasons} ${t.seasons === 1 ? 'season' : 'seasons'}`] : [];
+    return [];
+  }
+  const itemYear = (it) => (it.kind === 'song' ? it.rec.year || '' : LLTitles.yearsText(it.rec));
+  // Your rating, 0.5 to 5 in half stars, on a movie, series, song or game on its own (`ev.rating`).
+  const ratingText = (v) => (v ? `${String(v).replace('.5', '½')} out of 5 stars` : 'Not rated');
+  const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.75 5.9 6.45.75-4.78 4.4 1.27 6.37L12 17.04 6.31 20.22l1.27-6.37L2.8 9.45l6.45-.75z"/></svg>';
+  function starsMarkup(v) {
+    return `<div class="item-stars" data-stars role="slider" tabindex="0" aria-label="Your rating" aria-valuemin="0" aria-valuemax="5" aria-valuenow="${v || 0}" aria-valuetext="${ratingText(v)}" title="Your rating: click a star (the left half for half a star)">
+      <span class="stars-bg">${STAR.repeat(5)}</span><span class="stars-fg" style="width:${(v || 0) * 20}%">${STAR.repeat(5)}</span></div>`;
+  }
+  function wireStars(el, ev) {
+    const fg = $('.stars-fg', el);
+    const show = (v) => { fg.style.width = `${(v || 0) * 20}%`; };
+    const valueAt = (x) => {
+      const r = el.getBoundingClientRect();
+      return clamp(Math.ceil(((x - r.left) / r.width) * 10) / 2, 0.5, 5);
+    };
+    const set = (v) => {
+      const cur = ev.rating || 0;
+      if (v === cur) return;
+      if (v) ev.rating = v;
+      else delete ev.rating;
+      ev.updatedAt = nowIso();
+      commit(v ? `Rate “${shortName(ev.title)}” ${String(v).replace('.5', '½')} stars` : `Clear the rating of “${shortName(ev.title)}”`);
+      show(v);
+      el.setAttribute('aria-valuenow', String(v));
+      el.setAttribute('aria-valuetext', ratingText(v));
+    };
+    el.addEventListener('pointermove', (e) => show(valueAt(e.clientX)));
+    el.addEventListener('pointerleave', () => show(ev.rating));
+    // A click on the rating it already has clears it.
+    el.addEventListener('click', (e) => {
+      const v = valueAt(e.clientX);
+      set(v === ev.rating ? 0 : v);
+    });
+    el.addEventListener('keydown', (e) => {
+      const cur = ev.rating || 0;
+      const v = { ArrowRight: cur + 0.5, ArrowUp: cur + 0.5, ArrowLeft: cur - 0.5, ArrowDown: cur - 0.5, Home: 0, End: 5 }[e.key];
+      if (v == null) return;
+      e.preventDefault();
+      e.stopPropagation();
+      set(clamp(v, 0, 5));
+    });
+  }
+  // Add memory's menu: a memory, or a movie, series, song or game on its own.
+  function openAddMenu(btn) {
+    const r = btn.getBoundingClientRect();
+    const items = [{ label: 'Memory', icon: 'star', key: 'N', fn: () => openEventForm(null, {}, null) }];
+    for (const [k, v] of Object.entries(ITEM_KINDS)) {
+      const off = k === 'song' ? !songsOn() : !titlesOn();
+      items.push({ label: v.name, icon: v.glyph, disabled: off, fn: () => openItemForm(k, null, {}, null) });
+    }
+    openCtx(items, { x: r.left, y: r.bottom + 6 });
+  }
+
+  // ---- The short form: find it, then when ----
+  // Picking a result puts it on the timeline at once (on its kind's layer, made if needed), dated today
+  // unless a date was given; the dates save as they change, like the memory form, and everything in one
+  // form is one Undo step. Its × takes the pick away and shows the search again; a new form closed with
+  // nothing picked adds nothing.
+  const libKeyOf = (ev) => (ev.titles && ev.titles[0] ? `t:${ev.titles[0]}` : ev.songs && ev.songs[0] ? `s:${ev.songs[0]}` : '');
+  function openItemForm(kind, ev, preset = {}) {
+    const K = ITEM_KINDS[kind];
+    if (!K) return;
+    const isSong = kind === 'song';
+    if (isSong ? !songsOn() : !titlesOn()) return;
+    const isNew = !ev;
+    const was = ev ? soloOf(ev) : null;
+    let picked = was ? was.rec : null; // the record (maybe not on the timeline yet)
+    let target = ev || null;
+    const histGroup = `item:${uid()}`;
+    const now = new Date();
+    // No date unless one is given (Ali, 15 Dec 2026: "Add date" instead); a click on the layer gives one.
+    const start = ev ? (ev.start ? parseD(ev.start) : null) : preset.start ? parseD(preset.start) : preset.t != null ? parseD(msToD(preset.t, clickPrecision())) : null;
+    const end = ev && ev.end ? parseD(ev.end) : null;
+    const period = !!(ev && isPeriod(ev));
+    const gid = histGroup.replace(':', '-');
+    const html = `<form class="ev-form item-form" autocomplete="off" novalidate data-item-kind="${kind}">
+      <div class="pop-head"><h3>${isNew ? `New ${K.name.toLowerCase()}` : `Edit ${K.name.toLowerCase()}`}</h3><span class="autosave-note" title="Every change is saved automatically">Saves as you type</span><button type="button" class="x" data-close aria-label="Close">×</button></div>
+      <div class="field song-field media-field" role="group" aria-label="${K.name}"><span>${K.name}</span><div data-media></div></div>
+      <div class="field item-when item-add-date" data-add-date-row${start ? ' hidden' : ''}><button type="button" class="btn outline" data-add-date>Add date</button><span class="hint">Without a date it stays in Your library.</span></div>
+      <div class="field item-when" data-dated${start ? '' : ' hidden'}><span id="${gid}-when">${K.verb}</span><div class="item-date-line"><button type="button" class="x-circle" data-clear-date aria-label="Remove the date" title="Remove the date"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 7l6 6M13 7l-6 6"/></svg></button><div class="date-row has-today" role="group" aria-labelledby="${gid}-when">${dateInputs('s', start, true)}</div></div>
+        <button type="button" class="link-btn add-end" data-add-end${period ? ' hidden' : ''}>+ Add an end date</button></div>
+      <div class="field item-when" data-until${period ? '' : ' hidden'}><div class="until-head"><span id="${gid}-until">Until</span>
+          <label class="switch"><input type="checkbox" name="ongoing" role="switch"${ev && ev.ongoing ? ' checked' : ''}><span class="switch-ui" aria-hidden="true"></span>Still going on</label>
+          <button type="button" class="x small" data-end-remove aria-label="Remove end date" title="Remove end date">×</button></div>
+        <div class="date-row has-today" role="group" aria-labelledby="${gid}-until">${dateInputs('e', end, true)}</div></div>
+      <label class="field item-when"><span>Notes</span><textarea name="notes" rows="2" data-grow placeholder="What you thought of it, who you were with…">${esc(ev ? ev.notes || '' : '')}</textarea></label>
+      <p class="form-err" hidden></p>
+      <div class="pop-actions">
+        <button type="button" class="btn ghost danger" data-del>${isNew ? 'Discard' : 'Delete'}</button>
+        <span class="sp"></span>
+        <button type="submit" class="btn primary">Done</button>
+      </div>
+    </form>`;
+    // Centred and tall, so the search results have room (Ali, 15 Dec 2026: the form was cramped).
+    openPopover(html, null, 'pop-form pop-ev pop-item', () => finalize());
+    const form = $('form', pop);
+    const field = (n) => $(`[name="${n}"]`, form);
+    form.dataset.kind = period ? 'period' : 'moment';
+    wireDateRow(form, 's');
+    wireDateRow(form, 'e');
+    if (target) {
+      S.sel = target.id;
+      requestRender();
+    }
+    const showErr = (msg) => showFormErr(form, msg);
+
+    function read() {
+      const s = readDate(form, 's');
+      if (s.err) return { err: s.err };
+      let endS = '';
+      let ongoing = false;
+      if (s.s && form.dataset.kind === 'period') {
+        ongoing = field('ongoing').checked;
+        if (!ongoing) {
+          const en = readDate(form, 'e');
+          if (en.err) return { err: en.err };
+          if (en.s && dEnd(en.s) <= dStart(s.s)) return { err: 'The end date is before the start date.' };
+          endS = en.s || '';
+        }
+      }
+      return { start: s.s, end: endS, ongoing, notes: field('notes').value.trim() };
+    }
+    // Saves the form; true when everything is saved.
+    function apply() {
+      if (!picked) return true;
+      const r = read();
+      if (r.err) {
+        showErr(r.err);
+        return false;
+      }
+      showErr('');
+      const list = isSong ? 'songs' : 'titles';
+      const have = (S.data[list] || []).find((x) => x.id === picked.id);
+      const rec = { title: picked.title, start: r.start, end: r.end, ongoing: r.ongoing, notes: r.notes, solo: true, [list]: [picked.id] };
+      if (!have && (S.data[list] || []).length >= (isSong ? SONGS_MAX : TITLES_MAX)) {
+        showErr(`A timeline holds at most ${fmtInt(isSong ? SONGS_MAX : TITLES_MAX)} ${isSong ? 'songs' : 'movies, series and games'}.`);
+        return false;
+      }
+      if (target && ['title', 'start', 'end', 'ongoing', 'notes'].every((k) => (target[k] ?? '') === (rec[k] ?? '')) && (target[list] || [])[0] === picked.id) return true;
+      if (!have) (S.data[list] = S.data[list] || []).push(picked);
+      const fresh = !have;
+      // On its kind's layer once it has a date (made then); with no date it waits on that layer if there is one.
+      const home = r.start ? itemLayer(kind, true) : itemLayer(kind, false) || S.data.layers.find((l) => !isCountryLayer(l)) || S.data.layers[0];
+      if (!target) {
+        target = { id: uid(), layerId: home.id, approx: false, colorId: null, hex: null, notes: '', photos: [], cover: null, noCover: false, links: [], people: [], tags: [], related: [], place: null, createdAt: nowIso(), updatedAt: nowIso(), ...rec };
+        S.data.events.push(target);
+        S.sel = target.id;
+      } else {
+        const dated = !!target.start;
+        delete target.songs;
+        delete target.titles;
+        Object.assign(target, rec, { updatedAt: nowIso() });
+        if (r.start && !dated && (layerById(target.layerId) || {}).holds !== kind) target.layerId = home.id;
+      }
+      const lay = layerById(target.layerId);
+      if (lay && lay.hidden) lay.hidden = false;
+      commit(`${isNew ? 'Add' : 'Edit'} “${shortName(target.title)}”`, histGroup);
+      if (fresh && isSong) lookUpSongIds([picked.id]);
+      if (!isSong && titleNeedsDetails(picked)) lookUpTitleDetails([picked.id]);
+      return true;
+    }
+    let applyTimer = 0;
+    const applySoon = (ms) => {
+      clearTimeout(applyTimer);
+      applyTimer = setTimeout(apply, ms);
+    };
+    function finalize() {
+      clearTimeout(applyTimer);
+      ui.stop();
+      const ok = apply();
+      if (!ok) toast('Your last change wasn’t saved — check the dates.');
+      else if (isNew && target && eventById(target.id) && !target.start) {
+        const added = target;
+        toast(`Added “${added.title}” to Your library`, { label: 'Show me', fn: () => { openLibrary(); libSelect(libItems().some((x) => x.key === libKeyOf(added)) ? libKeyOf(added) : null); renderLibrary(); } });
+      } else if (isNew && target && eventById(target.id)) {
+        const added = target;
+        const lay = layerById(added.layerId);
+        const ex = extent(added);
+        const inView = ex.b > S.view.start && ex.a < S.view.end;
+        toast(lay ? `Added “${added.title}” to ${lay.name}` : `Added “${added.title}”`, inView ? { label: 'Undo', fn: undo } : { label: 'Show me', fn: () => focusEvent(added.id) });
+      }
+    }
+
+    // The one box, for this kind only. Its list is the pick (with ×); the search hides while there is one.
+    const host = $('[data-media]', form);
+    const syncPick = () => form.classList.toggle('has-pick', !!picked);
+    const pick = (rec) => {
+      if (isSong) picked = findSong(rec) || (picked && LLSongs.sameSong(picked, rec) ? picked : { id: uid(), ...rec });
+      else {
+        const t = findTitle(rec) || (picked && LLTitles.sameTitle(picked, rec) ? picked : { id: uid(), ...rec });
+        // A movie or series kept from a memory before synopses were saved gets TMDB's details again.
+        if (!t.byHand && t.kind !== 'game' && t.ids && t.ids.tmdb && (!t.synopsis || !Array.isArray(t.cast)) && !t.needsDetails) t.needsDetails = true;
+        picked = t;
+      }
+      syncPick();
+      ui.draw();
+      apply();
+      const y = dated ? field('sy') : $('[data-add-date]', form);
+      if (y) y.focus();
+      return picked;
+    };
+    const unpick = () => {
+      picked = null;
+      syncPick();
+      ui.draw();
+      const q = $('[data-media-q]', form);
+      if (q) q.focus();
+    };
+    const so = isSong ? { songs: () => (picked ? [picked] : []), add: (rec) => !!pick(rec), remove: unpick } : null;
+    const to = isSong ? null : { titles: () => (picked ? [picked] : []), add: (rec) => pick(rec), remove: unpick };
+    const ui = mediaField(host, so, to, () => form.requestSubmit(), K.tab);
+    syncPick();
+    if (!isSong) titleKeys().then(() => host.isConnected && ui.draw());
+
+    form.addEventListener('input', (e) => {
+      if (e.target.matches('[data-no-apply]')) return;
+      applySoon(e.target.matches('.yr') ? 800 : 400);
+    });
+    form.addEventListener('change', (e) => {
+      if (e.target.matches('[data-no-apply]')) return;
+      apply();
+    });
+    const ongoing = field('ongoing');
+    const syncOngoing = () => {
+      ['ey', 'em'].forEach((n) => (field(n).disabled = ongoing.checked));
+      field('ed').disabled = ongoing.checked || !field('em').value;
+      $('[data-today="e"]', form).disabled = ongoing.checked;
+    };
+    ongoing.addEventListener('change', syncOngoing);
+    syncOngoing();
+    const addEnd = $('[data-add-end]', form);
+    const datedEl = $('[data-dated]', form);
+    const addDateRow = $('[data-add-date-row]', form);
+    // "Add date" shows the date (today to start with); the × in a circle takes it away again, and with no
+    // date it's in Your library only.
+    let dated = !!start;
+    const syncDated = () => {
+      datedEl.hidden = !dated;
+      addDateRow.hidden = dated;
+      addEnd.hidden = !dated || form.dataset.kind === 'period';
+      $('[data-until]', form).hidden = !dated || form.dataset.kind !== 'period';
+    };
+    const setKind = (k) => {
+      form.dataset.kind = k;
+      syncDated();
+      positionPopover();
+    };
+    $('[data-add-date]', form).addEventListener('click', () => {
+      const t = new Date();
+      dated = true;
+      field('sy').value = String(t.getFullYear());
+      field('sm').value = String(t.getMonth() + 1);
+      field('sm').dispatchEvent(new Event('change', { bubbles: true })); // the day box follows the month; saves
+      field('sd').value = String(t.getDate());
+      setKind('moment');
+      apply();
+      field('sy').focus();
+    });
+    $('[data-clear-date]', form).addEventListener('click', () => {
+      ['sy', 'sm', 'sd', 'ey', 'em', 'ed'].forEach((n) => (field(n).value = ''));
+      field('sd').disabled = true;
+      ongoing.checked = false;
+      syncOngoing();
+      dated = false;
+      setKind('moment');
+      apply();
+      $('[data-add-date]', form).focus();
+    });
+    addEnd.addEventListener('click', () => {
+      setKind('period');
+      field('ey').focus();
+      apply();
+    });
+    $('[data-end-remove]', form).addEventListener('click', () => {
+      ['ey', 'em', 'ed'].forEach((n) => (field(n).value = ''));
+      ongoing.checked = false;
+      syncOngoing();
+      setKind('moment');
+      apply();
+    });
+    $('[data-close]', form).addEventListener('click', closePopover);
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (!picked) {
+        showErr(`Find ${K.a} first, or add it by hand.`);
+        const q = $('[data-media-q]', form);
+        if (q) q.focus();
+        return;
+      }
+      if (apply()) closePopover();
+    });
+    $('[data-del]', form).addEventListener('click', () => {
+      clearTimeout(applyTimer);
+      ui.stop();
+      if (!target) {
+        picked = null;
+        closePopover();
+        return;
+      }
+      if (isNew) {
+        const gone = target;
+        target = null;
+        picked = null;
+        S.data.events = S.data.events.filter((x) => x !== gone);
+        commit(`Discard “${shortName(gone.title)}”`, histGroup);
+        closePopover();
+        return;
+      }
+      picked = null; // nothing left to save when the form closes
+      deleteEvent(target.id);
+    });
+    const q = $('[data-media-q]', form);
+    if (q && !picked) q.focus();
+    else (dated ? field('sy') : $('[data-add-date]', form)).focus();
+  }
+
+  // ---- Its card: the artwork, the facts and the synopsis (Direction A) ----
+  // The memory card's 16:9 title card: a movie's or series' wide picture (else its poster, softened),
+  // a game's picture, or a song's cover (softened) fills it and fades out; a small poster or cover sits
+  // beside the title. A movie's or series' synopsis is the peek, in full below. Edit opens the short form.
+  function openItemCard(ev, anchor) {
+    const it = soloOf(ev);
+    if (!it) return false;
+    const K = ITEM_KINDS[it.kind];
+    const t = it.rec;
+    const layer = layerById(ev.layerId);
+    const color = evColor(ev);
+    const online = navigator.onLine !== false;
+    const back = it.kind === 'movie' || it.kind === 'series' ? LLTitles.backdropOf(t.backdrop) : '';
+    const cover = itemCoverSrc(it);
+    const fill = online ? back || cover : '';
+    const soft = !back; // a poster, game picture or album cover behind the card is softened (it's sharp beside the title)
+    const age = ageText(ev);
+    const when = ev.start ? `${K.verb} ${whenText(ev)}${age ? ` · ${age[0].toUpperCase()}${age.slice(1)}` : ''}` : 'Not placed in time yet';
+    const facts = itemFacts(it);
+    const story = it.kind === 'movie' || it.kind === 'series' ? String(t.synopsis || '').trim() : '';
+    // The text under the title: the synopsis, or (with none: games, songs) your notes.
+    const syn = story || String(ev.notes || '').trim();
+    const notesUp = !story && !!syn;
+    const thumb = isSongRec(it) ? songCover(cover, 'l') : titleCover(t, 'l');
+    const locked = isLocked(ev);
+    const IC = {
+      close: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15"/></svg>',
+      lock: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4.5" y="9" width="11" height="8" rx="2"/><path d="M7 9V6.8a3 3 0 0 1 6 0V9"/></svg>',
+      cal: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3.5" y="4.5" width="13" height="12" rx="2"/><path d="M3.5 8.5h13M7 3v3M13 3v3"/></svg>',
+    };
+    const year = itemYear(it);
+    const html = `<div class="ev-card item-card hero-${fill ? 'photo' : 'color'}${soft ? ' soft' : ''} k-${it.kind}" style="--ev:${color}">
+      <button type="button" class="hero-btn card-x" data-close aria-label="Close" title="Close">${IC.close}</button>
+      <div class="card-stage"><div class="card-hero">
+        <div class="card-media" aria-hidden="true">${fill ? `<img src="${esc(fill)}" alt="" referrerpolicy="no-referrer">` : ''}</div>
+        <div class="hero-tools"><div class="hero-row">${locked ? `<button type="button" class="hero-btn lock" data-unlock aria-label="Locked in place. Click to unlock." title="Locked in place. Click to unlock.">${IC.lock}</button>` : ''}</div></div>
+        <div class="hero-text">
+          <div class="hero-main item-main">
+            <div class="item-top">
+              <p class="card-layer">${layer ? layerMark(layer, 'lmark card-mark') : ''}<i class="card-layer-sep"></i><span>${K.name}</span></p>
+              <h3 dir="auto"${t.original ? ` title="${esc(t.original)}"` : ''}>${esc(t.title)}${year ? ` <span class="item-year">${esc(year)}</span>` : ''}</h3>
+              ${starsMarkup(ev.rating)}
+              ${facts.length ? `<p class="item-facts" dir="auto">${facts.map((f) => `<span>${esc(f)}</span>`).join('<span class="dot" aria-hidden="true">·</span>')}</p>` : ''}
+            </div>
+            <div class="item-head">${thumb}<div class="item-titles">
+              <p class="card-when">${IC.cal}<span>${esc(when)}</span></p>
+              ${syn ? `<p class="item-syn${notesUp ? ' is-notes' : ''}" dir="auto">${esc(syn)}</p><button type="button" class="peek-more item-syn-more" data-syn-more hidden>More<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 5 5 5-5 5"/></svg></button>` : ''}
+            </div></div>
+          </div>
+        </div>
+        <button type="button" class="card-more" data-card-more hidden aria-label="Show the details" title="The synopsis and more"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5.5 8 4.5 4.5L14.5 8"/></svg></button></div>
+        <div class="card-body">${syn ? `<p class="notes" dir="auto" data-full-syn>${esc(syn)}</p>` : ''}${ev.notes && !notesUp ? `<p class="notes" dir="auto">${esc(ev.notes)}</p>` : ''}</div>
+      </div>
+      <div class="card-actions">
+        <button type="button" class="btn ghost danger" data-del title="Delete (Del key)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6h12M8 6V4.5h4V6M5.5 6l.8 10a1.5 1.5 0 0 0 1.5 1.4h4.4a1.5 1.5 0 0 0 1.5-1.4l.8-10M8.5 9v5M11.5 9v5"/></svg>Delete</button>
+        <span class="sp"></span>
+        ${ev.start ? '<button type="button" class="btn outline" data-zoom><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5"/><path d="m12.3 12.3 4.2 4.2"/></svg>Zoom in</button>' : ''}
+        <button type="button" class="btn primary" data-edit>${ICON.pencil}Edit</button>
+      </div>
+    </div>`;
+    openPopover(html, anchor, 'pop-card pop-dark pop-item-card');
+    S.sel = ev.id;
+    requestRender();
+    $('[data-close]', pop).addEventListener('click', closePopover);
+    $('[data-del]', pop).addEventListener('click', () => deleteEvent(ev.id));
+    $('[data-edit]', pop).addEventListener('click', () => openItemForm(it.kind, ev, {}, S.popAnchor));
+    const z = $('[data-zoom]', pop);
+    if (z) {
+      z.addEventListener('click', () => {
+        closePopover();
+        S.sel = ev.id;
+        zoomToEvent(ev);
+      });
+    }
+    const img = $('.card-media img', pop);
+    if (img) img.addEventListener('error', () => { img.remove(); $('.ev-card', pop).classList.replace('hero-photo', 'hero-color'); }, { once: true });
+    const unlockBtn = $('[data-unlock]', pop);
+    if (unlockBtn) {
+      unlockBtn.addEventListener('click', () => {
+        if (ev.locked) {
+          setLocked([ev], false);
+          openItemCard(ev, S.popAnchor);
+        } else toast(`Every memory on “${layer ? layer.name : 'this layer'}” is locked. Right-click the layer to unlock it.`);
+      });
+    }
+    const stage = $('.card-stage', pop);
+    const body = $('.card-body', pop);
+    const more = $('[data-card-more]', pop);
+    const toDetails = () => stage.scrollTo({ top: body.offsetTop - 8, behavior: 'smooth' });
+    if (body.children.length) {
+      more.addEventListener('click', toDetails);
+      stage.addEventListener('scroll', () => more.classList.toggle('gone', stage.scrollTop > 20), { passive: true });
+    }
+    wireStars($('[data-stars]', pop), ev);
+    // The synopsis fills the space under the title, beside the poster and below it, down to the card's
+    // foot; cut short, it ends with "More ›" and is in full below (the ⌄ arrow).
+    const synEl = $('.item-syn', pop);
+    const fullSyn = $('[data-full-syn]', pop);
+    const hasBody = () => [...body.children].some((c) => !c.hidden);
+    // At most 3 lines of synopsis (or notes), fewer when a small window leaves less room; cut short, it
+    // ends with "More ›" and is in full below.
+    const fitSyn = () => {
+      let cut = false;
+      if (synEl) {
+        const moreLink = $('[data-syn-more]', pop);
+        const clampTo = (n) => {
+          synEl.style.webkitLineClamp = n ? String(n) : 'none';
+          synEl.classList.toggle('cut', !!n);
+        };
+        clampTo(0);
+        const lh = parseFloat(getComputedStyle(synEl).lineHeight) || 20;
+        const total = Math.round(synEl.scrollHeight / lh);
+        let lines = Math.min(3, total);
+        cut = total > 3;
+        moreLink.hidden = !cut;
+        clampTo(cut ? lines : 0);
+        const heroEl = $('.card-hero', pop); // the card's face (the details below it scroll in separately)
+        while (lines > 1 && heroEl.offsetHeight > stage.clientHeight + 1) {
+          lines -= 1;
+          cut = true;
+          moreLink.hidden = false;
+          clampTo(lines);
+        }
+        fullSyn.hidden = !cut;
+      }
+      // One way down to the rest: "More ›" when the text is cut, else the arrow when there are notes below.
+      more.hidden = cut || !hasBody();
+    };
+    const synMore = $('[data-syn-more]', pop);
+    if (synMore) synMore.addEventListener('click', toDetails);
+    fitSyn();
+    const ro = new ResizeObserver(() => (stage.isConnected ? fitSyn() : ro.disconnect()));
+    ro.observe(stage);
+    // A movie or series saved before synopses were (in a memory, say): TMDB's details are asked for once,
+    // and the card is drawn again if it's still open when they come.
+    if ((it.kind === 'movie' || it.kind === 'series') && (!t.synopsis || !Array.isArray(t.cast)) && !t.byHand && t.ids && t.ids.tmdb && !t.needsDetails && !TitleDetails.tries.has(t.id) && !TitleDetails.found.has(t.id)) {
+      t.needsDetails = true;
+      const card = $('.item-card', pop);
+      const had = t.synopsis;
+      lookUpTitleDetails([t.id], { [t.id]: { rec: t, then: () => { if (card.isConnected && t.synopsis && !had) openItemCard(ev, S.popAnchor); } } });
+    }
+    return true;
+  }
+  const isSongRec = (it) => it.kind === 'song';
+
   function fitPeek(peekEl, body, nOthers, showArrow) {
     const card = peekEl.closest('.ev-card');
     const stage = $('.card-stage', card);
@@ -8446,6 +9020,11 @@
   function openEventCard(id, anchor, opts = {}) {
     const ev = eventById(id);
     if (!ev) return;
+    if (ev.solo && soloOf(ev)) {
+      closeDaySheet();
+      openItemCard(ev, anchor);
+      return;
+    }
     if (isSheetDay(ev)) {
       openDaySheet(id);
       return;
@@ -8986,7 +9565,8 @@
       if (it.sub) {
         return `<div class="ctx-sub"><button type="button" role="menuitem" data-ci="${i}" aria-haspopup="menu">${dot}<span>${esc(it.label)}</span><b>›</b></button><div class="ctx-menu inner" role="menu">${it.sub.map(row).join('')}</div></div>`;
       }
-      return `<button type="button" role="menuitem" data-ci="${i}" class="${it.danger ? 'danger' : ''}"${it.disabled ? ' disabled' : ''}>${dot}<span>${esc(it.label)}</span>${it.key ? `<kbd>${esc(it.key)}</kbd>` : ''}</button>`;
+      const ico = it.icon && GLYPHS[it.icon] ? `<svg class="ctx-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="${GLYPHS[it.icon].d}"/></svg>` : '';
+      return `<button type="button" role="menuitem" data-ci="${i}" class="${it.danger ? 'danger' : ''}"${it.disabled ? ' disabled' : ''}>${dot}${ico}<span>${esc(it.label)}</span>${it.key ? `<kbd>${esc(it.key)}</kbd>` : ''}</button>`;
     };
     ctxEl.innerHTML = items.map(row).join('');
     ctxEl.hidden = false;
@@ -11805,7 +12385,7 @@
     await Promise.all(
       Array.from(names).map(async (n) => {
         try {
-          const r = await fetch(photoUrl(n));
+          const r = await fetch(thumbSrc(n));
           if (r.ok) embedded.set(n, await blobToDataUrl(await r.blob()));
         } catch {
           /* leave a placeholder */
@@ -12207,7 +12787,7 @@
     }
     const tq = S.tq;
     const all = S.data.events
-      .filter((ev) => searchHit(ev, q))
+      .filter((ev) => searchHit(ev, q) && !libOnly(ev))
       .sort((a, b) => (a.start ? dStart(a.start) : Infinity) - (b.start ? dStart(b.start) : Infinity));
     const res = all.slice(0, 40);
     const goRow = (tq, which) => {
@@ -13112,7 +13692,8 @@
     const r = el.getBoundingClientRect();
     return { x: r.right - 6, y: r.top - 6 };
   };
-  $('#addBtn').addEventListener('click', () => openEventForm(null, {}, null));
+  // Add memory: its menu (a memory, or a movie, series, song or game on its own); the tour's step opens the form.
+  $('#addBtn').addEventListener('click', (e) => (T.on || (!songsOn() && !titlesOn()) ? openEventForm(null, {}, null) : openAddMenu(e.currentTarget)));
   $('#zoomIn').addEventListener('click', () => zoomBy(0.6));
   $('#zoomOut').addEventListener('click', () => zoomBy(1 / 0.6));
   $('#fitBtn').addEventListener('click', () => fitLife());
@@ -13154,7 +13735,6 @@
     else if (act === 'photos') $('#photoImportFile').click();
     else if (act === 'social') openFbImport();
     else if (act === 'stats') openStats();
-    else if (act === 'music') openMusicLibrary();
     else if (act === 'otd') openOnThisDay();
     else if (act === 'library') openLibrary();
     else if (act === 'scrub') openScrubFromMenu();

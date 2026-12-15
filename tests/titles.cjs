@@ -32,7 +32,7 @@ const RAWG_KEY = '0123456789abcdef0123456789abcdef';
 const MOVIES = [
   { media_type: 'movie', id: 116149, title: 'Paddington', original_title: 'Paddington', release_date: '2014-11-24', poster_path: '/padd1.jpg' },
   { media_type: 'person', id: 5, name: 'Paddy Considine' }, // not a movie or series
-  { media_type: 'movie', id: 346648, title: 'Paddington 2', original_title: 'Paddington 2', release_date: '2017-11-09', poster_path: '/padd2.jpg' },
+  { media_type: 'movie', id: 346648, title: 'Paddington 2', original_title: 'Paddington 2', release_date: '2017-11-09', poster_path: '/padd2.jpg', backdrop_path: '/padd2wide.jpg', overview: 'Paddington takes on odd jobs to buy Aunt Lucy a pop-up book. When it is stolen, he and the Browns set out to catch the thief.' },
   { media_type: 'tv', id: 90001, name: 'The Adventures of Paddington', original_name: 'The Adventures of Paddington', first_air_date: '2019-12-20', poster_path: '/paddtv.jpg' },
   { media_type: 'movie', id: 516486, title: 'Paddington in Peru', original_title: 'Paddington in Peru', release_date: '2024-11-08', poster_path: 'javascript:alert(1)' }, // a bad poster address goes
 ];
@@ -66,7 +66,7 @@ function stub() {
         const want = p === '/search/movie' ? 'movie' : 'tv';
         return json(200, { results: hits.filter((t) => t.media_type === want).map(({ media_type, ...t }) => t) });
       }
-      if (p === '/movie/346648') return setTimeout(() => json(200, { id: 346648, runtime: 103, imdb_id: 'tt4468740', credits: { crew: [{ job: 'Director', name: 'Paul King' }] } }), state.slowDetails);
+      if (p === '/movie/346648') return setTimeout(() => json(200, { id: 346648, runtime: 103, imdb_id: 'tt4468740', credits: { crew: [{ job: 'Director', name: 'Paul King' }], cast: [{ name: 'Hugh Grant', order: 1 }, { name: 'Ben Whishaw', order: 0 }] } }), state.slowDetails);
       if (p === '/movie/516486') {
         if (state.peruBusy > 0) return (state.peruBusy--, json(503, {}));
         return json(200, { id: 516486, runtime: 106, imdb_id: 'tt5822536', credits: { crew: [{ job: 'Director', name: 'Dougal Wilson' }] } });
@@ -99,9 +99,9 @@ async function logic() {
   const L = require('../public/titles.js');
   const movie = L.record({ kind: 'movie', id: '116149', title: 'Paddington', year: '2014', cover: 'https://image.tmdb.org/t/p/w185/padd1.jpg' }, { by: 'Paul King', length: 95, imdb: 'tt1109624' });
   expect(movie.kind === 'movie' && movie.ids.tmdb === '116149' && movie.ids.imdb === 'tt1109624' && movie.by === 'Paul King' && movie.length === 95 && movie.link === 'https://www.themoviedb.org/movie/116149' && /image\.tmdb\.org/.test(movie.cover), `a picked movie saves ${JSON.stringify(movie)}`);
-  expect(L.metaParts(movie).join(' · ') === 'Movie · 2014 · Paul King · 1h 35m', `a movie reads ${L.metaParts(movie).join(' · ')}`);
+  expect(L.metaParts(movie).join(' · ') === 'Movie · 2014 · 1h 35m', `a movie reads ${L.metaParts(movie).join(' · ')}`);
   const series = L.record({ kind: 'series', id: '90001', title: 'The Adventures of Paddington', year: '2019' }, { by: 'Jon Foster', seasons: 3, ongoing: true });
-  expect(L.metaParts(series).join(' · ') === 'Series · 2019– · Jon Foster · 3 seasons' && series.link === 'https://www.themoviedb.org/tv/90001', `a series reads ${L.metaParts(series).join(' · ')}`);
+  expect(L.metaParts(series).join(' · ') === 'Series · 2019– · 3 seasons' && series.link === 'https://www.themoviedb.org/tv/90001', `a series reads ${L.metaParts(series).join(' · ')}`);
   const game = L.record({ kind: 'game', id: '58175', slug: 'paddington-adventures-in-london', title: 'Paddington: Adventures in London', year: '2023', platforms: ['PC', 'Nintendo Switch', 'PlayStation 4', 'Xbox One'], cover: 'https://media.rawg.io/media/crop/600/400/games/abc/def.jpg' });
   expect(L.metaParts(game).join(' · ') === 'Game · 2023 · PC, Switch, PS4 +1' && game.ids.rawg === '58175' && game.link === 'https://rawg.io/games/paddington-adventures-in-london', `a game reads ${L.metaParts(game).join(' · ')} ${JSON.stringify(game)}`);
   expect(L.sameTitle(movie, { ...movie, title: 'Other' }) && !L.sameTitle(movie, series) && !L.sameTitle(movie, { kind: 'movie', ids: { tmdb: '1' } }) && L.sameTitle(L.byHand('Quiz Night', 'series', '1995'), L.byHand('quiz night', 'series', '1995')) && !L.sameTitle(L.byHand('Quiz Night', 'series', '1995'), L.byHand('Quiz Night', 'movie', '1995')), 'the same movie, series or game is not recognised');
@@ -384,7 +384,7 @@ async function app(api, shots) {
     expect(await b.ev(`!!document.querySelector('#popover form.ev-form')`), 'Enter in the box closed the form');
     expect(/^Added “Paddington”\.$/.test(await status()), `after adding, the status reads "${await status()}"`);
     // TMDB's details follow on their own, without an Undo step of their own.
-    await b.waitFor(`[...document.querySelectorAll('[data-media-list] .song')].some((x) => x.querySelector('b').textContent + ' | ' + x.querySelector('.song-meta').textContent === 'Paddington | Movie·2014·Paul King·1h 35m')`, 4000).catch(async () => { throw new Error(`the added movie reads ${JSON.stringify(await listed())}`); });
+    await b.waitFor(`[...document.querySelectorAll('[data-media-list] .song')].some((x) => x.querySelector('b').textContent + ' | ' + x.querySelector('.song-meta').textContent === 'Paddington | Movie·2014·1h 35m')`, 4000).catch(async () => { throw new Error(`the added movie reads ${JSON.stringify(await listed())}`); });
     expect(await label() === `Add “Paddington” to “${short}”`, `the Undo step is called "${await label()}"`);
     const titleOn = (x, tmdb) => { const ev = x.events.find((e) => e.id === target.id) || {}; return (x.titles || []).find((t) => (ev.titles || []).includes(t.id) && t.ids.tmdb === tmdb) || null; };
     let d = await waitSaved((x) => (titleOn(x, '116149') || {}).by, 'the movie, with its details, on the memory');
@@ -634,7 +634,7 @@ async function check({ shots = null } = {}) {
   }
 }
 
-module.exports = { check };
+module.exports = { check, stub, TMDB_KEY };
 if (require.main === module) {
   const args = process.argv.slice(2);
   const shots = args.includes('--shots') ? path.resolve(args[args.indexOf('--shots') + 1]) : null;

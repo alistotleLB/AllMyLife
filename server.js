@@ -1377,6 +1377,11 @@ async function titleCall(fn) {
 const yearOf = (d) => (/^\d{4}/.test(String(d || '')) ? String(d).slice(0, 4) : '');
 const textField = (v, n = 200) => (typeof v === 'string' ? v.slice(0, n) : '');
 const tmdbPoster = (p) => (typeof p === 'string' && /^\/[A-Za-z0-9_-]+\.(?:jpe?g|png)$/.test(p) ? `https://image.tmdb.org/t/p/w185${p}` : '');
+// A movie's or series' wide picture (for the card of one added on its own).
+const tmdbBackdrop = (p) => (typeof p === 'string' && /^\/[A-Za-z0-9_-]+\.(?:jpe?g|png)$/.test(p) ? `https://image.tmdb.org/t/p/w780${p}` : '');
+// TMDB's overview, as the card's synopsis.
+const CAST_MAX = 10; // main cast names kept with a movie or series, for search
+const synopsisOf = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, 1500) : '');
 const rawgPicture = (u) => (typeof u === 'string' && /^https:\/\/media\.rawg\.io\/media\/[^\s"'<>]+$/.test(u) ? u.replace('/media/games/', '/media/crop/600/400/games/').replace('/media/screenshots/', '/media/crop/600/400/screenshots/') : '');
 function tmdbResult(t) {
   if (!t || (t.media_type !== 'movie' && t.media_type !== 'tv') || !Number.isInteger(t.id)) return null;
@@ -1384,7 +1389,7 @@ function tmdbResult(t) {
   const title = textField(movie ? t.title : t.name);
   if (!title) return null;
   const original = textField(movie ? t.original_title : t.original_name);
-  return { kind: movie ? 'movie' : 'series', id: String(t.id), title, ...(original && original !== title ? { original } : {}), year: yearOf(movie ? t.release_date : t.first_air_date), cover: tmdbPoster(t.poster_path) };
+  return { kind: movie ? 'movie' : 'series', id: String(t.id), title, ...(original && original !== title ? { original } : {}), year: yearOf(movie ? t.release_date : t.first_air_date), cover: tmdbPoster(t.poster_path), synopsis: synopsisOf(t.overview), backdrop: tmdbBackdrop(t.backdrop_path) };
 }
 function rawgResult(g) {
   if (!g || !Number.isInteger(g.id) || !textField(g.name)) return null;
@@ -1434,7 +1439,8 @@ async function handleTitleSearch(req, res, query) {
   return sendJson(res, 200, { ...out, missing: want.filter((s) => !keys[s]), failed });
 }
 
-// A movie's or series' details once it is picked: director or creators, length or seasons, last year.
+// A movie's or series' details once it is picked: director or creators, length or seasons, last year,
+// the synopsis, the wide picture and the main cast (for search only).
 async function handleTitleDetails(req, res, query) {
   if (!songCaller(req)) return send(res, 403, 'Forbidden');
   if (req.method !== 'GET') return send(res, 405, 'Method not allowed');
@@ -1444,16 +1450,21 @@ async function handleTitleDetails(req, res, query) {
   const keys = await readKeys();
   if (!keys.tmdb) return sendJson(res, 200, { missing: ['tmdb'] });
   if (titleRoom(1)) return sendJson(res, 429, { error: 'slow', retryIn: 60000 });
-  const r = await titleCall(() => tmdbAsk(keys.tmdb, kind === 'movie' ? `/movie/${id}?append_to_response=credits` : `/tv/${id}`));
+  const r = await titleCall(() => tmdbAsk(keys.tmdb, kind === 'movie' ? `/movie/${id}?append_to_response=credits` : `/tv/${id}?append_to_response=aggregate_credits`));
   if (r.fail) return sendJson(res, r.fail === 'busy' ? 503 : 502, { error: r.fail });
   const d = r.data || {};
   const names = (list, n) => (Array.isArray(list) ? list : []).map((p) => p && textField(p.name, 80)).filter(Boolean).slice(0, n);
+  // The main cast (TMDB's billing order), kept for search only.
+  const castOf = (c) => names([...(c && Array.isArray(c.cast) ? c.cast : [])].filter((p) => p && typeof p === 'object').sort((a, b) => (Number.isFinite(a.order) ? a.order : 999) - (Number.isFinite(b.order) ? b.order : 999)), CAST_MAX);
   if (kind === 'movie') {
     const crew = d.credits && Array.isArray(d.credits.crew) ? d.credits.crew : [];
     return sendJson(res, 200, {
       by: names(crew.filter((c) => c && c.job === 'Director'), 2).join(', '),
       length: Number.isInteger(d.runtime) && d.runtime > 0 && d.runtime < 2000 ? d.runtime : 0,
       imdb: /^tt\d{1,12}$/.test(d.imdb_id || '') ? d.imdb_id : '',
+      synopsis: synopsisOf(d.overview),
+      backdrop: tmdbBackdrop(d.backdrop_path),
+      cast: castOf(d.credits),
     });
   }
   return sendJson(res, 200, {
@@ -1461,6 +1472,9 @@ async function handleTitleDetails(req, res, query) {
     seasons: Number.isInteger(d.number_of_seasons) && d.number_of_seasons > 0 && d.number_of_seasons < 1000 ? d.number_of_seasons : 0,
     endYear: d.in_production === false ? yearOf(d.last_air_date) : '',
     ongoing: d.in_production === true,
+    synopsis: synopsisOf(d.overview),
+    backdrop: tmdbBackdrop(d.backdrop_path),
+    cast: castOf(d.aggregate_credits),
   });
 }
 

@@ -110,6 +110,10 @@
   const str = (v) => (typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : '');
   const textOf = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
   const coverOf = (u) => (/^https:\/\/image\.tmdb\.org\/t\/p\/w\d{2,4}\/[A-Za-z0-9_-]+\.(?:jpe?g|png)$/.test(str(u)) || /^https:\/\/media\.rawg\.io\/media\/[^\s"'<>]+$/.test(str(u)) ? str(u) : '');
+  // A movie's or series' wide picture from TMDB (the card of one added on its own).
+  const backdropOf = (u) => (/^https:\/\/image\.tmdb\.org\/t\/p\/w\d{2,4}\/[A-Za-z0-9_-]+\.(?:jpe?g|png)$/.test(str(u)) ? str(u) : '');
+  const castOf = (list) => list.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim().slice(0, 80)).slice(0, 20);
+  const synopsisOf = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, 1500) : '');
   const linkOf = (u) => (/^https:\/\/(?:www\.themoviedb\.org\/(?:movie|tv)\/\d{1,12}|rawg\.io\/games\/[a-z0-9-]{1,120})$/.test(str(u)) ? str(u) : '');
   const linkFor = (kind, id, slug) => (kind === 'movie' ? `https://www.themoviedb.org/movie/${id}` : kind === 'series' ? `https://www.themoviedb.org/tv/${id}` : slug ? `https://rawg.io/games/${slug}` : '');
   const siteName = (t) => (t && t.kind === 'game' ? 'RAWG' : 'TMDB');
@@ -136,6 +140,13 @@
         if (d.ongoing) out.ongoing = true;
       }
       if (/^tt\d{1,12}$/.test(str(d.imdb))) out.ids.imdb = d.imdb;
+      // The synopsis and wide picture: from the search result, else from the details.
+      const syn = synopsisOf(r.synopsis) || synopsisOf(d.synopsis);
+      if (syn) out.synopsis = syn;
+      const back = backdropOf(r.backdrop) || backdropOf(d.backdrop);
+      if (back) out.backdrop = back;
+      // The main cast, for search only (never shown); an empty list means TMDB was asked.
+      if (Array.isArray(d.cast)) out.cast = castOf(d.cast);
     }
     if (coverOf(r.cover)) out.cover = r.cover;
     const link = linkFor(r.kind, r.id, r.slug);
@@ -186,6 +197,11 @@
       if (p.length) out.platforms = p;
     }
     if (coverOf(t.cover)) out.cover = str(t.cover);
+    if (out.kind !== 'game') {
+      if (synopsisOf(t.synopsis)) out.synopsis = synopsisOf(t.synopsis);
+      if (backdropOf(t.backdrop)) out.backdrop = str(t.backdrop);
+      if (Array.isArray(t.cast)) out.cast = castOf(t.cast);
+    }
     if (linkOf(t.link)) out.link = str(t.link);
     if (t.byHand === true) out.byHand = true;
     if (t.needsDetails === true && out.kind !== 'game' && outIds.tmdb && !out.byHand) out.needsDetails = true;
@@ -196,7 +212,8 @@
     const r = record({ kind: t.kind, id: t.ids.tmdb, title: t.title, year: t.year }, d);
     const out = { ...t, ids: { ...t.ids } };
     delete out.needsDetails;
-    for (const f of ['by', 'length', 'seasons', 'endYear', 'ongoing']) if (r[f] !== undefined) out[f] = r[f];
+    for (const f of ['by', 'length', 'seasons', 'endYear', 'ongoing', 'cast']) if (r[f] !== undefined) out[f] = r[f];
+    for (const f of ['synopsis', 'backdrop']) if (r[f] !== undefined && !out[f]) out[f] = r[f];
     if (r.ids.imdb) out.ids.imdb = r.ids.imdb;
     return out;
   }
@@ -218,7 +235,8 @@
     return [
       kind ? KINDS[t.kind] : '',
       yearsText(t),
-      t.kind === 'game' ? platformsText(t.platforms) : t.by || '',
+      // The director (by) and the cast are kept for search only, never shown (Ali, 15 Dec 2026).
+      t.kind === 'game' ? platformsText(t.platforms) : '',
       t.kind === 'movie' ? fmtLength(t.length) : t.kind === 'series' && t.seasons ? `${t.seasons} ${t.seasons === 1 ? 'season' : 'seasons'}` : '',
       t.byHand ? 'Added by hand' : '',
     ].filter(Boolean);
@@ -237,7 +255,7 @@
   }
   const waitText = (left) => `Searching a lot in a short time. Searching again in ${left} s…`;
 
-  const api = { search, details, keys, setKey, record, withDetails, byHand, sameTitle, clean, coverOf, linkOf, siteName, metaParts, platformsText, fmtLength, yearsText, failText, waitText, KINDS, _cache: cache };
+  const api = { search, details, keys, setKey, record, withDetails, byHand, sameTitle, clean, coverOf, backdropOf, linkOf, siteName, metaParts, platformsText, fmtLength, yearsText, failText, waitText, KINDS, _cache: cache };
   if (typeof window !== 'undefined') window.LLTitles = api;
   if (typeof module === 'object' && module.exports) module.exports = api; // the tests read it in Node too
 })();

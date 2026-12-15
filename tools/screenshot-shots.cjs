@@ -10,7 +10,7 @@ const menu = async (t, act) => {
 const fbDay = (day, part = 'posts', then) => async (t) => {
   await t.ev(`__lifelineImport.run(null, { categories: 'all' }).then((r) => r.ok)`);
   await t.sleep(600);
-  const id = await t.ev(`__lifelineUndo.data().events.find((e) => e.source && e.source.part === '${part}' && e.source.day === '${day}').id`);
+  const id = await t.ev(`__lifelineUndo.data().events.filter((e) => e.source && e.source.day === '${day}').sort((a, b) => (b.source.part === '${part}') - (a.source.part === '${part}') || ('${part}' === 'media') * ((b.source.pics ? 1 : 0) - (a.source.pics ? 1 : 0)))[0].id`);
   const title = await t.ev(`__lifelineUndo.data().events.find((e) => e.id === ${JSON.stringify(id)}).title`);
   await t.ev(`(() => { const s = document.querySelector('#search'); s.focus(); s.value = ${JSON.stringify(title.slice(0, 18))}; s.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
   await t.sleep(500);
@@ -90,10 +90,10 @@ module.exports = [
   { name: '11-country-card', check: true, dark: true, steps: async (t) => { await t.key('f'); await t.ev(`(() => { const el = [...document.querySelectorAll('#lanes [data-ev]')].find((g) => /^United Kingdom/.test(g.getAttribute('aria-label') || '')); el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); return 1; })()`); await t.sleep(700); } },
   { name: '12-help-menu', check: true, steps: async (t) => { await t.click('#menuBtn'); await t.click('#menu [data-sub]'); } },
   { name: '13-settings', check: true, steps: async (t) => menu(t, 'settings') },
-  { name: '14-title-warning', check: true, steps: async (t) => { await t.click('#addBtn', { wait: 700 }); await t.click('.ev-form [type=submit]'); } },
+  { name: '14-title-warning', check: true, steps: async (t) => { await t.click('#addBtn', { wait: 300 }); await t.click('#ctxMenu [data-ci="0"]', { wait: 700 }); await t.click('.ev-form [type=submit]'); } },
   { name: '15-small-window', check: true, small: true, steps: async (t) => t.key('f') },
   // Group A (1.8.0): the steadier form, the search bar, the card's close button.
-  { name: '17-added-message', check: true, steps: async (t) => { await t.click('#addBtn', { wait: 700 }); await t.ev(formFill('Trip to Lisbon', '2019')); await t.sleep(700); await t.click('.ev-form [type=submit]', { wait: 600 }); } },
+  { name: '17-added-message', check: true, steps: async (t) => { await t.click('#addBtn', { wait: 300 }); await t.click('#ctxMenu [data-ci="0"]', { wait: 700 }); await t.ev(formFill('Trip to Lisbon', '2019')); await t.sleep(700); await t.click('.ev-form [type=submit]', { wait: 600 }); } },
   { name: '18-search-bar', check: true, steps: async (t) => { await t.key('f'); await t.ev(searchFor('Ibadan')); } },
   { name: '19-search-bar-small', check: true, small: true, steps: async (t) => { await t.key('f'); await t.ev(searchFor('a very long search for the house in Ibadan')); } },
   { name: '20-card-scrolled', check: true, steps: async (t) => { await t.key('f'); await t.click(ev('e9'), { wait: 900 }); await t.ev(`(() => { const st = document.querySelector('.card-stage'); if (st) st.scrollTop = st.scrollHeight; return 1; })()`); await t.sleep(600); } },
@@ -132,7 +132,7 @@ module.exports = [
     await t.sleep(400);
     await t.click('#daySheet .ds-post:nth-child(2) [data-ds-post-edit]', { wait: 900 });
   }) },
-  { name: '47-day-sheet-photos-form', check: true, steps: fbDay('2019-03-10', 'media', (t) => t.click('#daySheet [data-ds-edit]', { wait: 900 })) },
+  { name: '47-day-sheet-photos-form', check: true, steps: fbDay('2019-03-10', 'media', (t) => t.click('#daySheet [data-ds-edit], #daySheet [data-ds-post-edit]', { wait: 900 })) },
   { name: '48-day-sheet-edit-post-small', check: true, small: true, steps: fbDay('2019-03-02', 'posts', (t) => t.click('#daySheet [data-ds-post-edit]', { wait: 900 })) },
   // The guided Facebook import (⋯ → Import from Facebook…), on the made-up backup.
   { name: '49-fb-import-choose', check: true, steps: fbScreen() },
@@ -198,7 +198,7 @@ async function closeWhatsNew(t) {
 }
 async function newForm(t) {
   await closeWhatsNew(t);
-  await t.click('#addBtn', { wait: 700 });
+  await t.click('#addBtn', { wait: 300 }); await t.click('#ctxMenu [data-ci="0"]', { wait: 700 });
 }
 // Opens a memory's form: its card with the keyboard, then Edit.
 async function editForm(t, id) {
@@ -246,7 +246,7 @@ async function layerForm(t) {
   // What's new may come up first (the demo life saw an older version): wait for it a moment and close it.
   await t.ev(`(async () => { for (let i = 0; i < 20; i++) { const m = document.querySelector('#modal'); if (m && !m.hidden) { const b = [...m.querySelectorAll('button')].find((x) => /^Done$/.test(x.textContent.trim())); if (b) b.click(); return 1; } await new Promise((r) => setTimeout(r, 150)); } return 0; })()`);
   await t.sleep(400);
-  await t.click('#addBtn', { wait: 700 });
+  await t.click('#addBtn', { wait: 300 }); await t.click('#ctxMenu [data-ci="0"]', { wait: 700 });
   await t.ev(formFill('Our wedding day', '2012'));
   await t.click('.ev-form [data-layer-btn]');
   await t.key('ArrowDown');
