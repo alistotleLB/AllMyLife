@@ -440,6 +440,41 @@ async function photoPosts(browser) {
     expect(pure.r2.posts === 0 && pure.r2.made === 0 && pure.r2.removed === 0 && pure.same, `a second sortPhotoPosts changed something: ${JSON.stringify(pure.r2)}`);
     expect(pure.slots === 'pics,posts,media,media,posts', `homeSlot / partOf: ${pure.slots}`);
 
+    // (b2) A day you renamed or tagged stays when its posts move; "One layer" never empties a layer of
+    // yours; a post whose picture an earlier import put on the photos day (its album) takes it from there.
+    const edge = await b.ev(`(() => {
+      let k = 0;
+      const ctx = { uid: () => 'q' + ++k, now: () => '2026-01-01T00:00:00.000Z' };
+      const photo = (id, key) => ({ id, file: id + '.jpg', thumb: id + '.thumb.jpg', w: 4, h: 3, key });
+      const day = (id, layerId, part, d, extra) => ({ id, layerId, title: '', start: d, notes: '', photos: [], tags: ['Facebook'], links: [], people: [], related: [], source: { kind: 'facebook', part, day: d }, ...extra });
+      // Renamed: its only post has a picture.
+      const a = { layers: [{ id: 'lp', name: 'Facebook posts', from: 'facebook:posts' }, { id: 'lm', name: 'Facebook photos', from: 'facebook:media' }],
+        events: [day('r', 'lp', 'posts', '2020-02-01', { title: 'Our wedding', photos: [photo('w1', 'fbm-w1')], posts: [{ id: 'p1', key: 'fbp-w', time: '2020-02-01T10:00', cat: 'photos', text: 'Married!', photos: ['w1'] }] })] };
+      a.events[0].notes = 'Married!';
+      const ra = LLImport.sortPhotoPosts(a, 'own', ctx);
+      const kept = a.events.find((e) => e.id === 'r');
+      // One layer: Facebook's only day sits on Family, Instagram's two on their layer.
+      const o = { layers: [{ id: 'fam', name: 'Family' }, { id: 'ip', name: 'Instagram posts', from: 'instagram:posts' }],
+        events: [{ id: 'f1', layerId: 'fam', source: { kind: 'facebook', part: 'posts', day: '2020-03-01' } }, { id: 'i1', layerId: 'ip', source: { kind: 'instagram', part: 'posts', day: '2020-03-02' } }, { id: 'i2', layerId: 'ip', source: { kind: 'instagram', part: 'posts', day: '2020-03-03' } }] };
+      LLImport.regroup(o, 'one', ctx);
+      // The album first (its post left out), then the post: the picture ends up only with the post.
+      const recs = { posts: [{ key: 'fbp-al', time: '2020-04-01T09:00', day: '2020-04-01', cat: 'photos', text: 'Lake day', media: ['fbm-al'] }],
+        media: [{ key: 'fbm-al', type: 'photo', path: 'x/al.jpg', size: 9, time: '2020-04-01T09:00', day: '2020-04-01', album: { key: 'a1', name: 'Lake', kind: 'named' } }] };
+      const stored = new Map([['fbm-al', { kind: 'photo', rec: { id: 'al1', file: 'al1.jpg', thumb: 'al1.thumb.jpg', w: 4, h: 3 } }]]);
+      const d = { layers: [], events: [] };
+      LLImport.build(d, LLImport.filter(recs, { categories: [] }), stored, { kind: 'facebook' }, ctx);
+      const albumDays = d.events.filter((e) => e.source.part === 'media').length;
+      LLImport.build(d, LLImport.filter(recs, { categories: 'all' }), stored, { kind: 'facebook' }, ctx);
+      return {
+        ra, kept: kept && { title: kept.title, posts: kept.posts.length },
+        one: o.layers.map((l) => l.name + ':' + o.events.filter((e) => e.layerId === l.id).length).join('|'),
+        albumDays, after: d.events.map((e) => LLImport.homeSlot(e.source) + ':' + (e.photos || []).map((x) => x.id).join()).join('|'),
+      };
+    })()`);
+    expect(edge.ra.posts === 1 && edge.ra.removed === 0 && edge.kept && edge.kept.title === 'Our wedding' && edge.kept.posts === 0, `a renamed day should stay when its post moves: ${JSON.stringify(edge)}`);
+    expect(/^Family:1\|/.test(edge.one) && edge.one.split('|').length === 2, `"One layer" took or removed a layer of yours: ${edge.one}`);
+    expect(edge.albumDays === 1 && edge.after === 'pics:al1', `a picture already on the photos day should end up only with its post: ${JSON.stringify(edge)}`);
+
     // (c) What the app did at start-up with the same file.
     await b.waitFor(`__lifelineUndo.data().settings.photoPosts === true`, 6000).catch(() => { throw new Error('the start-up move did not set settings.photoPosts'); });
     const st = await b.ev(`(() => { const d = __lifelineUndo.data(); const pics = d.events.filter((e) => e.source && e.source.pics); return { pics: pics.map((e) => [e.source.day, e.layerId, e.posts.map((p) => p.key).join()].join(' ')), p5: (d.events.find((e) => e.id === 'p5') || {}).posts, gone: ['m5', 'p6'].filter((id) => !d.events.some((e) => e.id === id)), steps: __lifelineUndo.steps().past, toast: document.querySelector('#toast').textContent }; })()`);

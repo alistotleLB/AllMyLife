@@ -32,7 +32,8 @@
     x: { name: 'X', reader: () => window.LLX, layers: { posts: 'X posts', media: 'X photos' } },
   };
   // Names a platform's layer had in older versions: still read as that layer's default name.
-  const OLD_NAMES = { media: ['Instagram stories'] };
+  const OLD_NAMES = { instagram: { media: ['Instagram stories'] } };
+  const oldNames = (kind, part) => (OLD_NAMES[kind] && OLD_NAMES[kind][part]) || [];
   // The settings' socialLayers (options.shared): 'own' (each platform its two layers), 'shared' (every
   // platform's posts on one layer and pictures on another) or 'one' (everything on one layer, added in
   // 1.15.0). These are the shared layers' names; 'all' is the one layer's. Each day stays its own memory
@@ -755,7 +756,7 @@
   };
   // Every name a platform's layer of this part has or had ('all': both parts).
   const defaultNames = (part) =>
-    part === 'all' ? [...defaultNames('posts'), ...defaultNames('media')] : [...Object.keys(PLATFORMS).map((k) => PLATFORMS[k].layers[part]), ...(OLD_NAMES[part] || [])];
+    part === 'all' ? [...defaultNames('posts'), ...defaultNames('media')] : Object.keys(PLATFORMS).flatMap((k) => [PLATFORMS[k].layers[part], ...oldNames(k, part)]);
   const isDefaultName = (name) => [...defaultNames('all'), ...Object.values(SHARED_LAYERS)].some((n) => low(n) === low(name));
   // The name an imported layer gets: its platform's, the shared one or the one layer's.
   const defaultName = (kind, part, mode) => (mode === 'one' ? SHARED_LAYERS.all : mode === 'shared' ? SHARED_LAYERS[part] : platform(kind).layers[part]);
@@ -807,7 +808,7 @@
       }
     }
     if (best) return best;
-    const names = mode === 'one' ? [SHARED_LAYERS.all, SHARED_LAYERS.posts, SHARED_LAYERS.media, ...defaultNames('all')] : mode === 'shared' ? [SHARED_LAYERS[part], ...defaultNames(part)] : [platform(pk).layers[part]];
+    const names = mode === 'one' ? [SHARED_LAYERS.all, SHARED_LAYERS.posts, SHARED_LAYERS.media, ...defaultNames('all')] : mode === 'shared' ? [SHARED_LAYERS[part], ...defaultNames(part)] : [platform(pk).layers[part], ...oldNames(pk, part)];
     for (const n of names) {
       const hit = layers.find((l) => low(l.name) === low(n) && open(l) && (mode !== 'own' || !others(l)));
       if (hit) return hit;
@@ -856,9 +857,10 @@
     const res = { moved: {}, added: 0, removed: 0, renamed: 0 };
     const kinds = Object.keys(PLATFORMS);
     const homes = new Set(data.layers.filter((l) => l.from || isDefaultName(l.name)));
-    // Shared or one layer: also the layer findLayer picks to share (as 1.14.0 did). Your own layers are
-    // never found by their days here, so a layer you made keeps the days you put on it.
-    if (mode !== 'own') for (const part of mode === 'one' ? ['posts'] : PARTS) {
+    // A file from before layers were marked (1.10.0), going shared or one: also the layer findLayer
+    // picks to share (as 1.14.0 did). Otherwise a layer is never found by its days here, so a layer you
+    // made keeps the days you put on it.
+    if (mode !== 'own' && !data.layers.some((l) => l.from)) for (const part of mode === 'one' ? ['posts'] : PARTS) {
       const l = findLayer(data, 'facebook', part, mode);
       if (l) homes.add(l);
     }
@@ -917,6 +919,32 @@
     return res;
   }
 
+  // Its keys go with a picture, so a later import knows the picture is in (at most 20).
+  function mergeKeys(y, x) {
+    if (!y || !x) return;
+    const keys = [...new Set([...keysOf(y), ...keysOf(x)])].filter((k) => k !== y.key).slice(0, 20);
+    if (keys.length) y.keys = keys;
+  }
+  // Whether a photos day (md) holds pictures a day of posts with pictures (to) holds too.
+  const dupesOf = (to, md) => ['photos', 'videos'].some((list) => (md[list] || []).some((x) => (to[list] || []).some((y) => y.id === x.id)));
+  // The same picture on the platform's photos day of that date stays only with its post.
+  function dropDupes(to, md) {
+    for (const list of ['photos', 'videos']) {
+      if (!Array.isArray(md[list])) continue;
+      const have = new Set((to[list] || []).map((y) => y.id));
+      for (const x of md[list]) if (have.has(x.id)) mergeKeys(to[list].find((y) => y.id === x.id), x);
+      md[list] = md[list].filter((x) => !have.has(x.id));
+    }
+    if (md.cover && !(md.photos || []).some((x) => x.id === md.cover)) md.cover = null;
+  }
+  // A day left with nothing but what the import wrote (before: its words and title before the change;
+  // own: notes you wrote): no posts or pictures, and no title, tags or details of yours.
+  function leftEmpty(ev, before, own) {
+    if ((ev.posts || []).length || (ev.photos || []).length || (ev.videos || []).length) return false;
+    const title = ev.title && ev.title !== 'Untitled' && ev.title !== before.title && ev.title !== autoTitle(ev);
+    const tags = (ev.tags || []).length > 1;
+    return !(own || title || tags || (ev.links || []).length || (ev.people || []).length || (ev.songs || []).length || (ev.related || []).length || ev.place || ev.colorId || ev.hex);
+  }
   // Posts with a picture or a video go on the photos layer (from 1.15.0): moves those still on a posts
   // day (imported before, or one that gained its pictures later) to the same platform's day of posts
   // with pictures on that date, made on its photos layer when there is none, with their pictures. A
@@ -974,43 +1002,37 @@
       if (!Array.isArray(to.posts)) to.posts = [];
       const used = new Set(to.posts.map((x) => x.id));
       const have = { photos: ids(to.photos), videos: ids(to.videos) };
+      const movedPosts = new Set();
       for (const p of going) {
+        // A post whose videos would take the day past its limit stays where it is.
+        const newVideos = (p.videos || []).filter((id) => !have.videos.has(id)).length;
+        if (newVideos && (to.videos || []).length + newVideos > MAX_DAY_VIDEOS) continue;
         for (const list of ['photos', 'videos']) {
           for (const id of p[list] || []) {
             const x = (ev[list] || []).find((y) => y.id === id);
-            if (!x || have[list].has(id)) continue;
-            (to[list] = to[list] || []).push({ ...x });
-            have[list].add(id);
+            if (!x) continue;
+            if (have[list].has(id)) mergeKeys(to[list].find((y) => y.id === id), x);
+            else {
+              (to[list] = to[list] || []).push({ ...x });
+              have[list].add(id);
+            }
           }
         }
         to.posts.push({ ...p, id: freeId('p', used) });
+        movedPosts.add(p);
         res.posts++;
       }
       to.posts.sort(byTime);
-      ev.posts = ev.posts.filter((p) => !hasPics(p));
+      ev.posts = ev.posts.filter((p) => !movedPosts.has(p));
+      const gone = [...movedPosts];
       // Pictures no post left here points at go with the posts (one you added by hand stays).
       const kept = { photos: new Set(ev.posts.flatMap((p) => p.photos || [])), videos: new Set(ev.posts.flatMap((p) => p.videos || [])) };
-      const moved = { photos: new Set(going.flatMap((p) => p.photos || [])), videos: new Set(going.flatMap((p) => p.videos || [])) };
+      const moved = { photos: new Set(gone.flatMap((p) => p.photos || [])), videos: new Set(gone.flatMap((p) => p.videos || [])) };
       for (const list of ['photos', 'videos']) if (Array.isArray(ev[list])) ev[list] = ev[list].filter((x) => kept[list].has(x.id) || !moved[list].has(x.id));
       if (ev.cover && !ids(ev.photos).has(ev.cover)) ev.cover = null;
       // The same picture on the platform's photos day of that date stays only with its post.
       const md = homes.get(`${src.kind}|media|${src.day}`);
-      if (md) {
-        for (const list of ['photos', 'videos']) {
-          if (!Array.isArray(md[list])) continue;
-          const dup = md[list].filter((x) => have[list].has(x.id));
-          if (!dup.length) continue;
-          peek(md);
-          for (const x of dup) {
-            // Its keys go with it, so a later import knows the picture is in.
-            const y = to[list].find((z) => z.id === x.id);
-            const keys = [...new Set([...keysOf(y), ...keysOf(x)])].filter((k) => k !== y.key).slice(0, 20);
-            if (keys.length) y.keys = keys;
-          }
-          md[list] = md[list].filter((x) => !have[list].has(x.id));
-        }
-        if (md.cover && !ids(md.photos).has(md.cover)) md.cover = null;
-      }
+      if (md && dupesOf(to, md)) dropDupes(to, peek(md));
     }
     const now = changed.size ? ctx.now() : '';
     for (const [ev, before] of changed) {
@@ -1020,9 +1042,7 @@
       if (!ev.title || ev.title === before.title) ev.title = autoTitle(ev);
       ev.updatedAt = now;
       // Nothing left but what the import wrote: the day goes.
-      const empty = !(ev.posts || []).length && !(ev.photos || []).length && !(ev.videos || []).length;
-      const yours = own || (ev.links || []).length || (ev.people || []).length || (ev.songs || []).length || (ev.related || []).length || ev.place || ev.colorId || ev.hex;
-      if (empty && !yours) {
+      if (leftEmpty(ev, before, own)) {
         data.events = data.events.filter((x) => x !== ev);
         res.removed++;
       }
@@ -1152,6 +1172,20 @@
       }
     }
 
+    // A picture an earlier import put on the photos day (its album, imported without the post) now
+    // stays only with its post.
+    for (const ev of touched.keys()) {
+      if (!ev.source || homeSlot(ev.source) !== 'pics') continue;
+      const md = ex.homes.get(`media|${ev.source.day}`);
+      if (!md || !dupesOf(ev, md)) continue;
+      const was = { notes: mirror(md), title: autoTitle(md) };
+      dropDupes(ev, peek(md));
+      touch(md);
+      if (leftEmpty(md, was, md.notes && md.notes !== was.notes)) {
+        data.events = data.events.filter((x) => x !== md);
+        touched.delete(md);
+      }
+    }
     // A post already in that gained its first picture goes to the photos layer too.
     const grown = [...touched.keys()].filter((ev) => ev.source && homeSlot(ev.source) === 'posts' && (ev.posts || []).some(hasPics));
     if (grown.length) {

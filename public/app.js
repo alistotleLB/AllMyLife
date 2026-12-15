@@ -12139,8 +12139,8 @@
     return `Facebook, Instagram and X share two layers: ${n.posts} and ${n.media}.`;
   }
 
-  // Posts with pictures go on the photos layers (1.15.0): those imported before move there once, as
-  // their own Undo step.
+  // Posts with pictures go on the photos layers (1.15.0): those imported before move there once, at
+  // start-up, as their own Undo step (settings.photoPosts; until something moves, it looks again).
   function movePhotoPosts() {
     if (!window.LLImport || S.data.settings.photoPosts === true) return;
     const r = LLImport.sortPhotoPosts(S.data, socialMode(), { uid, now: nowIso });
