@@ -133,6 +133,10 @@
     eyeOff: '<svg viewBox="0 0 20 20"><path d="M3 3l14 14M8.3 5.7A7.6 7.6 0 0 1 10 4.5c5 0 8 5.5 8 5.5a13 13 0 0 1-2.4 3M12.2 14.9a7 7 0 0 1-2.2.6c-5 0-8-5.5-8-5.5a13.4 13.4 0 0 1 3.1-3.7"/></svg>',
     pencil: '<svg viewBox="0 0 20 20"><path d="M13.6 3.6a1.8 1.8 0 0 1 2.6 2.6L7 15.4l-3.5 1 1-3.5z"/></svg>',
     link: '<svg viewBox="0 0 20 20"><path d="M8.5 11.5a3.5 3.5 0 0 0 5 0l2.5-2.5a3.5 3.5 0 0 0-5-5l-1 1M11.5 8.5a3.5 3.5 0 0 0-5 0L4 11a3.5 3.5 0 0 0 5 5l1-1"/></svg>',
+    // The memory form's small marks: a map pin, a ▾ for its menus and a +.
+    pin: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 17.5s-5.5-5-5.5-9.2a5.5 5.5 0 0 1 11 0c0 4.2-5.5 9.2-5.5 9.2z"/><circle cx="10" cy="8.3" r="1.9"/></svg>',
+    chev: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4"/></svg>',
+    plus: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11"/></svg>',
   };
 
   // ═══════════════════════════════════════════════════════════ helpers
@@ -4471,7 +4475,7 @@
       }
       el.innerHTML = cfg.countries
         ? `<div class="chip-input"><input type="text" placeholder="Which country? e.g. Lebanon, UAE, Japan" aria-label="Country" autocomplete="off"><div class="chip-sug" hidden></div></div>`
-        : `<div class="chip-input"><input type="text" placeholder="A town or country — e.g. Beirut, Lisbon, Japan" aria-label="Place" autocomplete="off"><div class="chip-sug" hidden></div></div><button type="button" class="link-btn small" data-pick>or pick it on the map</button>`;
+        : `<div class="chip-input has-pin"><input type="text" placeholder="A town or country — e.g. Beirut, Lisbon, Japan" aria-label="Place" autocomplete="off"><button type="button" class="pin-btn" data-pick aria-label="Pick it on the map" title="Pick it on the map">${ICON.pin}</button><div class="chip-sug" hidden></div></div>`;
       const inp = $('input', el);
       const sug = $('.chip-sug', el);
       const show = () => {
@@ -5107,8 +5111,9 @@
 
   // ═══════════════════════════════════════════════════════════ form pieces
   // today: a Today button after the boxes, which fills them with today's date.
-  function dateInputs(pre, p, today = false) {
-    let html = `<input name="${pre}y" class="yr" type="number" inputmode="numeric" min="1800" max="2200" placeholder="Year" aria-label="Year" value="${p ? p.y : ''}">`;
+  // yearHint (the memory form's When): the Year box says it's optional, and its tooltip says why.
+  function dateInputs(pre, p, today = false, yearHint = '') {
+    let html = `<input name="${pre}y" class="yr" type="number" inputmode="numeric" min="1800" max="2200" placeholder="${yearHint ? 'Year (optional)' : 'Year'}" aria-label="Year"${yearHint ? ` title="${esc(yearHint)}"` : ''} value="${p ? p.y : ''}">`;
     html += `<select name="${pre}m" aria-label="Month"><option value="">Month</option>${MONTHS.map((m, i) => `<option value="${i + 1}"${p && p.m === i + 1 ? ' selected' : ''}>${m}</option>`).join('')}</select>`;
     let days = '';
     for (let d = 1; d <= 31; d++) days += `<option value="${d}"${p && p.d === d ? ' selected' : ''}>${d}</option>`;
@@ -5322,7 +5327,38 @@
     let applyTimer = 0;
     const histGroup = `memory:${uid()}`; // everything changed in this form is one Undo step
 
-    const hasMore = !!(ev && (((ev.hex || ev.colorId) && !countryMode) || (ev.place && ev.place.name) || (ev.people && ev.people.length) || (ev.tags && ev.tags.length) || (ev.links && ev.links.length) || (ev.related && ev.related.length)));
+    // The extra details (Ali chose "refined B", 15 Dec 2026, docs/mockups/memory-form/plan.md): those that
+    // hold something show as fields, in this order; each empty one is a "+ Place"-style chip after them,
+    // which shows its field (and stays shown for this form). A country's place is the country itself.
+    const EXTRAS = [
+      ['place', 'Place', 'Add a place'],
+      ['people', 'People', 'Add people'],
+      ['tags', 'Tags', 'Add tags'],
+      ['links', 'Link', 'Add a link'],
+      ['related', 'Linked memory', 'Add a linked memory'],
+    ].filter(([k]) => !(k === 'place' && countryMode));
+    const extraHas = { place: !!(place && place.name), people: people.length > 0, tags: tags.length > 0, links: links.length > 0, related: related.length > 0 };
+    const extraShown = new Set(EXTRAS.map(([k]) => k).filter((k) => extraHas[k]));
+    const extraAttr = (k) => ` data-extra="${k}"${extraShown.has(k) ? '' : ' hidden'}`;
+    // The Color button's face: the code's dot and name, an empty ring for None, or the own fill color.
+    const colorFace = (v) => {
+      const c = v.startsWith('c:') ? colorById(v.slice(2)) : null;
+      if (c) return `<i class="cdot" style="background:${c.hex}"></i><span>${esc(c.name)}</span>`;
+      if (v.startsWith('x:')) return `<i class="cdot" style="background:${v.slice(2)}"></i><span>Own color</span>`;
+      return '<i class="cdot none"></i><span>None</span>';
+    };
+    const colorName = (v) => (v.startsWith('c:') && colorById(v.slice(2)) ? colorById(v.slice(2)).name : v.startsWith('x:') ? 'Own color' : 'None');
+    const colorTip = dp ? 'A color code shows as a dot on the post and its day' : 'A color code shows as a dot on the memory';
+    const colorField = `<div class="field inline-field color-field"${countryMode ? ' hidden' : ''}><span>Color</span><input type="hidden" name="color" value="${sel}">
+        <div class="dd" data-dd="color">
+          <button type="button" class="dd-btn color-btn" data-color-btn aria-haspopup="listbox" aria-expanded="false" aria-label="Color: ${esc(colorName(sel))}" title="${colorTip}">${colorFace(sel)}${ICON.chev}</button>
+          <div class="dd-menu" role="listbox" aria-label="Color" data-color-menu hidden>
+            <button type="button" role="option" tabindex="-1" data-color="layer" aria-selected="${sel === 'layer'}"><i class="cdot none"></i><span>None</span></button>
+            ${S.data.colors.map((c) => `<button type="button" role="option" tabindex="-1" data-color="c:${c.id}" aria-selected="${sel === `c:${c.id}`}"><i class="cdot" style="background:${c.hex}"></i><span>${esc(c.name)}</span></button>`).join('')}
+            ${dp ? '' : `<button type="button" role="option" tabindex="-1" data-own-color aria-selected="${sel.startsWith('x:')}" title="Give this memory its own fill color instead of its layer’s"><i class="cdot${sel.startsWith('x:') ? '' : ' rainbow'}" style="${sel.startsWith('x:') ? `background:${customHex}` : ''}"></i><span>Own fill color…</span></button>`}
+          </div>
+          ${dp ? '' : `<input type="color" class="dd-color-in" value="${customHex}" data-custom aria-label="Own fill color" tabindex="-1">`}
+        </div></div>`;
     // Which post (or day) a details-only form is about: its time, day and first words.
     const firstWords = dp ? String(dp.text || dp.title || '').trim().split('\n')[0] : '';
     const detailsSub = !detailsOnly
@@ -5333,48 +5369,49 @@
     const html = `<form class="ev-form${detailsOnly ? ' details-form' : ''}" autocomplete="off" novalidate>
       <div class="pop-head"><h3>${dp ? 'Edit post' : detailsOnly ? 'Pictures and details' : countryMode ? (isNew ? 'New country' : 'Edit country') : isNew ? 'New memory' : 'Edit memory'}</h3><span class="autosave-note" title="Every change is saved automatically">Saves as you type</span><button type="button" class="x" data-close aria-label="Close">×</button></div>
       ${detailsOnly
-        ? `<input type="hidden" name="title" value="${esc(ev.title)}"><input type="hidden" name="layer" value="${layerId}"><p class="form-sub" dir="auto">${esc(detailsSub)}</p><p class="form-note offer" data-offer hidden></p>`
+        ? `<input type="hidden" name="title" value="${esc(ev.title)}"><input type="hidden" name="layer" value="${layerId}"><p class="form-sub" dir="auto">${esc(detailsSub)}</p><div class="form-row lc-row">${colorField}</div><p class="form-note offer" data-offer hidden></p>`
         : `${countryMode
         ? `<input type="hidden" name="title" value="${esc(ev ? ev.title : '')}"><input type="hidden" name="layer" value="${layerId}">
-      <div class="field country-field"><span>Country</span><div class="place-field" data-country-field></div></div>`
+      <div class="field country-field"><span>Country</span><div class="place-field" data-country-field></div></div>${colorField}`
         : `<input class="title-in" name="title" type="text" maxlength="200" placeholder="What do you remember?" value="${esc(ev ? ev.title : '')}" aria-label="Title">
       <label class="field" data-degree${isEducationLayer(layer) || (ev && ev.degree) ? '' : ' hidden'}><span>Degree <em>— shows under the name</em></span><input name="degree" type="text" maxlength="120" placeholder="e.g. BA in Media Studies" value="${esc((ev && ev.degree) || '')}"></label>
-      <div class="field"><span>Layer</span><input type="hidden" name="layer" value="${layerId}"><div class="layer-pick" role="radiogroup" aria-label="Layer">${S.data.layers
+      <input type="hidden" name="layer" value="${layerId}">
+      <div class="form-row lc-row">
+        <div class="field inline-field layer-field"><span>Layer</span>
+          <div class="dd" data-dd="layer">
+            <button type="button" class="dd-btn layer-btn" data-layer-btn aria-haspopup="listbox" aria-expanded="false" aria-label="Layer: ${esc(layer.name)}" style="--lp-fill:${layer.color};--lp-ink:${inkOn(layer.color)}">${layerMark(layer, 'lmark sm')}<span>${esc(layer.name)}</span>${ICON.chev}</button>
+            <div class="dd-menu" role="listbox" aria-label="Layer" data-layer-menu hidden>${S.data.layers
         .filter((l) => l.id === layerId || !isCountryLayer(l))
-        .map((l) => `<button type="button" role="radio" data-layer-pick="${l.id}" aria-checked="${l.id === layerId}" tabindex="${l.id === layerId ? 0 : -1}" title="${esc(l.name)}" style="--lp-fill:${l.color};--lp-ink:${inkOn(l.color)}">${layerMark(l, 'lmark sm')}<span>${esc(l.name)}</span></button>`)
-        .join('')}</div></div>`}
-      <div class="seg" role="radiogroup" aria-label="Kind of memory">
-        <button type="button" data-kind="moment" class="${period ? '' : 'on'}">A moment</button>
-        <button type="button" data-kind="period" class="${period ? 'on' : ''}">A period of time</button>
-      </div>
-      <div class="field"><span data-from-label>${period ? 'From' : 'When'}</span><div class="date-row has-today">${dateInputs('s', start, true)}</div></div>
+        .map((l) => `<button type="button" role="option" tabindex="-1" data-layer-pick="${l.id}" aria-selected="${l.id === layerId}" title="${esc(l.name)}"><i class="cdot" style="background:${l.color}"></i>${layerMark(l, 'lmark sm')}<span>${esc(l.name)}</span></button>`)
+        .join('')}</div>
+          </div></div>
+        ${colorField}
+      </div>`}
+      <div class="field"><span>When</span><div class="date-row has-today">${dateInputs('s', start, true, 'No idea when? Leave the year empty — it waits in Unplaced until you remember.')}</div>
+        <button type="button" class="link-btn add-end" data-add-end${period ? ' hidden' : ''}>+ Add an end date</button></div>
       <p class="form-note offer" data-offer hidden></p>
-      <div class="field" data-until${period ? '' : ' hidden'}><span>Until</span><div class="date-row has-today">${dateInputs('e', end, true)}</div>
-        <label class="check"><input type="checkbox" name="ongoing"${ev && ev.ongoing ? ' checked' : ''}> Still going on</label></div>
+      <div class="field" data-until${period ? '' : ' hidden'}><div class="until-head"><span id="${histGroup.replace(':', '-')}-until">Until</span>
+          <label class="switch"><input type="checkbox" name="ongoing" role="switch"${ev && ev.ongoing ? ' checked' : ''}><span class="switch-ui" aria-hidden="true"></span>Still going on</label>
+          <button type="button" class="x small" data-end-remove aria-label="Remove end date" title="Remove end date">×</button></div>
+        <div class="date-row has-today" role="group" aria-labelledby="${histGroup.replace(':', '-')}-until">${dateInputs('e', end, true)}</div></div>
       <p class="form-note" data-note hidden></p>
-      <label class="field"><span>Notes</span><textarea name="notes" rows="3" placeholder="${countryMode ? 'Where you lived, what life was like there…' : 'Who was there, where it was, how it felt…'}">${esc(ev ? ev.notes : '')}</textarea></label>`}
+      <label class="field"><span>Notes</span><textarea name="notes" rows="2" data-grow placeholder="${countryMode ? 'Where you lived, what life was like there…' : 'Who was there, where it was, how it felt…'}">${esc(ev ? ev.notes : '')}</textarea></label>`}
       <div class="field"><span>${detailsOnly ? 'Photos and videos' : 'Photos'}</span><div class="photo-grid" data-photos></div><p class="photo-hint" data-photo-hint hidden>★ marks the thumbnail shown on your timeline. Click a photo to see it large.</p>
         <input type="file" accept="${detailsOnly ? 'image/*,video/mp4,video/webm,.mp4,.m4v,.webm' : 'image/*'}" multiple hidden data-file></div>
-      ${songsHere ? '<div class="field song-field" role="group" aria-label="Songs"><span>Songs</span><div data-songs></div></div>' : ''}
-      ${titlesHere ? '<div class="field song-field title-field" role="group" aria-label="Watched and played"><span>Watched and played <em>— movies, series and games</em></span><div data-titles></div></div>' : ''}
-      ${detailsOnly ? '<div class="more-details details-only">' : `<details class="more-details"${hasMore ? ' open' : ''}><summary>More details <em>${countryMode ? 'people, tags, links' : 'color, place, people, tags, links'}</em></summary>`}
-      <div class="field"${countryMode ? ' hidden' : ''}><span>Color code <em>— ${dp ? 'shows as a dot on the post and its day' : 'shows as a dot on the memory'}</em></span><input type="hidden" name="color" value="${sel}"><div class="chips">
-        <button type="button" class="chip${sel === 'layer' ? ' on' : ''}" data-color="layer"><i data-layer-dot style="background:${layer.color}"></i>None</button>
-        ${S.data.colors.map((c) => `<button type="button" class="chip${sel === `c:${c.id}` ? ' on' : ''}" data-color="c:${c.id}"><i style="background:${c.hex}"></i>${esc(c.name)}</button>`).join('')}
-        <label class="chip custom${sel.startsWith('x:') ? ' on' : ''}"${dp ? ' hidden' : ''} title="Give this memory its own fill color instead of its layer’s"><i class="${sel.startsWith('x:') ? '' : 'rainbow'}" style="${sel.startsWith('x:') ? `background:${customHex}` : ''}"></i>Own fill color<input type="color" value="${customHex}" data-custom aria-label="Custom color"></label>
-      </div></div>
-      <div class="field"${countryMode ? ' hidden' : ''}><span>Place <em>— where it happened</em></span><div class="place-field" data-place-field></div></div>
-      <div class="field"><span>People <em>— who was there</em></span>${chipBox('people', 'Add someone…')}</div>
-      <div class="field"><span>Tags</span>${chipBox('tags', 'Add a tag — e.g. travel, music, work…')}</div>
-      <div class="field"><span>Links</span><ul class="link-list" data-links hidden></ul>
+      ${songsHere || titlesHere ? `<div class="field song-field media-field" role="group" aria-label="${songsHere && titlesHere ? 'Songs, movies, series and games' : songsHere ? 'Songs' : 'Movies, series and games'}"><span>${songsHere && titlesHere ? 'Songs, movies, series and games' : songsHere ? 'Songs' : 'Movies, series and games'}</span><div data-media></div></div>` : ''}
+      <div class="field"${countryMode ? ' hidden' : extraAttr('place')}><span>Place</span><div class="place-field" data-place-field></div></div>
+      <div class="field"${extraAttr('people')}><span>People</span>${chipBox('people', 'Who was there? Add someone…')}</div>
+      <div class="field"${extraAttr('tags')}><span>Tags</span>${chipBox('tags', 'Add a tag — e.g. travel, music, work…')}</div>
+      <div class="field"${extraAttr('links')}><span>Links</span><ul class="link-list" data-links hidden></ul>
         <div class="link-add">
           <input type="text" data-link-url inputmode="url" placeholder="Paste a link — album, video, article…" aria-label="Link address">
           <input type="text" data-link-label placeholder="Name it (optional)" aria-label="Link name">
           <button type="button" class="btn small" data-link-add>Add link</button>
         </div></div>
-      <div class="field"><span>Linked memories <em>— things that belong together</em></span>${chipBox('related', 'Find a memory to link…')}</div>
-      ${detailsOnly ? '</div>' : '</details>'}
-      <p class="form-hint"${detailsOnly ? ' hidden' : ''}>No idea when? Leave the year empty — it waits in <b>Unplaced</b> until you remember.</p>
+      <div class="field"${extraAttr('related')}><span>Linked memories</span>${chipBox('related', 'Find a memory that belongs with this one…')}</div>
+      <div class="add-chips" role="group" aria-label="Add more details" data-add-chips${EXTRAS.every(([k]) => extraShown.has(k)) ? ' hidden' : ''}>${EXTRAS.filter(([k]) => !extraShown.has(k))
+        .map(([k, name, label]) => `<button type="button" class="add-chip" data-reveal="${k}" aria-label="${label}">${ICON.plus}${name}</button>`)
+        .join('')}</div>
       <p class="form-err" hidden></p>
       <div class="pop-actions">
         <button type="button" class="btn ghost danger" data-del>${dp ? 'Delete post' : isNew ? 'Discard' : 'Delete'}</button>
@@ -5681,20 +5718,16 @@
       apply();
     });
 
+    // When, then Until: a memory is a period when it has an end. "+ Add an end date" shows Until; its ×
+    // takes the end away again (a moment). form.dataset.kind is what read() goes by.
+    const addEnd = $('[data-add-end]', form);
     const setKind = (k) => {
       form.dataset.kind = k;
-      $$('.seg [data-kind]', form).forEach((b) => b.classList.toggle('on', b.dataset.kind === k));
-      $('[data-until]', form).hidden = k !== 'period';
-      $('[data-from-label]', form).textContent = k === 'period' ? 'From' : 'When';
+      const u = $('[data-until]', form);
+      if (u) u.hidden = k !== 'period';
+      if (addEnd) addEnd.hidden = k === 'period';
       positionPopover();
     };
-    $$('.seg [data-kind]', form).forEach((b) =>
-      b.addEventListener('click', () => {
-        kindTouched = true;
-        setKind(b.dataset.kind);
-        apply();
-      })
-    );
 
     const ongoing = field('ongoing');
     const syncOngoing = () => {
@@ -5707,51 +5740,181 @@
       ongoing.addEventListener('change', syncOngoing);
       syncOngoing();
     }
+    if (addEnd) {
+      addEnd.addEventListener('click', () => {
+        kindTouched = true;
+        setKind('period');
+        field('ey').focus();
+        apply();
+      });
+      $('[data-end-remove]', form).addEventListener('click', () => {
+        kindTouched = true;
+        ['ey', 'em', 'ed'].forEach((n) => (field(n).value = ''));
+        ongoing.checked = false;
+        syncOngoing();
+        setKind('moment');
+        addEnd.focus();
+        apply();
+      });
+    }
 
-    // The Layer buttons are one radio group: one tab stop, arrows (or a first letter) move and pick.
-    // Picking sets the hidden "layer" input and fires its 'change', so everything below runs as it did for the list.
-    const layerIn = field('layer');
-    const pickBtns = $$('[data-layer-pick]', form);
-    const markLayer = (id) =>
-      pickBtns.forEach((b) => {
-        const on = b.dataset.layerPick === id;
-        b.setAttribute('aria-checked', String(on));
-        b.tabIndex = on ? 0 : -1;
-      });
-    const pickLayer = (b) => {
-      b.focus();
-      if (layerIn.value === b.dataset.layerPick) return;
-      layerIn.value = b.dataset.layerPick;
-      layerIn.dispatchEvent(new Event('change', { bubbles: true }));
-    };
-    const pickRow = $('.layer-pick', form);
-    if (pickRow) {
-      pickRow.addEventListener('click', (e) => {
-        const b = e.target.closest('[data-layer-pick]');
-        if (b) pickLayer(b);
-      });
-      pickRow.addEventListener('keydown', (e) => {
-        const i = pickBtns.indexOf(document.activeElement);
-        const n = pickBtns.length;
-        if (i < 0 || e.ctrlKey || e.metaKey || e.altKey) return;
-        let j = -1;
-        if (e.key === 'ArrowRight' || e.key === 'ArrowDown') j = (i + 1) % n;
-        else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') j = (i - 1 + n) % n;
-        else if (e.key === 'Home') j = 0;
-        else if (e.key === 'End') j = n - 1;
-        else if (e.key.length === 1 && e.key !== ' ') {
-          // A first letter picks the next layer whose name starts with it (and never reaches the app's shortcuts).
-          const k = e.key.toLowerCase();
-          for (let s = 1; s <= n && j < 0; s++) {
-            const b = pickBtns[(i + s) % n];
-            if (b.title.toLowerCase().startsWith(k)) j = (i + s) % n;
-          }
+    // The Layer and Color menus: a button that opens the form's own list (never a native select).
+    // In the list, arrows and a typed first letter only move; Enter, Space or a click picks (moving never
+    // saves, so passing a hidden layer doesn't show it). opts.letters: a first letter on the closed button
+    // picks (Layer). Esc and Tab close it without a change; a click elsewhere too.
+    const menus = [];
+    const closeMenus = (but) => menus.forEach((m) => m !== but && m.close(false));
+    function wireMenu(dd, opts) {
+      const btn = $('.dd-btn', dd);
+      const menu = $('.dd-menu', dd);
+      const items = () => $$('[role="option"]', menu);
+      const current = () => items().find((o) => o.getAttribute('aria-selected') === 'true') || items()[0];
+      const isOpen = () => !menu.hidden;
+      let swallowSpace = false;
+      // Below the button, or above it when there's more room there (between the form's sticky head and foot).
+      const place = () => {
+        menu.classList.remove('up');
+        menu.style.maxHeight = '';
+        const b = btn.getBoundingClientRect();
+        const lo = Math.max($('.pop-head', form).getBoundingClientRect().bottom, 0) + 6;
+        const hi = Math.min($('.pop-actions', form).getBoundingClientRect().top, innerHeight) - 6;
+        const below = hi - b.bottom - 4;
+        const above = b.top - 4 - lo;
+        const up = menu.scrollHeight > below && above > below;
+        menu.classList.toggle('up', up);
+        menu.style.maxHeight = `${Math.max(132, up ? above : below)}px`;
+      };
+      const open = () => {
+        if (isOpen()) return;
+        closeMenus(api);
+        menu.hidden = false;
+        btn.setAttribute('aria-expanded', 'true');
+        place();
+        const c = current();
+        if (c) {
+          c.focus({ preventScroll: true });
+          c.scrollIntoView({ block: 'nearest' });
+        }
+      };
+      const close = (focusBtn) => {
+        if (!isOpen()) return;
+        menu.hidden = true;
+        btn.setAttribute('aria-expanded', 'false');
+        if (focusBtn) btn.focus();
+      };
+      const step = (from, d) => {
+        const all = items();
+        return all[(all.indexOf(from) + d + all.length) % all.length];
+      };
+      // A first letter: the next option (after `from`) whose name starts with it.
+      const byLetter = (from, key) => {
+        const all = items();
+        const i = Math.max(0, all.indexOf(from));
+        const k = key.toLowerCase();
+        for (let s = 1; s <= all.length; s++) {
+          const o = all[(i + s) % all.length];
+          if ((o.title || o.textContent).trim().toLowerCase().startsWith(k)) return o;
+        }
+        return null;
+      };
+      btn.addEventListener('click', () => (isOpen() ? close(true) : open()));
+      btn.addEventListener('keydown', (e) => {
+        if (e.ctrlKey || e.metaKey) return;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault();
           e.stopPropagation();
-          if (j < 0) return;
+          open();
+        } else if (opts.letters && e.key.length === 1 && e.key !== ' ' && !e.altKey) { // Layer: a first letter on the closed button picks
+          e.stopPropagation(); // never the app's one-key shortcuts
+          const o = byLetter(current(), e.key);
+          if (o) {
+            e.preventDefault();
+            opts.pick(o);
+          }
+        }
+      });
+      // Space picks on keydown in the list; its keyup must not open the list again from the button.
+      btn.addEventListener('keyup', (e) => {
+        if (e.key === ' ' && swallowSpace) {
+          swallowSpace = false;
+          e.preventDefault();
+        }
+      });
+      menu.addEventListener('keydown', (e) => {
+        const cur = document.activeElement && document.activeElement.closest ? document.activeElement.closest('[role="option"]') : null;
+        if (e.ctrlKey || e.metaKey) return; // Ctrl+Enter is Done
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation(); // closes the list, not the form
+          close(true);
+          return;
+        }
+        if (e.key === 'Tab') {
+          close(true); // Tab goes on from the button
+          return;
+        }
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          e.stopPropagation();
+          if (e.key === ' ') swallowSpace = true;
+          close(true);
+          if (cur) opts.pick(cur);
+          return;
+        }
+        let to = null;
+        if (e.key === 'ArrowDown') to = step(cur, 1);
+        else if (e.key === 'ArrowUp') to = step(cur, -1);
+        else if (e.key === 'Home') to = items()[0];
+        else if (e.key === 'End') to = items()[items().length - 1];
+        else if (e.key.length === 1 && !e.altKey) {
+          e.stopPropagation();
+          to = byLetter(cur, e.key);
+          if (!to) return;
         } else return;
         e.preventDefault();
         e.stopPropagation();
-        pickLayer(pickBtns[j]);
+        to.focus();
+      });
+      menu.addEventListener('pointerdown', (e) => {
+        if (!e.target.closest('[role="option"]')) e.preventDefault(); // the list's own edge keeps the focus
+      });
+      menu.addEventListener('click', (e) => {
+        const o = e.target.closest('[role="option"]');
+        if (!o) return;
+        close(true);
+        opts.pick(o);
+      });
+      dd.addEventListener('focusout', (e) => {
+        if (e.relatedTarget && !dd.contains(e.relatedTarget)) close(false);
+      });
+      const api = { close, open, isOpen, btn, menu };
+      menus.push(api);
+      return api;
+    }
+    // A press anywhere else in the form closes an open list.
+    form.addEventListener('pointerdown', (e) => menus.forEach((m) => m.isOpen() && !m.btn.parentElement.contains(e.target) && m.close(false)), true);
+
+    // Layer: picking sets the hidden "layer" input and fires its 'change', so everything below runs as it did for the list.
+    const layerIn = field('layer');
+    const layerDd = $('[data-dd="layer"]', form);
+    const markLayer = (id) => {
+      if (!layerDd) return;
+      const l = layerById(id);
+      $$('[data-layer-pick]', layerDd).forEach((o) => o.setAttribute('aria-selected', String(o.dataset.layerPick === id)));
+      const b = $('[data-layer-btn]', layerDd);
+      b.style.setProperty('--lp-fill', l.color);
+      b.style.setProperty('--lp-ink', inkOn(l.color));
+      b.setAttribute('aria-label', `Layer: ${l.name}`);
+      b.innerHTML = `${layerMark(l, 'lmark sm')}<span>${esc(l.name)}</span>${ICON.chev}`;
+    };
+    if (layerDd) {
+      wireMenu(layerDd, {
+        letters: true,
+        pick: (o) => {
+          if (layerIn.value === o.dataset.layerPick) return;
+          layerIn.value = o.dataset.layerPick;
+          layerIn.dispatchEvent(new Event('change', { bubbles: true }));
+        },
       });
     }
 
@@ -5759,7 +5922,6 @@
       const l = layerById(layerIn.value);
       if (!l) return;
       markLayer(l.id);
-      $('[data-layer-dot]', form).style.background = l.color;
       // The Degree box shows on an Education layer (and stays while it holds one).
       const degRow = $('[data-degree]', form);
       if (degRow) degRow.hidden = !isEducationLayer(l) && !field('degree').value.trim();
@@ -5779,10 +5941,7 @@
         apply();
       });
     }
-    // Opening More details or anything else that makes the form taller keeps it inside the window.
-    $('.more-details', form).addEventListener('toggle', () => {
-      if (!pop.hidden && pop.contains(form)) positionPopover();
-    });
+    // Anything that makes the form taller (a field shown, Notes growing) keeps it inside the window.
     if (typeof ResizeObserver === 'function') {
       const ro = new ResizeObserver(() => {
         if (!pop.hidden && pop.contains(form)) positionPopover();
@@ -5790,24 +5949,81 @@
       });
       ro.observe(form);
     }
+    // Notes start two lines tall and grow with what's written (to about 10 lines, then scroll).
+    const notesEl = $('textarea[data-grow]', form);
+    const growNotes = () => {
+      if (!notesEl) return;
+      notesEl.style.height = 'auto';
+      const max = parseFloat(getComputedStyle(notesEl).maxHeight) || Infinity;
+      const h = notesEl.scrollHeight + notesEl.offsetHeight - notesEl.clientHeight;
+      notesEl.style.height = `${Math.min(h, max)}px`;
+      notesEl.style.overflowY = h > max ? 'auto' : 'hidden';
+    };
+    if (notesEl) notesEl.addEventListener('input', growNotes);
 
+    // Color: None (the layer's color), a color code, or the memory's own fill color.
     const colorIn = field('color');
-    const markChip = (el) => $$('.chip', form).forEach((c) => c.classList.toggle('on', c === el));
-    $$('[data-color]', form).forEach((b) =>
-      b.addEventListener('click', () => {
-        colorIn.value = b.dataset.color;
-        markChip(b);
-        apply();
-      })
-    );
+    const colorDd = $('[data-dd="color"]', form);
     const custom = $('[data-custom]', form);
-    custom.addEventListener('input', () => {
-      colorIn.value = `x:${custom.value}`;
-      const dot = custom.parentElement.querySelector('i');
-      dot.classList.remove('rainbow');
-      dot.style.background = custom.value;
-      markChip(custom.parentElement);
-      applySoon(150);
+    const markColor = () => {
+      const v = colorIn.value;
+      const cb = $('[data-color-btn]', colorDd);
+      cb.innerHTML = `${colorFace(v)}${ICON.chev}`;
+      cb.setAttribute('aria-label', `Color: ${colorName(v)}`);
+      $$('[data-color]', colorDd).forEach((o) => o.setAttribute('aria-selected', String(o.dataset.color === v)));
+      const own = $('[data-own-color]', colorDd);
+      if (own) {
+        own.setAttribute('aria-selected', String(v.startsWith('x:')));
+        if (v.startsWith('x:')) {
+          const dot = $('i', own);
+          dot.classList.remove('rainbow');
+          dot.style.background = v.slice(2);
+        }
+      }
+    };
+    wireMenu(colorDd, {
+      pick: (o) => {
+        if (o.hasAttribute('data-own-color')) {
+          // The color input sits under the button, so the system color box opens there.
+          try {
+            custom.showPicker();
+          } catch {
+            custom.click();
+          }
+          return;
+        }
+        colorIn.value = o.dataset.color;
+        markColor();
+        apply();
+      },
+    });
+    if (custom) {
+      custom.addEventListener('input', () => {
+        colorIn.value = `x:${custom.value}`;
+        markColor();
+        applySoon(150);
+      });
+    }
+
+    // Place, People, Tags, Links, Linked memories: an empty one is a chip until it's wanted.
+    const addChips = $('[data-add-chips]', form);
+    function reveal(k, focus) {
+      const f = $(`[data-extra="${k}"]`, form);
+      if (!f || (countryMode && k === 'place')) return;
+      extraShown.add(k);
+      f.hidden = false;
+      const chip = $(`[data-reveal="${k}"]`, addChips);
+      if (chip) chip.remove();
+      addChips.hidden = !$('[data-reveal]', addChips);
+      if (focus) {
+        const inp = k === 'links' ? $('[data-link-url]', f) : $('input', f);
+        if (inp) inp.focus();
+      }
+      if (!pop.hidden && pop.contains(form)) positionPopover();
+    }
+    addChips.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-reveal]');
+      if (b) reveal(b.dataset.reveal, true);
     });
 
     // Photos
@@ -5837,7 +6053,7 @@
           .join('') +
         '<div class="ph loading"><span class="spin"></span></div>'.repeat(uploading) +
         (serverMode
-          ? `<button type="button" class="ph add" data-add><b>+</b>${detailsOnly ? 'Add photos or videos' : 'Add photos'}</button>`
+          ? `<button type="button" class="ph add" data-add aria-label="${detailsOnly ? 'Add photos or videos' : 'Add photos'}" title="${detailsOnly ? 'Add photos or videos' : 'Add photos'}">${ICON.plus}</button>`
           : '<p class="hint">Photos need LifeLine to be started with <b>Start LifeLine.cmd</b>.</p>');
       $('[data-photo-hint]', form).hidden = photos.length < 2 || !!dp;
       if (!pop.hidden && pop.contains(form)) positionPopover();
@@ -5952,6 +6168,7 @@
     let placeBox = null; // the place field, once it's drawn below
     const setPlace = (pl) => {
       place = pl ? { ...pl } : null;
+      if (place) reveal('place', false);
       apply();
       if (placeBox) placeBox.draw();
     };
@@ -6189,8 +6406,10 @@
       countryInput = $('input', cel);
     }
     // Songs: adding or removing one is an Undo step of its own (a new memory's songs are part of adding it).
-    const songHost = $('[data-songs]', form);
-    if (songHost) {
+    const mediaHost = $('[data-media]', form);
+    let songOpts = null;
+    let titleOpts = null;
+    if (mediaHost && songsHere) {
       const memName = () => shortName(field('title').value.trim() || (target && target.title) || 'this memory');
       const songStep = (label) => {
         const was = Hist.seq;
@@ -6228,9 +6447,8 @@
         commit(`Put back “${shortName(song.title)}”`);
         reopen(ev2);
       };
-      songsUi = songField(songHost, {
+      songOpts = {
         songs: () => songIds.map(formSong).filter(Boolean),
-        done: () => done(),
         // Returns false, after saying why, when the song can't go in.
         add: (rec) => {
           if (songIds.length >= EV_SONGS) return toast(`A memory holds at most ${EV_SONGS} songs.`), false;
@@ -6264,11 +6482,10 @@
             : () => putBack(i, song);
           toast(`Removed “${song.title}”`, { label: 'Undo', fn: back });
         },
-      });
+      };
     }
     // Movies, series and games: adding or removing one is an Undo step of its own, as with songs.
-    const titleHost = $('[data-titles]', form);
-    if (titleHost) {
+    if (mediaHost && titlesHere) {
       const memName = () => shortName(field('title').value.trim() || (target && target.title) || 'this memory');
       const titleStep = (label) => {
         const was = Hist.seq;
@@ -6305,9 +6522,8 @@
         commit(`Put back “${shortName(t.title)}”`);
         reopen(ev2);
       };
-      titlesUi = titleField(titleHost, {
+      titleOpts = {
         titles: () => titleIds.map(formTitle).filter(Boolean),
-        done: () => done(),
         // Returns false, after saying why, when it can't go in.
         add: (rec) => {
           if (titleIds.length >= EV_TITLES) return toast(`A memory holds at most ${EV_TITLES} movies, series and games.`), false;
@@ -6340,10 +6556,13 @@
             : () => putBack(i, t);
           toast(`Removed “${t.title}”`, { label: 'Undo', fn: back });
         },
-      });
+      };
     }
+    // One box for both: songsUi and titlesUi are the same box, so either one's draw redraws it.
+    if (mediaHost) songsUi = titlesUi = mediaField(mediaHost, songOpts, titleOpts, () => done());
     renderPhotos();
     renderLinks();
+    growNotes();
     // Place the form once more now that its photos and links are drawn; later fits keep this top edge.
     if (!pop.hidden && pop.contains(form)) {
       delete pop.dataset.fitTop;
@@ -6351,8 +6570,8 @@
       positionPopover();
     }
     if (detailsOnly) {
-      // The first thing to pick: the color code that's on (or None).
-      const first = $('.details-only .chip.on', form) || $('.details-only button', form);
+      // The first thing to pick: the color code (None, or the one that's on).
+      const first = $('[data-color-btn]', form);
       if (first) first.focus();
       return;
     }
@@ -6417,10 +6636,10 @@
   const songMetaParts = (s) => [s.artist, window.LLSongs ? LLSongs.kindNote(s.kind) : '', s.album ? `${s.album}${s.year ? ` (${s.year})` : ''}` : s.year, window.LLSongs ? LLSongs.fmtLen(s.length) : ''].filter(Boolean);
   const songMeta = (parts) => parts.map((p) => `<span>${esc(p)}</span>`).join('<span class="dot" aria-hidden="true">·</span>');
   // One saved song: cover, title, artist · album (year) · length, and Open in Apple Music.
-  function songLine(s, { remove = null, size = 's' } = {}) {
+  function songLine(s, { remove = null, size = 's', kindWord = false } = {}) {
     const link = LLSongs.linkOf(s.link);
     return `<div class="song-main">${songCover(LLSongs.coverOf(s.cover), size)}
-      <span class="song-txt"><b dir="auto" title="${esc(s.versionTitle || s.title)}">${esc(s.title)}</b><span class="song-meta" dir="auto">${songMeta(songMetaParts(s))}</span></span>
+      <span class="song-txt"><b dir="auto" title="${esc(s.versionTitle || s.title)}">${esc(s.title)}</b><span class="song-meta" dir="auto">${songMeta(kindWord ? ['Song', ...songMetaParts(s)] : songMetaParts(s))}</span></span>
       ${link ? `<a class="song-open" href="${esc(link)}" target="_blank" rel="noopener noreferrer" title="Open in Apple Music">Open in Apple Music</a>` : ''}
       ${remove != null ? `<button type="button" class="x small" data-song-remove="${remove}" aria-label="Remove ${esc(s.title)}" title="Remove song">×</button>` : ''}</div>`;
   }
@@ -6510,277 +6729,6 @@
   // At most SONG_IDS_START songs a start (about 5 minutes of MusicBrainz at worst); the rest at later starts.
   const SONG_IDS_START = 50;
   const songIdsAtStart = () => lookUpSongIds((S.data.songs || []).filter((s) => songNeedsIds(s) && songMemories(s.id).length).slice(0, SONG_IDS_START).map((s) => s.id));
-
-  // ---- The song box in the memory form (mockup A, "results while you type") ----
-  // One box: it searches 450 ms after typing stops, from 2 letters. One row per song, "Other versions"
-  // under it. Enter adds the top result, ↓ moves into the list, and a key typed there goes back to the
-  // box. "Can't find it? Add it by hand" is always there. `o.add(rec)` and `o.remove(i)` change the form.
-  function songField(host, o) {
-    const PAUSE = 450;
-    host.innerHTML = `<ul class="song-list" data-song-list></ul>
-      <div class="song-search">
-        <div class="song-box"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="m13 13 4 4"/></svg>
-          <input type="search" data-song-q data-no-apply maxlength="200" placeholder="Add a song, e.g. Wonderwall Oasis" aria-label="Add a song" autocomplete="off" spellcheck="false"></div>
-        <div class="song-status" data-song-status role="status" aria-live="polite"></div>
-        <ul class="song-results" data-song-results aria-label="Songs found"></ul>
-        <div data-song-hand></div>
-        <p class="song-credit"><button type="button" class="link-btn" data-song-hand-open>Can’t find it? Add it by hand</button><span>Search by Apple Music. Covers show while you’re online.</span></p>
-      </div>`;
-    const q = $('[data-song-q]', host);
-    const listEl = $('[data-song-list]', host);
-    const statusEl = $('[data-song-status]', host);
-    const resultsEl = $('[data-song-results]', host);
-    const handEl = $('[data-song-hand]', host);
-    const canSearch = Store.mode === 'server' && songsOn();
-    let timer = 0;
-    let tick = 0;
-    let ctrl = null;
-    let seq = 0;
-    let shown = { text: '', songs: [] };
-    const open = new Set();
-    const fit = () => { if (o.fit) o.fit(); };
-
-    function setStatus(html, bad) {
-      statusEl.className = `song-status${bad ? ' bad' : ''}`;
-      statusEl.innerHTML = html;
-      fit();
-    }
-    function drawList() {
-      const songs = o.songs();
-      listEl.innerHTML = songs.map((s, i) => `<li class="song">${songLine(s, { remove: i })}</li>`).join('');
-      listEl.hidden = !songs.length;
-      fit();
-    }
-    const added = (rec) => o.songs().some((s) => LLSongs.sameSong(s, rec));
-    function rowHTML(g, v, id, main) {
-      const rec = LLSongs.record(v, g);
-      const has = added(rec);
-      const title = main ? g.title : v.title;
-      const parts = main ? [v.artist, g.year || v.year, LLSongs.fmtLen(v.length)] : [v.release.title ? `${v.release.title}${v.release.year ? ` (${v.release.year})` : ''}` : v.year, LLSongs.fmtLen(v.length)];
-      return `<button type="button" class="song-row" data-pick="${id}"${has ? ' aria-disabled="true"' : ''}>
-          ${songCover(v.cover, main ? 'm' : 's')}
-          <span class="song-txt"><b dir="auto" title="${esc(title)}">${esc(title)}</b><span class="song-meta" dir="auto">${main ? '' : `<span class="song-kind">${esc(v.kind)}</span>`}${songMeta(parts.filter(Boolean))}</span></span>
-          ${has ? '<span class="song-added">Added</span>' : '<span class="song-act"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11"/></svg>Add</span>'}
-        </button>`;
-    }
-    function drawResults() {
-      resultsEl.innerHTML = shown.songs.map((g, gi) => {
-        const others = g.versions.length - 1;
-        const isOpen = open.has(g.key);
-        return `<li>${rowHTML(g, g.best, `${gi}:0`, true)}
-          ${others ? `<button type="button" class="song-more" data-more="${gi}" aria-expanded="${isOpen}">${isOpen ? 'Hide other versions' : `Other versions (${others})`}</button>` : ''}
-          ${isOpen ? `<ul class="song-versions">${g.versions.slice(1).map((v, vi) => `<li>${rowHTML(g, v, `${gi}:${vi + 1}`, false)}</li>`).join('')}</ul>` : ''}</li>`;
-      }).join('');
-      resultsEl.hidden = !shown.songs.length;
-      fit();
-    }
-    const stopCountdown = () => { clearInterval(tick); tick = 0; };
-    function countdown(st) {
-      stopCountdown();
-      let left = Math.ceil(st.retryIn / 1000);
-      const say = () => setStatus(`<span class="spin" aria-hidden="true"></span>${esc(LLSongs.waitText(st, left))}`);
-      say();
-      tick = setInterval(() => { left = Math.max(0, left - 1); say(); if (!left) stopCountdown(); }, 1000);
-    }
-    function abort() {
-      if (ctrl) ctrl.abort();
-      ctrl = null;
-      stopCountdown();
-    }
-    const clearShown = () => { shown = { text: '', songs: [] }; open.clear(); resultsEl.classList.remove('stale'); drawResults(); };
-    async function run(text) {
-      if (text === shown.text) {
-        // Back to what's shown: the search for other words still running must not replace it.
-        if (ctrl) { abort(); seq++; setStatus(`${plural(shown.songs.length, 'song', 'songs')} found. Press Enter to add the first, or ↓ to choose.`); }
-        resultsEl.classList.remove('stale');
-        return;
-      }
-      abort();
-      const my = ++seq;
-      ctrl = new AbortController();
-      setStatus('<span class="spin" aria-hidden="true"></span>Searching…');
-      try {
-        const songs = await LLSongs.search(text, { signal: ctrl.signal, onStatus: (st) => { if (my === seq) countdown(st); } });
-        if (my !== seq || !host.isConnected) return;
-        ctrl = null;
-        stopCountdown();
-        shown = { text, songs };
-        open.clear();
-        resultsEl.classList.remove('stale');
-        drawResults();
-        if (!songs.length) setStatus(`No songs found for “${esc(text)}”. <button type="button" class="link-btn" data-song-hand-open>Add it by hand</button>`);
-        else setStatus(`${plural(songs.length, 'song', 'songs')} found. Press Enter to add the first, or ↓ to choose.`);
-      } catch (e) {
-        if (e.name === 'AbortError' || my !== seq || !host.isConnected) return;
-        stopCountdown();
-        clearShown(); // a failed search never shows as an empty or old list
-        setStatus(`<span class="song-warn" aria-hidden="true">!</span>${esc(LLSongs.failText(e))} <button type="button" class="link-btn" data-song-retry>Try again</button> <button type="button" class="link-btn" data-song-hand-open>Add it by hand</button>`, true);
-      }
-    }
-    function reset(msg) {
-      abort();
-      seq++;
-      clearTimeout(timer);
-      q.value = '';
-      clearShown();
-      setStatus(msg || '');
-    }
-    function pick(id) {
-      if (q.value.trim() !== shown.text) return; // rows for words no longer in the box
-      const [gi, vi] = id.split(':').map(Number);
-      const g = shown.songs[gi];
-      const v = g && g.versions[vi];
-      if (!v) return;
-      const rec = LLSongs.record(v, g);
-      if (added(rec) || !o.add(rec)) return;
-      reset(`Added “${esc(rec.title)}” by ${esc(rec.artist)}.`);
-      q.focus();
-    }
-    function byHand() {
-      abort();
-      seq++;
-      clearTimeout(timer);
-      handEl.innerHTML = `<div class="song-hand" role="group" aria-label="Add a song by hand">
-          <p class="hint">Add the song as you know it.</p>
-          <label class="field"><span>Song</span><input type="text" data-hand-title data-no-apply maxlength="200" autocomplete="off"></label>
-          <label class="field"><span>Artist <em>(optional)</em></span><input type="text" data-hand-artist data-no-apply maxlength="200" autocomplete="off"></label>
-          <p class="form-err" data-hand-err hidden>Add the song’s name.</p>
-          <div class="song-hand-btns"><button type="button" class="btn small primary" data-hand-add>Add song</button><button type="button" class="btn small ghost" data-hand-cancel>Cancel</button></div>
-        </div>`;
-      const t = $('[data-hand-title]', handEl);
-      t.value = q.value.trim();
-      t.focus();
-      t.select();
-      fit();
-    }
-    function closeHand(focus) {
-      handEl.innerHTML = '';
-      fit();
-      if (focus) q.focus();
-    }
-    function addByHand() {
-      const t = $('[data-hand-title]', handEl);
-      const title = t.value.trim();
-      if (!title) {
-        $('[data-hand-err]', handEl).hidden = false;
-        t.focus();
-        return;
-      }
-      const rec = LLSongs.byHand(title, $('[data-hand-artist]', handEl).value.trim());
-      if (!added(rec) && !o.add(rec)) return;
-      closeHand(false);
-      reset(`Added “${esc(rec.title)}”.`);
-      q.focus();
-    }
-
-    if (!canSearch) {
-      q.disabled = true;
-      q.placeholder = 'Song search needs LifeLine’s app or Start LifeLine.cmd';
-    }
-    q.addEventListener('input', () => {
-      clearTimeout(timer);
-      if (handEl.firstChild) closeHand(false);
-      const text = q.value.trim();
-      if (text.length < 2) {
-        abort();
-        seq++;
-        clearShown();
-        setStatus('');
-        return;
-      }
-      if (text !== shown.text) resultsEl.classList.add('stale');
-      timer = setTimeout(() => run(text), PAUSE);
-    });
-    const focusables = () => $$('.song-row, .song-more', resultsEl);
-    q.addEventListener('keydown', (e) => {
-      const text = q.value.trim();
-      if (e.key === 'Enter') {
-        e.preventDefault(); // never Done: Enter here adds a song
-        e.stopPropagation();
-        if (e.ctrlKey || e.metaKey) return o.done();
-        if (text.length < 2) return;
-        if (text === shown.text && shown.songs.length) pick('0:0');
-        else {
-          clearTimeout(timer);
-          run(text);
-        }
-      } else if (e.key === 'ArrowDown' && shown.songs.length) {
-        e.preventDefault();
-        focusables()[0].focus();
-      } else if (e.key === 'Escape' && q.value) {
-        e.preventDefault();
-        e.stopPropagation(); // clears the box; the next Esc closes the form
-        reset('');
-      }
-    });
-    resultsEl.addEventListener('keydown', (e) => {
-      const all = focusables();
-      const i = all.indexOf(document.activeElement);
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        e.preventDefault();
-        e.stopPropagation();
-        const j = i + (e.key === 'ArrowDown' ? 1 : -1);
-        if (j < 0) q.focus();
-        else if (all[j]) all[j].focus();
-      } else if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        q.focus();
-      } else if (e.key === 'Enter' && i >= 0) {
-        e.preventDefault(); // the row's own click, never the form's Done
-        e.stopPropagation();
-        all[i].click();
-      } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && e.key !== ' ') {
-        e.stopPropagation(); // typing goes back to the box, never to the app's shortcuts
-        q.focus();
-      }
-    });
-    handEl.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && e.target.matches('input')) {
-        e.preventDefault();
-        e.stopPropagation();
-        addByHand();
-      } else if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        closeHand(true);
-      }
-    });
-    host.addEventListener('click', (e) => {
-      const p = e.target.closest('[data-pick]');
-      if (p) {
-        if (p.getAttribute('aria-disabled') !== 'true') pick(p.dataset.pick);
-        return;
-      }
-      const m = e.target.closest('[data-more]');
-      if (m) {
-        const g = shown.songs[Number(m.dataset.more)];
-        if (open.has(g.key)) open.delete(g.key);
-        else open.add(g.key);
-        drawResults();
-        const again = $(`[data-more="${m.dataset.more}"]`, resultsEl);
-        if (again) again.focus();
-        return;
-      }
-      const r = e.target.closest('[data-song-remove]');
-      if (r) {
-        o.remove(Number(r.dataset.songRemove));
-        return;
-      }
-      if (e.target.closest('[data-song-retry]')) {
-        shown = { text: '', songs: [] };
-        run(q.value.trim());
-      } else if (e.target.closest('[data-song-hand-open]')) byHand();
-      else if (e.target.closest('[data-hand-add]')) addByHand();
-      else if (e.target.closest('[data-hand-cancel]')) closeHand(true);
-    });
-    drawList();
-    drawResults();
-    return {
-      draw: () => { drawList(); if (shown.songs.length) drawResults(); },
-      stop: () => { abort(); clearTimeout(timer); },
-    };
-  }
 
   // ---- Your music: every song and the memories it's in ----
   const ML = { q: '', details: false };
@@ -6923,7 +6871,7 @@
   // Both keys' parts: how to get one, a box to paste it, Save, and Remove once it's set.
   const tkPart = (s, known) => `<section class="tk-part" data-tk="${s}">
       <h3>${KEY_STEPS[s].name} <span class="tk-what">for ${KEY_STEPS[s].what}</span> <span class="tk-state${known[s] ? ' on' : ''}">${known[s] ? 'Key saved' : 'No key yet'}</span></h3>
-      <ol>${KEY_STEPS[s].steps.map((x) => `<li>${x}</li>`).join('')}</ol>
+      ${known[s] ? '' : `<ol>${KEY_STEPS[s].steps.map((x) => `<li>${x}</li>`).join('')}</ol>`}
       <div class="tk-row"><input type="text" data-tk-key data-no-apply autocomplete="off" spellcheck="false" maxlength="1200" aria-label="${KEY_STEPS[s].name} key" placeholder="${known[s] ? 'Paste a new key to replace it' : `Paste your ${KEY_STEPS[s].name} key`}">
         <button type="button" class="btn small primary" data-tk-save>Save</button>${known[s] ? '<button type="button" class="btn small ghost" data-tk-remove>Remove</button>' : ''}</div>
       <p class="tk-msg" data-tk-msg role="status" aria-live="polite"></p>
@@ -6974,243 +6922,424 @@
       }
     });
   }
-  // From Settings: a dialog with both keys.
-  async function openTitleKeys(then) {
+  // Settings → Search keys: both keys, filled in once the server says which are set.
+  const titleKeysRowHtml = () => `<p class="set-note">To find movies, series and games for your memories, LifeLine asks TMDB and RAWG. Each needs a free key of your own.</p>
+      <div class="tk" data-tk-host><p class="set-note">Checking your keys…</p></div>
+      <p class="set-privacy">${TK_PRIVATE}</p>`;
+  async function fillTitleKeys(root, focus) {
+    const host = $('[data-tk-host]', root);
+    if (!host) return;
     const known = (await titleKeys(true)) || { tmdb: false, rawg: false };
-    openModal(`<div class="tk">
-        <div class="ml-head"><h2>Search keys</h2><button type="button" class="x" data-close aria-label="Close">×</button></div>
-        <p class="ml-sub">To find movies, series and games for your memories, LifeLine asks TMDB and RAWG. Each needs a free key of your own.</p>
-        ${tkPart('tmdb', known)}${tkPart('rawg', known)}
-        <p class="song-credit"><span>${TK_PRIVATE}</span></p>
-        <div class="tk-btns"><button type="button" class="btn primary" data-close>Done</button></div>
-      </div>`, { cls: 'music-modal tk-modal', onClose: then });
-    const root = $('.tk', modalCard);
-    mountTitleKeys(root);
-    setTimeout(() => { const i = $('[data-tk-key]', root); if (i) i.focus(); }, 0);
+    if (!host.isConnected) return;
+    host.innerHTML = tkPart('tmdb', known) + tkPart('rawg', known);
+    mountTitleKeys(host);
+    if (focus) {
+      const first = $$('[data-tk]', host).find((x) => !known[x.dataset.tk]) || $('[data-tk]', host);
+      first.closest('.set-row').scrollIntoView({ block: 'start' });
+      $('[data-tk-key]', first).focus({ preventScroll: true });
+    }
   }
 
-  // ---- The "Watched and played" box in the memory form (mockup B, "one box") ----
-  // Searches movies, series and games at once, 450 ms after typing stops, from 2 letters; the results
-  // come grouped by kind. Enter adds the top result, ↓ moves into the list, a key typed there goes back
-  // to the box. Without keys it says how to get them. `o.add(rec)` and `o.remove(i)` change the form.
-  const TITLE_GROUPS = [['movies', 'Movies'], ['series', 'Series'], ['games', 'Games']];
-  function titleField(host, o) {
+  // ---- One box for songs, movies, series and games (Ali chose mockup B, with All, 15 Dec 2026) ----
+  // It searches 450 ms after typing stops, from 2 letters: Apple for songs, TMDB and RAWG for movies,
+  // series and games, side by side, and each kind shows as soon as its service answers. Tabs: All (the
+  // default: a few of each kind) · Songs · Movies · Series · Games, with counts. A kind's own tab asks
+  // only its service (Songs: Apple; the others: TMDB and RAWG), which spares Apple's limit. Enter adds
+  // the tab's top result, ↓ moves into the results, ← → move between tabs, and a letter typed in the
+  // results goes back to the box. `so` and `to` are the form's songs and titles (`songs()` or
+  // `titles()`, `add(rec)`, `remove(i)`); either may be null.
+  const MEDIA_TABS = [['all', 'All'], ['songs', 'Songs'], ['movies', 'Movies'], ['series', 'Series'], ['games', 'Games']];
+  const MEDIA_KIND = { movies: 'movie', series: 'series', games: 'game' }; // a tab's kind in LLTitles
+  const MEDIA_ALL_MAX = 3; // rows of each kind on the All tab
+  function mediaField(host, so, to, done) {
     const PAUSE = 450;
-    host.innerHTML = `<ul class="song-list" data-title-list></ul>
+    const tabs = MEDIA_TABS.filter(([k]) => (k === 'all' ? so && to : k === 'songs' ? so : to));
+    const what = so && to ? 'a song, movie, series or game' : so ? 'a song' : 'a movie, series or game';
+    host.innerHTML = `<ul class="song-list" data-media-list></ul>
       <div class="song-search">
         <div class="song-box"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="m13 13 4 4"/></svg>
-          <input type="search" data-title-q data-no-apply maxlength="200" placeholder="Add a movie, series or game" aria-label="Add a movie, series or game" autocomplete="off" spellcheck="false"></div>
-        <div class="song-status" data-title-status role="status" aria-live="polite"></div>
-        <div class="title-results" data-title-results aria-label="Found"></div>
-        <div data-title-hand></div>
-        <p class="song-credit"><button type="button" class="link-btn" data-title-hand-open>Can’t find it? Add it by hand</button><span>Search by TMDB and RAWG. <button type="button" class="link-btn" data-title-keys>Search keys</button></span></p>
+          <input type="search" data-media-q data-no-apply maxlength="200" placeholder="Add ${what}" aria-label="Add ${what}" autocomplete="off" spellcheck="false"></div>
+        <div class="media-tabs" role="tablist" aria-label="Show" data-media-tabs hidden>${tabs.map(([k, n], i) => `<button type="button" role="tab" data-media-tab="${k}" aria-selected="${!i}" tabindex="${i ? -1 : 0}">${n}<span class="media-count" data-media-count="${k}"></span></button>`).join('')}</div>
+        <div class="song-status" data-media-status role="status" aria-live="polite"></div>
+        <div class="media-results" data-media-results role="tabpanel" aria-label="Found" hidden></div>
+        <div data-media-hand></div>
+        <p class="song-credit media-foot" data-media-extras hidden><button type="button" class="link-btn" data-media-hand-open>Can’t find it? Add it by hand</button><span class="media-from" data-media-from></span></p>
       </div>`;
-    const q = $('[data-title-q]', host);
-    const listEl = $('[data-title-list]', host);
-    const statusEl = $('[data-title-status]', host);
-    const resultsEl = $('[data-title-results]', host);
-    const handEl = $('[data-title-hand]', host);
-    const canSearch = Store.mode === 'server' && titlesOn();
+    const q = $('[data-media-q]', host);
+    const listEl = $('[data-media-list]', host);
+    const tabsEl = $('[data-media-tabs]', host);
+    const statusEl = $('[data-media-status]', host);
+    const resultsEl = $('[data-media-results]', host);
+    const handEl = $('[data-media-hand]', host);
+    const extrasEl = $('[data-media-extras]', host);
+    const fromEl = $('[data-media-from]', host);
+    const canSearch = Store.mode === 'server';
+    // "Can't find it? Add it by hand" and who searches show only while she's searching (2 letters or more),
+    // or something is showing under the box: results, the by-hand form or a line about the last search.
+    // Without the server there's no search, so adding by hand always shows.
+    const drawExtras = () => {
+      extrasEl.hidden = canSearch && text().length < 2 && resultsEl.hidden && !handEl.firstChild && !statusEl.textContent.trim();
+      drawFoot();
+    };
+    // A kind shows (tab, group, search) only when it can be searched: songs always, the others once their key is saved.
+    const hasKey = (svc) => !TK.known || !!TK.known[svc]; // not known yet: assume it's there
+    const avail = (kind) => (kind === 'songs' ? !!so : !!to && hasKey(kind === 'games' ? 'rawg' : 'tmdb'));
+    const shownTabs = () => {
+      const kinds = tabs.filter(([k]) => k !== 'all' && avail(k));
+      if (!kinds.length) return tabs;
+      return kinds.length > 1 && tabs[0][0] === 'all' ? [tabs[0], ...kinds] : kinds;
+    };
+    const fixTab = () => {
+      const st = shownTabs();
+      if (!st.some(([k]) => k === tab)) tab = st[0][0];
+    };
+    const joinOr = (xs, w) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} ${w} ${xs[xs.length - 1]}` : xs[0] || '');
+    // Who searches, or, with a key missing, one short way to add it in Settings.
+    function drawFoot() {
+      const k = TK.known;
+      const miss = to && canSearch && k ? [!k.tmdb && 'movies', !k.tmdb && 'series', !k.rawg && 'games'].filter(Boolean) : [];
+      const from = [so && 'Apple Music', to && hasKey('tmdb') && 'TMDB', to && hasKey('rawg') && 'RAWG'].filter(Boolean);
+      const link = miss.length ? `<button type="button" class="link-btn" data-title-keys>Also search ${joinOr(miss, 'and')}</button>` : '';
+      const html = miss.length === 3 || !canSearch ? link : `From ${joinOr(from, 'and')}${link ? ` · ${link}` : ''}`;
+      if (fromEl.innerHTML !== html) fromEl.innerHTML = html;
+      const words = [so && 'a song', avail('movies') && 'movie', avail('series') && 'series', avail('games') && 'game'].filter(Boolean);
+      const ph = `Add ${joinOr(words.length ? words : ['a song'], 'or')}`.replace('Add movie', 'Add a movie').replace('Add game', 'Add a game');
+      if (q.placeholder !== ph) { q.placeholder = ph; q.setAttribute('aria-label', ph); }
+    }
+    let tab = tabs[0][0];
     let timer = 0;
-    let tick = 0;
-    let ctrl = null;
-    let seq = 0;
     let busyAdd = false;
-    let shown = { text: '', rows: [], res: null };
+    let addSeq = 0;
+    let note = ''; // "Added …" after an add, until the next search
+    const open = new Set(); // songs showing their other versions
+    // Each service: the words it answered (or is answering), its state and what it found.
+    const blank = () => ({ text: '', st: 'idle', data: null, err: null, wait: '', ctrl: null, seq: 0, tick: 0 });
+    // Apple for songs, TMDB for movies and series, RAWG for games: each asked on its own.
+    const sides = { songs: blank(), tmdb: blank(), rawg: blank() };
+    const sideOf = (kind) => (kind === 'songs' ? 'songs' : kind === 'games' ? 'rawg' : 'tmdb');
+    const sidesFor = (t) => (t === 'all' ? [so && 'songs', (avail('movies') || avail('series')) && 'tmdb', avail('games') && 'rawg'] : [sideOf(t)]).filter(Boolean);
+    const text = () => q.value.trim();
+    const current = (k) => sides[k].text === text() && text().length >= 2;
 
-    function setStatus(html, bad) {
-      statusEl.className = `song-status${bad ? ' bad' : ''}`;
+    // ---- What each kind found, for the words now in the box ----
+    function found(kind) {
+      const k = sideOf(kind);
+      const sd = sides[k];
+      if (!current(k) || sd.st !== 'done') return null;
+      if (kind === 'songs') return sd.data;
+      return sd.data.missing.includes(k) || sd.data.failed[k] ? null : sd.data[kind]; // no key, or it failed: not "0 found"
+    }
+
+    function setStatus(html, bad, quiet) {
+      statusEl.className = `song-status${bad ? ' bad' : ''}${quiet ? ' sr-only' : ''}`;
       statusEl.innerHTML = html;
     }
     function drawList() {
-      const list = o.titles();
-      listEl.innerHTML = list.map((t, i) => `<li class="song">${titleLine(t, { remove: i })}</li>`).join('');
-      listEl.hidden = !list.length;
+      const songs = so ? so.songs() : [];
+      const titles = to ? to.titles() : [];
+      listEl.innerHTML = songs.map((s, i) => `<li class="song">${songLine(s, { remove: i, kindWord: true })}</li>`).join('')
+        + titles.map((t, i) => `<li class="song">${titleLine(t, { remove: i })}</li>`).join('');
+      listEl.hidden = !songs.length && !titles.length;
     }
-    const added = (rec) => o.titles().some((t) => LLTitles.sameTitle(t, rec));
-    const asRec = (r) => LLTitles.record(r); // enough to compare (the same ID)
-    function rowHTML(r, i) {
-      const has = added(asRec(r));
-      const parts = [LLTitles.KINDS[r.kind], r.year, r.kind === 'game' ? LLTitles.platformsText(r.platforms) : r.original || ''].filter(Boolean);
-      return `<button type="button" class="song-row" data-pick="${i}"${has ? ' aria-disabled="true"' : ''}>
-          ${titleCover(r, 'm')}
-          <span class="song-txt"><b dir="auto" title="${esc(r.title)}">${esc(r.title)}</b><span class="song-meta" dir="auto">${songMeta(parts)}</span></span>
-          ${has ? '<span class="song-added">Added</span>' : '<span class="song-act"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11"/></svg>Add</span>'}
+    const songAdded = (rec) => so.songs().some((s) => LLSongs.sameSong(s, rec));
+    const titleAdded = (rec) => to.titles().some((t) => LLTitles.sameTitle(t, rec));
+    const plusAct = (has) => (has ? '<span class="song-added">Added</span>' : '<span class="song-act"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11"/></svg>Add</span>');
+    function songRow(g, v, id, main) {
+      const has = songAdded(LLSongs.record(v, g));
+      const title = main ? g.title : v.title;
+      const parts = main ? [v.artist, g.year || v.year, LLSongs.fmtLen(v.length)] : [v.release.title ? `${v.release.title}${v.release.year ? ` (${v.release.year})` : ''}` : v.year, LLSongs.fmtLen(v.length)];
+      return `<button type="button" class="song-row" data-pick="s:${id}"${has ? ' aria-disabled="true"' : ''}>
+          ${songCover(v.cover, main ? 'm' : 's')}
+          <span class="song-txt"><b dir="auto" title="${esc(title)}">${esc(title)}</b><span class="song-meta" dir="auto">${main ? '' : `<span class="song-kind">${esc(v.kind)}</span>`}${songMeta(parts.filter(Boolean))}</span></span>
+          ${plusAct(has)}
         </button>`;
     }
-    // Under the results: a service with no key, or one that failed, says so (the other's results stay).
-    function notes(res) {
-      const out = [];
-      const missing = res.missing.filter((s) => s === 'tmdb' || s === 'rawg');
-      if (missing.length === 1) out.push(`<p class="title-note">Add a ${KEY_STEPS[missing[0]].name} key to search ${KEY_STEPS[missing[0]].what} too. <button type="button" class="link-btn" data-title-keys>Set it up</button></p>`);
-      for (const s of ['tmdb', 'rawg']) {
-        if (res.failed[s]) out.push(`<p class="title-note bad"><span class="song-warn" aria-hidden="true">!</span>${esc(LLTitles.failText(res.failed[s], s))} ${res.failed[s] === 'key' ? '<button type="button" class="link-btn" data-title-keys>Search keys</button>' : '<button type="button" class="link-btn" data-title-retry>Try again</button>'}</p>`);
-      }
-      return out.join('');
+    function songRows(list) {
+      return list.map((g, gi) => {
+        const others = g.versions.length - 1;
+        const isOpen = open.has(g.key);
+        return `<li>${songRow(g, g.best, `${gi}:0`, true)}
+          ${others ? `<button type="button" class="song-more" data-more="${gi}" aria-expanded="${isOpen}">${isOpen ? 'Hide other versions' : `Other versions (${others})`}</button>` : ''}
+          ${isOpen ? `<ul class="song-versions">${g.versions.slice(1).map((v, vi) => `<li>${songRow(g, v, `${gi}:${vi + 1}`, false)}</li>`).join('')}</ul>` : ''}</li>`;
+      }).join('');
     }
+    function titleRows(kind, list) {
+      return list.map((r, i) => {
+        const has = titleAdded(LLTitles.record(r));
+        const parts = [r.year, r.kind === 'game' ? LLTitles.platformsText(r.platforms) : r.original || ''].filter(Boolean);
+        return `<li><button type="button" class="song-row" data-pick="t:${kind}:${i}"${has ? ' aria-disabled="true"' : ''}>
+            ${titleCover(r, 'm')}
+            <span class="song-txt"><b dir="auto" title="${esc(r.title)}">${esc(r.title)}</b><span class="song-meta" dir="auto">${songMeta(parts)}</span></span>
+            ${plusAct(has)}
+          </button></li>`;
+      }).join('');
+    }
+    const noKeysNote = () => `<p class="title-note">Movies, series and games need two free keys, one from TMDB and one from RAWG. <button type="button" class="link-btn" data-title-keys>Add them in Settings</button></p>`;
+    // A service that failed, or a key that's missing or refused, says so under its kind.
+    function sideNotes(k, kind) {
+      const sd = sides[k];
+      if (!current(k)) return '';
+      if (sd.st === 'fail') {
+        const why = k === 'songs' ? LLSongs.failText(sd.err) : LLTitles.failText(sd.err.kind);
+        return `<p class="title-note bad"><span class="song-warn" aria-hidden="true">!</span>${esc(why)} <button type="button" class="link-btn" data-media-retry="${k}">Try again</button></p>`;
+      }
+      if (k === 'songs' || sd.st !== 'done') return '';
+      const res = sd.data;
+      if (res.missing.includes(k)) return `<p class="title-note">Searching ${KEY_STEPS[k].what} needs a free ${KEY_STEPS[k].name} key. <button type="button" class="link-btn" data-title-keys>Add it in Settings</button></p>`;
+      if (res.failed[k]) return `<p class="title-note bad"><span class="song-warn" aria-hidden="true">!</span>${esc(LLTitles.failText(res.failed[k], k))} ${res.failed[k] === 'key' ? '<button type="button" class="link-btn" data-title-keys>Check it in Settings</button>' : `<button type="button" class="link-btn" data-media-retry="${k}">Try again</button>`}</p>`;
+      return '';
+    }
+    // Both keys missing: one note, not two.
+    const noKeys = () => ['tmdb', 'rawg'].every((k) => current(k) && sides[k].st === 'done' && sides[k].data.missing.includes(k));
+    const titleNotes = () => (noKeys() ? noKeysNote() : sideNotes('tmdb') + sideNotes('rawg'));
+    const KIND_NAMES = { songs: 'songs', movies: 'movies', series: 'series', games: 'games' };
+    // The results of the open tab. All: each kind under its name, a few rows and "See all".
     function drawResults() {
-      const res = shown.res;
-      if (!res) {
+      if (text().length < 2) {
         resultsEl.innerHTML = '';
         resultsEl.hidden = true;
         return;
       }
-      let i = 0;
-      const groups = TITLE_GROUPS.filter(([k]) => res[k].length).map(([k, name]) => `<div class="title-group" role="group" aria-label="${name}"><h4>${name}</h4><ul>${res[k].map((r) => `<li>${rowHTML(r, i++)}</li>`).join('')}</ul></div>`).join('');
-      resultsEl.innerHTML = groups + notes(res);
-      resultsEl.hidden = !resultsEl.innerHTML;
-    }
-    const stopCountdown = () => { clearInterval(tick); tick = 0; };
-    function countdown(st) {
-      stopCountdown();
-      let left = Math.ceil(st.retryIn / 1000);
-      const say = () => setStatus(`<span class="spin" aria-hidden="true"></span>${esc(LLTitles.waitText(left))}`);
-      say();
-      tick = setInterval(() => { left = Math.max(0, left - 1); say(); if (!left) stopCountdown(); }, 1000);
-    }
-    function abort() {
-      if (ctrl) ctrl.abort();
-      ctrl = null;
-      stopCountdown();
-    }
-    const clearShown = () => { shown = { text: '', rows: [], res: null }; resultsEl.classList.remove('stale'); drawResults(); };
-    const foundText = () => `${plural(shown.rows.length, 'result', 'results')}. Press Enter to add the first, or ↓ to choose.`;
-    const noKeysText = 'Searching for movies, series and games needs two free keys, one from TMDB and one from RAWG. <button type="button" class="link-btn" data-title-keys>Set up search</button>';
-    async function run(text) {
-      if (text === shown.text && shown.res) {
-        if (ctrl) { abort(); seq++; setStatus(shown.rows.length ? foundText() : ''); }
-        resultsEl.classList.remove('stale');
-        return;
-      }
-      abort();
-      const my = ++seq;
-      const known = await titleKeys();
-      if (my !== seq || !host.isConnected) return;
-      if (known && !known.tmdb && !known.rawg) {
-        clearShown();
-        setStatus(noKeysText);
-        return;
-      }
-      ctrl = new AbortController();
-      setStatus('<span class="spin" aria-hidden="true"></span>Searching…');
-      try {
-        const res = await LLTitles.search(text, { signal: ctrl.signal, onStatus: (st) => { if (my === seq) countdown(st); } });
-        if (my !== seq || !host.isConnected) return;
-        ctrl = null;
-        stopCountdown();
-        if (res.missing.length === 2) {
-          TK.known = { tmdb: false, rawg: false };
-          clearShown();
-          setStatus(noKeysText);
-          return;
+      let html = '';
+      if (tab === 'all') {
+        const parts = [];
+        for (const [kind, name] of MEDIA_TABS.slice(1)) {
+          const k = sideOf(kind);
+          if (!sidesFor('all').includes(k) || !avail(kind)) continue;
+          const list = found(kind);
+          if (current(k) && sides[k].st === 'busy') parts.push(`<div class="title-group" role="group" aria-label="${name}"><h4>${name} <span class="media-wait">searching…</span></h4></div>`);
+          else if (list && list.length) {
+            const rows = kind === 'songs' ? songRows(list.slice(0, MEDIA_ALL_MAX)) : titleRows(kind, list.slice(0, MEDIA_ALL_MAX));
+            const more = list.length > MEDIA_ALL_MAX ? `<button type="button" class="song-more media-all" data-media-go="${kind}">See all ${list.length} ${KIND_NAMES[kind]}</button>` : '';
+            parts.push(`<div class="title-group" role="group" aria-label="${name}"><h4>${name}</h4><ul>${rows}</ul>${more}</div>`);
+          }
+          if (kind === 'songs') parts.push(sideNotes('songs'));
         }
-        shown = { text, res, rows: TITLE_GROUPS.flatMap(([k]) => res[k]) };
-        resultsEl.classList.remove('stale');
-        drawResults();
-        const failedAll = ['tmdb', 'rawg'].every((s) => res.failed[s] || res.missing.includes(s));
-        if (shown.rows.length) setStatus(foundText());
-        else if (failedAll) setStatus('');
-        else setStatus(`Nothing found for “${esc(text)}”. <button type="button" class="link-btn" data-title-hand-open>Add it by hand</button>`);
+        if (to) parts.push(titleNotes()); // the notes for TMDB and RAWG, under their kinds
+        html = parts.join('');
+      } else {
+        const list = found(tab);
+        html = (list && list.length ? `<ul class="media-list">${tab === 'songs' ? songRows(list) : titleRows(tab, list)}</ul>` : '') + sideNotes(sideOf(tab));
+      }
+      resultsEl.innerHTML = html;
+      resultsEl.hidden = !html;
+    }
+    function drawTabs() {
+      const st = shownTabs();
+      tabsEl.hidden = st.length < 2 || text().length < 2;
+      for (const [k] of tabs) {
+        const b = $(`[data-media-tab="${k}"]`, tabsEl);
+        b.hidden = !st.some(([x]) => x === k);
+        b.setAttribute('aria-selected', String(k === tab));
+        b.tabIndex = k === tab ? 0 : -1;
+        const list = k === 'all' ? null : found(k);
+        $('[data-media-count]', b).textContent = list ? String(list.length) : '';
+      }
+    }
+    // One line under the box: searching, waiting, how many were found, or nothing.
+    function drawStatus() {
+      const t = text();
+      if (t.length < 2) return setStatus(note);
+      const ks = sidesFor(tab);
+      const waiting = ks.filter((k) => current(k) && sides[k].wait).map((k) => sides[k])[0];
+      if (waiting) return setStatus(`<span class="spin" aria-hidden="true"></span>${esc(waiting.wait)}`);
+      if (ks.some((k) => current(k) && sides[k].st === 'busy') && !$('.song-row', resultsEl)) return setStatus('<span class="spin" aria-hidden="true"></span>Searching…');
+      if (!ks.every((k) => current(k))) return setStatus(note);
+      const n = (tab === 'all' ? MEDIA_TABS.slice(1).map(([k]) => k) : [tab]).reduce((sum, kind) => sum + ((found(kind) || []).length), 0);
+      const busy = ks.some((k) => sides[k].st === 'busy');
+      if (n) return setStatus(`${plural(n, 'result', 'results')}${busy ? ' so far' : ''}. Press Enter to add the first, or ↓ to choose.`, false, true);
+      if (busy) return setStatus('<span class="spin" aria-hidden="true"></span>Searching…');
+      const answered = ks.some((k) => sides[k].st === 'done' && !(k !== 'songs' && sides[k].data.missing.includes(k)));
+      if (!answered) return setStatus('');
+      setStatus(`Nothing found for “${esc(t)}”. <button type="button" class="link-btn" data-media-hand-open>Add it by hand</button>`);
+    }
+    function draw() {
+      fixTab();
+      const act = resultsEl.contains(document.activeElement) ? document.activeElement : null;
+      const KEEP = ['data-pick', 'data-more', 'data-media-go', 'data-media-retry', 'data-title-keys'];
+      const keep = act && KEEP.find((n) => act.hasAttribute(n));
+      const had = keep ? `[${keep}="${CSS.escape(act.getAttribute(keep))}"]` : null;
+      drawTabs();
+      drawResults();
+      drawStatus();
+      resultsEl.classList.toggle('stale', !sidesFor(tab).every((k) => current(k)));
+      drawExtras();
+      if (had != null) {
+        const back = $(had, resultsEl);
+        if (back) back.focus();
+      }
+    }
+
+    // ---- Searching ----
+    const stopTick = (sd) => { clearInterval(sd.tick); sd.tick = 0; sd.wait = ''; };
+    function stopSide(sd) {
+      if (sd.ctrl) sd.ctrl.abort();
+      sd.ctrl = null;
+      stopTick(sd);
+    }
+    function countdown(sd, ms, say) {
+      stopTick(sd);
+      let left = Math.ceil(ms / 1000);
+      sd.wait = say(left);
+      drawStatus();
+      sd.tick = setInterval(() => {
+        left = Math.max(0, left - 1);
+        sd.wait = left ? say(left) : '';
+        drawStatus();
+        if (!left) { clearInterval(sd.tick); sd.tick = 0; }
+      }, 1000);
+    }
+    async function ask(k, t) {
+      const sd = sides[k];
+      if (sd.text === t && (sd.st === 'busy' || sd.st === 'done')) return;
+      stopSide(sd);
+      const my = ++sd.seq;
+      const ctrl = new AbortController();
+      Object.assign(sd, { text: t, st: 'busy', data: null, err: null, ctrl });
+      draw();
+      try {
+        let data;
+        if (k === 'songs') {
+          data = await LLSongs.search(t, { signal: ctrl.signal, onStatus: (st) => { if (my === sd.seq) countdown(sd, st.retryIn, (left) => LLSongs.waitText(st, left)); } });
+        } else {
+          const known = await titleKeys();
+          if (my !== sd.seq) return;
+          if (known && !known[k]) data = { movies: [], series: [], games: [], missing: [k], failed: {} }; // no key: nobody is asked
+          else {
+            data = await LLTitles.search(t, { only: k, signal: ctrl.signal, onStatus: (st) => { if (my === sd.seq) countdown(sd, st.retryIn, (left) => LLTitles.waitText(left)); } });
+            if (data.missing.includes(k) && TK.known) TK.known = { ...TK.known, [k]: false };
+          }
+        }
+        if (my !== sd.seq || !host.isConnected) return;
+        stopTick(sd);
+        Object.assign(sd, { st: 'done', data, ctrl: null });
       } catch (e) {
-        if (e.name === 'AbortError' || my !== seq || !host.isConnected) return;
-        stopCountdown();
-        clearShown(); // a failed search never shows as an empty or old list
-        setStatus(`<span class="song-warn" aria-hidden="true">!</span>${esc(LLTitles.failText(e.kind))} <button type="button" class="link-btn" data-title-retry>Try again</button> <button type="button" class="link-btn" data-title-hand-open>Add it by hand</button>`, true);
+        if (e.name === 'AbortError' || my !== sd.seq || !host.isConnected) return;
+        stopTick(sd);
+        Object.assign(sd, { st: 'fail', err: e, ctrl: null }); // a failed search never shows as an empty or old list
+      }
+      draw();
+    }
+    function run() {
+      const t = text();
+      if (t.length < 2) return;
+      note = '';
+      fixTab();
+      for (const k of sidesFor(tab)) ask(k, t);
+      draw();
+    }
+    function stopAll() {
+      clearTimeout(timer);
+      for (const k of Object.keys(sides)) {
+        stopSide(sides[k]);
+        sides[k].seq++;
+        if (sides[k].st === 'busy') Object.assign(sides[k], blank(), { seq: sides[k].seq });
       }
     }
     function reset(msg) {
-      abort();
-      seq++;
-      clearTimeout(timer);
+      stopAll();
+      addSeq++;
+      busyAdd = false;
       q.value = '';
-      clearShown();
-      setStatus(msg || '');
+      open.clear();
+      note = msg || '';
+      draw();
     }
+    function setTab(k, focusTab) {
+      if (!shownTabs().some(([x]) => x === k)) return;
+      tab = k;
+      run();
+      draw();
+      if (focusTab) $(`[data-media-tab="${k}"]`, tabsEl).focus();
+    }
+
+    // ---- Adding ----
     // A movie or series gets TMDB's details first (director, length, seasons): a moment, then it's added.
-    async function pick(i) {
-      if (busyAdd || q.value.trim() !== shown.text) return;
-      const r = shown.rows[i];
-      if (!r || added(asRec(r))) return;
-      busyAdd = true;
-      const my = seq;
+    async function pick(id) {
+      if (busyAdd) return;
+      const [k, a, b] = id.split(':');
+      if (k === 's') {
+        const g = (found('songs') || [])[Number(a)];
+        const v = g && g.versions[Number(b)];
+        if (!v) return;
+        const rec = LLSongs.record(v, g);
+        if (songAdded(rec) || !so.add(rec)) return;
+        reset(`Added “${esc(rec.title)}” by ${esc(rec.artist)}.`);
+        return q.focus();
+      }
+      const r = (found(a) || [])[Number(b)];
+      if (!r || titleAdded(LLTitles.record(r))) return;
+      const my = ++addSeq;
       let d = {};
       if (r.kind !== 'game') {
+        busyAdd = true;
         setStatus('<span class="spin" aria-hidden="true"></span>Adding…');
         d = await LLTitles.details(r.kind, r.id);
+        if (my === addSeq) busyAdd = false; // a newer add, or new words, already took over
       }
-      busyAdd = false;
-      if (!host.isConnected || my !== seq) return;
+      if (!host.isConnected || my !== addSeq) return;
       const rec = LLTitles.record(r, d);
-      if (!o.add(rec)) return setStatus(foundText());
+      if (!to.add(rec)) return drawStatus();
       reset(`Added “${esc(rec.title)}”.`);
       q.focus();
     }
+    // By hand: the kind picks its second field (a song's artist, the others' year).
     function byHand() {
-      abort();
-      seq++;
-      clearTimeout(timer);
+      stopAll();
+      const kinds = [so && ['song', 'Song'], ...(to ? Object.entries(LLTitles.KINDS) : [])].filter(Boolean);
+      const want = tab === 'songs' || (tab === 'all' && so) ? 'song' : MEDIA_KIND[tab] || kinds[0][0];
       handEl.innerHTML = `<div class="song-hand" role="group" aria-label="Add by hand">
           <p class="hint">Add it as you know it.</p>
-          <label class="field"><span>Title</span><input type="text" data-hand-title data-no-apply maxlength="200" autocomplete="off"></label>
-          <div class="hand-pair"><label class="field"><span>It’s a</span><select data-hand-kind data-no-apply>${Object.entries(LLTitles.KINDS).map(([k, n]) => `<option value="${k}">${n.toLowerCase()}</option>`).join('')}</select></label>
-          <label class="field"><span>Year <em>(optional)</em></span><input type="text" inputmode="numeric" data-hand-year data-no-apply maxlength="4" autocomplete="off"></label></div>
+          <div class="hand-pair"><label class="field"><span>Title</span><input type="text" data-hand-title data-no-apply maxlength="200" autocomplete="off"></label>
+            <label class="field"><span>It’s a</span><select data-hand-kind data-no-apply>${kinds.map(([k, n]) => `<option value="${k}"${k === want ? ' selected' : ''}>${n.toLowerCase()}</option>`).join('')}</select></label></div>
+          <label class="field" data-hand-for="song"><span>Artist <em>(optional)</em></span><input type="text" data-hand-artist data-no-apply maxlength="200" autocomplete="off"></label>
+          <label class="field" data-hand-for="title"><span>Year <em>(optional)</em></span><input type="text" inputmode="numeric" data-hand-year data-no-apply maxlength="4" autocomplete="off"></label>
           <p class="form-err" data-hand-err hidden></p>
           <div class="song-hand-btns"><button type="button" class="btn small primary" data-hand-add>Add</button><button type="button" class="btn small ghost" data-hand-cancel>Cancel</button></div>
         </div>`;
+      const kindEl = $('[data-hand-kind]', handEl);
+      const fields = () => {
+        const song = kindEl.value === 'song';
+        $('[data-hand-for="song"]', handEl).hidden = !song;
+        $('[data-hand-for="title"]', handEl).hidden = song;
+      };
+      kindEl.addEventListener('change', fields);
+      fields();
+      drawExtras();
       const t = $('[data-hand-title]', handEl);
-      t.value = q.value.trim();
+      t.value = text();
       t.focus();
       t.select();
     }
     function closeHand(focus) {
       handEl.innerHTML = '';
+      drawExtras();
       if (focus) q.focus();
-    }
-    // The keys, set up right here in the form (a dialog would close the form).
-    async function keysHere() {
-      abort();
-      seq++;
-      clearTimeout(timer);
-      const known = (await titleKeys(true)) || { tmdb: false, rawg: false };
-      if (!host.isConnected) return;
-      handEl.innerHTML = `<div class="tk tk-inline" role="group" aria-label="Search keys">
-          <p class="hint">LifeLine asks TMDB (movies and series) and RAWG (games). Each needs a free key of your own.</p>
-          ${tkPart('tmdb', known)}${tkPart('rawg', known)}
-          <p class="song-credit"><span>${TK_PRIVATE}</span></p>
-          <div class="song-hand-btns"><button type="button" class="btn small primary" data-tk-done>Done</button></div>
-        </div>`;
-      mountTitleKeys(handEl.firstElementChild);
-      $('[data-tk-key]', handEl).focus();
     }
     function addByHand() {
       const t = $('[data-hand-title]', handEl);
       const err = $('[data-hand-err]', handEl);
+      const kind = $('[data-hand-kind]', handEl).value;
       const title = t.value.trim();
-      const year = $('[data-hand-year]', handEl).value.trim();
-      if (!title) {
-        err.textContent = 'Add its title.';
-        err.hidden = false;
-        return t.focus();
+      const say = (msg, el) => { err.textContent = msg; err.hidden = false; el.focus(); };
+      if (!title) return say(kind === 'song' ? 'Add the song’s name.' : 'Add its title.', t);
+      let added;
+      if (kind === 'song') {
+        const rec = LLSongs.byHand(title, $('[data-hand-artist]', handEl).value.trim());
+        added = songAdded(rec) || so.add(rec);
+      } else {
+        const year = $('[data-hand-year]', handEl).value.trim();
+        if (year && !(/^\d{4}$/.test(year) && +year >= 1850 && +year <= new Date().getFullYear() + 5)) return say('The year needs 4 numbers, like 1997.', $('[data-hand-year]', handEl));
+        const rec = LLTitles.byHand(title, kind, year);
+        added = titleAdded(rec) || to.add(rec);
       }
-      if (year && !(/^\d{4}$/.test(year) && +year >= 1850 && +year <= new Date().getFullYear() + 5)) {
-        err.textContent = 'The year needs 4 numbers, like 1997.';
-        err.hidden = false;
-        return $('[data-hand-year]', handEl).focus();
-      }
-      const rec = LLTitles.byHand(title, $('[data-hand-kind]', handEl).value, year);
-      if (!added(rec) && !o.add(rec)) return;
+      if (!added) return;
       closeHand(false);
-      reset(`Added “${esc(rec.title)}”.`);
+      reset(`Added “${esc(title)}”.`);
       q.focus();
     }
-    const again = () => {
-      LLTitles._cache.clear();
-      shown = { text: '', rows: [], res: null };
-      const text = q.value.trim();
-      if (text.length >= 2) run(text);
-      else setStatus('');
-    };
 
+    // ---- Keys and clicks ----
     if (!canSearch) {
       q.disabled = true;
       q.placeholder = 'Search needs LifeLine’s app or Start LifeLine.cmd';
@@ -7218,29 +7347,35 @@
     q.addEventListener('input', () => {
       clearTimeout(timer);
       if (handEl.firstChild) closeHand(false);
-      const text = q.value.trim();
-      if (text.length < 2) {
-        abort();
-        seq++;
-        clearShown();
-        setStatus('');
-        return;
+      addSeq++;
+      busyAdd = false;
+      note = '';
+      for (const sd of Object.values(sides)) {
+        if (sd.st === 'busy' && sd.text !== text()) { // e.g. Apple waiting to retry words no longer in the box
+          stopSide(sd);
+          sd.seq++;
+          Object.assign(sd, blank(), { seq: sd.seq });
+        }
       }
-      if (text !== shown.text) resultsEl.classList.add('stale');
-      timer = setTimeout(() => run(text), PAUSE);
+      if (text().length < 2) {
+        stopAll();
+        return draw();
+      }
+      draw();
+      timer = setTimeout(run, PAUSE);
     });
-    const focusables = () => $$('.song-row', resultsEl);
+    const focusables = () => $$('.song-row, .song-more', resultsEl);
     q.addEventListener('keydown', (e) => {
-      const text = q.value.trim();
       if (e.key === 'Enter') {
         e.preventDefault(); // never Done: Enter here adds the top result
         e.stopPropagation();
-        if (e.ctrlKey || e.metaKey) return o.done();
-        if (text.length < 2) return;
-        if (text === shown.text && shown.rows.length) pick(0);
+        if (e.ctrlKey || e.metaKey) return done();
+        if (text().length < 2) return;
+        const first = sidesFor(tab).every((k) => current(k)) && $('.song-row:not([aria-disabled="true"])', resultsEl);
+        if (first) pick(first.dataset.pick);
         else {
           clearTimeout(timer);
-          run(text);
+          run();
         }
       } else if (e.key === 'ArrowDown' && focusables().length) {
         e.preventDefault();
@@ -7249,6 +7384,27 @@
         e.preventDefault();
         e.stopPropagation(); // clears the box; the next Esc closes the form
         reset('');
+      }
+    });
+    tabsEl.addEventListener('keydown', (e) => {
+      const st = shownTabs();
+      const i = st.findIndex(([k]) => k === tab);
+      const go = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: st.length - 1 }[e.key];
+      if (go != null) {
+        e.preventDefault();
+        e.stopPropagation();
+        setTab(st[(go + st.length) % st.length][0], true);
+      } else if (e.key === 'ArrowDown' && focusables().length) {
+        e.preventDefault();
+        e.stopPropagation();
+        focusables()[0].focus();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        q.focus();
+      } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && e.key !== ' ') {
+        e.stopPropagation(); // typing goes back to the box, never to the app's shortcuts
+        q.focus();
       }
     });
     resultsEl.addEventListener('keydown', (e) => {
@@ -7265,16 +7421,15 @@
         e.stopPropagation();
         q.focus();
       } else if (e.key === 'Enter' && i >= 0) {
-        e.preventDefault();
+        e.preventDefault(); // the row's own click, never the form's Done
         e.stopPropagation();
         all[i].click();
       } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && e.key !== ' ') {
-        e.stopPropagation(); // typing goes back to the box, never to the app's shortcuts
+        e.stopPropagation();
         q.focus();
       }
     });
     handEl.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && e.target.closest('.tk')) return; // the key's own Save
       if (e.key === 'Enter' && e.target.matches('input')) {
         e.preventDefault();
         e.stopPropagation();
@@ -7288,29 +7443,52 @@
     host.addEventListener('click', (e) => {
       const p = e.target.closest('[data-pick]');
       if (p) {
-        if (p.getAttribute('aria-disabled') !== 'true') pick(Number(p.dataset.pick));
+        if (p.getAttribute('aria-disabled') !== 'true') pick(p.dataset.pick);
         return;
       }
-      const r = e.target.closest('[data-title-remove]');
-      if (r) return o.remove(Number(r.dataset.titleRemove));
-      if (e.target.closest('[data-title-retry]')) {
-        again();
+      const tb = e.target.closest('[data-media-tab]');
+      if (tb) return setTab(tb.dataset.mediaTab, true);
+      const go = e.target.closest('[data-media-go]');
+      if (go) {
+        setTab(go.dataset.mediaGo, false);
+        const first = focusables()[0];
+        return first ? first.focus() : q.focus();
+      }
+      const m = e.target.closest('[data-more]');
+      if (m) {
+        const g = (found('songs') || [])[Number(m.dataset.more)];
+        if (!g) return;
+        if (open.has(g.key)) open.delete(g.key);
+        else open.add(g.key);
+        drawResults();
+        const again = $(`[data-more="${m.dataset.more}"]`, resultsEl);
+        if (again) again.focus();
+        return;
+      }
+      const rs = e.target.closest('[data-song-remove]');
+      if (rs) return so.remove(Number(rs.dataset.songRemove));
+      const rt = e.target.closest('[data-title-remove]');
+      if (rt) return to.remove(Number(rt.dataset.titleRemove));
+      const retry = e.target.closest('[data-media-retry]');
+      if (retry) {
+        const k = retry.dataset.mediaRetry;
+        if (k !== 'songs') LLTitles._cache.clear();
+        Object.assign(sides[k], { text: '', st: 'idle' });
+        run();
         q.focus(); // the button goes with the old results: the keyboard stays in the box
       }
-      else if (e.target.closest('[data-title-keys]')) keysHere();
-      else if (e.target.closest('[data-tk-done]')) {
-        closeHand(true);
-        again();
-      }
-      else if (e.target.closest('[data-title-hand-open]')) byHand();
+      // Settings has the keys. Opening it closes the form, which keeps what you typed, as a click outside does.
+      else if (e.target.closest('[data-title-keys]')) openSettings('keys');
+      else if (e.target.closest('[data-media-hand-open]')) byHand();
       else if (e.target.closest('[data-hand-add]')) addByHand();
       else if (e.target.closest('[data-hand-cancel]')) closeHand(true);
     });
     drawList();
-    drawResults();
+    draw();
+    if (to && canSearch) titleKeys().then(() => host.isConnected && draw()); // which kinds can be searched
     return {
-      draw: () => { drawList(); if (shown.res) drawResults(); },
-      stop: () => { abort(); clearTimeout(timer); },
+      draw: () => { drawList(); drawResults(); },
+      stop: () => stopAll(),
     };
   }
 
@@ -7435,7 +7613,7 @@
     $('.lib-kinds', libEl).hidden = !all.length;
     $('.lib-find', libEl).hidden = !all.length;
     if (!all.length) {
-      list.innerHTML = `<div class="lib-empty"><p class="ds-empty">Nothing in your library yet.</p><p>Open a memory, choose <b>Edit</b>, and add a movie, series or game under <b>Watched and played</b>, or a song under <b>Songs</b>. Everything you add shows here, in the order of your life.</p></div>`;
+      list.innerHTML = `<div class="lib-empty"><p class="ds-empty">Nothing in your library yet.</p><p>Open a memory, choose <b>Edit</b>, and add a song, movie, series or game under <b>Songs, movies, series and games</b>. Everything you add shows here, in the order of your life.</p></div>`;
       return;
     }
     const shownItems = all.filter((it) => (LB.kind === 'all' || it.kind === LB.kind) && (!LB.q || it.find.includes(LB.q) || it.evs.some((e) => e.title.toLowerCase().includes(LB.q))));
@@ -10872,13 +11050,8 @@
           <button type="button" class="btn" data-storage-act="open">Show in File Explorer</button>
           <button type="button" class="link-btn" data-storage-act="change">Move to another folder…</button>
           <button type="button" class="link-btn" data-storage-act="default" hidden>Use the standard folder</button>
-        </div>` : ''}<p class="set-privacy" data-privacy>${storageNote()}</p>
-        ${titlesOn() ? '<p class="set-privacy"><button type="button" class="link-btn" data-title-keys-open>Search keys for movies, series and games…</button></p>' : ''}</div>`;
+        </div>` : ''}<p class="set-privacy" data-privacy>${storageNote()}</p></div>`;
   }
-  // From Settings: the keys dialog, then Settings again.
-  document.addEventListener('click', (e) => {
-    if (e.target.closest('[data-title-keys-open]')) openTitleKeys(() => openSettings());
-  });
   async function fillStorageBox() {
     const box = $('[data-storage]', modalCard);
     if (!box) return;
@@ -11017,7 +11190,8 @@
     el.innerHTML = html;
   }
 
-  function openSettings() {
+  // `focus` 'keys' scrolls to the search keys (from the memory form's songs, movies, series and games box).
+  function openSettings(focus) {
     const st = S.data.settings;
     const range = lifeRange(true);
     const autoFirst = new Date(range.first).getUTCFullYear();
@@ -11050,6 +11224,7 @@
         ${server || S.data.events.some((ev) => ev.source) ? `<section class="set-row"><h3 id="setSocialH">Social media layers</h3><div><div class="seg" role="radiogroup" aria-labelledby="setSocialH" data-social-seg>${SOCIAL_MODES
           .map(([v, t]) => `<button type="button" role="radio" data-v="${v}" class="${socialMode() === v ? 'on' : ''}" aria-checked="${socialMode() === v}" tabindex="${socialMode() === v ? 0 : -1}">${t}</button>`)
           .join('')}</div><p class="set-note" data-social-note>${esc(socialNote())}</p></div></section>` : ''}
+        ${server && titlesOn() ? `<section class="set-row" data-set-keys><h3>Search keys</h3><div>${titleKeysRowHtml()}</div></section>` : ''}
         <section class="set-row"><h3>Your files</h3><div>${storageRowHtml()}</div></section>
         <section class="set-row"><h3>Backup</h3><div data-backup-row>${backupRowHtml()}</div></section>
         ${Desk ? `<section class="set-row"><h3>Updates</h3><div><div data-set-update>${settingsUpdateHtml()}</div>${autoUpdateHtml()}</div></section>` : server ? '<section class="set-row"><h3>Version</h3><div><p class="set-line" data-version>LifeLine</p></div></section>' : ''}
@@ -11061,6 +11236,7 @@
       <div class="set-foot"><button type="button" class="link-btn" data-about>About LifeLine</button><button type="submit" class="btn primary">Done</button></div>
     </form>`, { cls: 'settings-card' });
     fillStorageBox();
+    fillTitleKeys(modalCard, focus === 'keys');
     paintSettingsStatus();
     const verEl = $('[data-version]', modalCard);
     if (verEl) fetch('api/version').then((r) => r.json()).then((v) => { if (v && v.version) verEl.textContent = `LifeLine ${v.version}`; }).catch(() => {});
@@ -13244,6 +13420,7 @@
         if (e.key !== 'Tab' && !tourAllowed(e.target)) e.stopPropagation();
         return;
       }
+      if (e.target instanceof Element && e.target.closest('#popover .dd-menu')) return; // Esc closes the form's open list first
       e.preventDefault();
       e.stopPropagation();
       if (TOUR_FORM_STEPS.includes(T.step) && T.form && !pop.hidden && pop.contains(T.form)) {

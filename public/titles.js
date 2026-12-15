@@ -43,13 +43,15 @@
   // One search asks both services. A service without a key is in `missing`; one that failed is in
   // `failed` (key, busy, network, server) while the other's results still show.
   const cache = new Map();
-  async function search(text, { signal, onStatus } = {}) {
+  // `only`: 'tmdb' or 'rawg' asks that service alone.
+  async function search(text, { signal, onStatus, only } = {}) {
     const q = String(text || '').trim().replace(/\s+/g, ' ');
-    const key = q.toLowerCase();
+    const one = only === 'tmdb' || only === 'rawg' ? only : '';
+    const key = `${one}|${q.toLowerCase()}`;
     if (cache.has(key)) return cache.get(key);
     let slow = 0;
     for (;;) {
-      const { res, data } = await getJson(`/api/titles/search?lang=${lang()}&term=${encodeURIComponent(q)}`, { signal });
+      const { res, data } = await getJson(`/api/titles/search?lang=${lang()}${one ? `&only=${one}` : ''}&term=${encodeURIComponent(q)}`, { signal });
       if (res.status === 429) {
         if (slow >= 2) throw fail('slow');
         const ms = Math.min(61000, Math.max(500, Number(data && data.retryIn) || 5000));

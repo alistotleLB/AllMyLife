@@ -1393,13 +1393,15 @@ async function handleTitleSearch(req, res, query) {
   const term = String(query.get('term') || '').trim().replace(/\s+/g, ' ').slice(0, 200);
   if (term.length < 2) return sendJson(res, 400, { error: 'short' });
   const keys = await readKeys();
-  const asks = TITLE_SERVICES.filter((s) => keys[s]);
-  if (!asks.length) return sendJson(res, 200, { movies: [], series: [], games: [], missing: TITLE_SERVICES, failed: {} });
+  // `only` asks one service (the form's Movies, Series or Games tab), so a slow other one never holds it up.
+  const want = TITLE_SERVICES.includes(query.get('only')) ? [query.get('only')] : TITLE_SERVICES;
+  const asks = want.filter((s) => keys[s]);
+  if (!asks.length) return sendJson(res, 200, { movies: [], series: [], games: [], missing: want, failed: {} });
   const wait = titleRoom(asks.length);
   if (wait) return sendJson(res, 429, { error: 'slow', retryIn: wait });
   const [tm, rg] = await Promise.all([
-    keys.tmdb ? titleCall(() => tmdbAsk(keys.tmdb, `/search/multi?query=${encodeURIComponent(term)}&include_adult=false&page=1&language=${tmdbLang(query.get('lang'))}`)) : null,
-    keys.rawg ? titleCall(() => rawgAsk(keys.rawg, '/games', `&page_size=6&search=${encodeURIComponent(term)}`)) : null,
+    asks.includes('tmdb') ? titleCall(() => tmdbAsk(keys.tmdb, `/search/multi?query=${encodeURIComponent(term)}&include_adult=false&page=1&language=${tmdbLang(query.get('lang'))}`)) : null,
+    asks.includes('rawg') ? titleCall(() => rawgAsk(keys.rawg, '/games', `&page_size=6&search=${encodeURIComponent(term)}`)) : null,
   ]);
   const failed = {};
   const out = { movies: [], series: [], games: [] };
@@ -1411,7 +1413,7 @@ async function handleTitleSearch(req, res, query) {
   }
   if (rg && rg.fail) failed.rawg = rg.fail;
   else if (rg) out.games = (Array.isArray(rg.data && rg.data.results) ? rg.data.results : []).map(rawgResult).filter(Boolean).slice(0, 6);
-  return sendJson(res, 200, { ...out, missing: TITLE_SERVICES.filter((s) => !keys[s]), failed });
+  return sendJson(res, 200, { ...out, missing: want.filter((s) => !keys[s]), failed });
 }
 
 // A movie's or series' details once it is picked: director or creators, length or seasons, last year.

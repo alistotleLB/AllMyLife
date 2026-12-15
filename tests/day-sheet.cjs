@@ -293,24 +293,30 @@ async function sheet() {
     await sleep(250);
     expect((await b.ev('__lifelineUndo.steps().past')) === steps0, 'opening and closing Edit post without a change made an Undo step');
 
-    // Edit post: only the pictures and the More details fields, for that one post.
+    // Edit post: only its Color, the pictures and the extra details (its link as a field, the empty ones as "+" chips), for that one post.
     await tap('#daySheet [data-ds-post-edit="p3"]');
     await b.waitFor(`!!document.querySelector('#popover form.details-form')`, 3000).catch(() => { throw new Error('Edit post did not open the post form'); });
     const pf = await b.ev(`(() => { const f = document.querySelector('#popover form'); const vis = (q) => [...f.querySelectorAll(q)].some((e) => e.offsetParent !== null); return {
       h: f.querySelector('h3').textContent, sub: f.querySelector('.form-sub').textContent,
-      title: vis('.title-in'), notes: vis('textarea'), dates: vis('.date-row'), kind: vis('.seg'), layer: vis('select'), summary: vis('summary'), own: vis('.chip.custom'),
-      fields: [...f.querySelectorAll('.details-only > .field > span')].filter((e) => e.offsetParent !== null).map((e) => e.firstChild.textContent.trim()).join('|'),
+      title: vis('.title-in'), notes: vis('textarea'), dates: vis('.date-row'), kind: vis('[data-add-end]'), layer: vis('[data-layer-btn]'), summary: vis('summary'), own: !!f.querySelector('[data-own-color]'),
+      fields: [...f.querySelectorAll('.field > span')].filter((e) => e.offsetParent !== null).map((e) => e.firstChild.textContent.trim()).join('|'),
+      chips: [...f.querySelectorAll('[data-reveal]')].map((e) => e.textContent.trim()).join('|'),
       del: f.querySelector('[data-del]').textContent, sheet: !document.querySelector('#daySheet').hidden };
     })()`);
     expect(pf.h === 'Edit post' && /^4:05 pm · 13 Dec 2014 · “I wish I’d read this before I packed\.”$/.test(pf.sub), `the post form's heading reads "${pf.h}" / "${pf.sub}"`);
     expect(!pf.title && !pf.notes && !pf.dates && !pf.kind && !pf.layer && !pf.summary && !pf.own, `the post form should hold no title, notes, dates, kind, layer or fill color: ${JSON.stringify(pf)}`);
-    expect(pf.fields === 'Color code|Place|People|Tags|Links|Linked memories' && pf.del === 'Delete post' && pf.sheet, `the post form's fields: ${JSON.stringify(pf)}`);
+    expect(pf.fields === 'Color|Photos and videos|Links' && pf.chips === 'Place|People|Tags|Linked memory' && pf.del === 'Delete post' && pf.sheet, `the post form's fields: ${JSON.stringify(pf)}`);
     // A color code, a person and a tag: each shows on that post at once, and only there.
-    await b.click('#popover [data-color="c:c1"]');
-    await b.click('#popover [data-chips="people"] input');
+    await tap('#popover [data-color-btn]');
+    await tap('#popover [data-color="c:c1"]');
+    await tap('#popover [data-reveal="people"]');
+    await tap('#popover [data-chips="people"] input');
     await b.type('Sam Adeyemi');
     await b.key('Enter');
-    await b.click('#popover [data-chips="tags"] input');
+    await b.ev('document.activeElement.blur(), 1'); // the People suggestions close, as when she moves on
+    await sleep(250);
+    await tap('#popover [data-reveal="tags"]');
+    await tap('#popover [data-chips="tags"] input');
     await b.type('goodbye');
     await b.key('Enter');
     await sleep(300);
@@ -399,7 +405,7 @@ async function sheet() {
     // A photos day keeps one button for its pictures and details, for the whole day.
     await b.click('#lanes [data-ev="m12"] .shape');
     await b.click('#daySheet [data-ds-edit]');
-    const pd = await b.ev(`[document.querySelector('#popover h3').textContent, document.querySelectorAll('#popover .photo-grid .ph[data-id]').length, !!document.querySelector('#popover .chip.custom:not([hidden])'), !document.querySelector('#popover .title-in')]`);
+    const pd = await b.ev(`[document.querySelector('#popover h3').textContent, document.querySelectorAll('#popover .photo-grid .ph[data-id]').length, !!document.querySelector('#popover [data-color-menu] [data-own-color]'), !document.querySelector('#popover .title-in')]`);
     expect(pd[0] === 'Pictures and details' && pd[1] === 2 && pd[2] && pd[3], `a photos day's form: ${JSON.stringify(pd)}`);
     await b.key('Escape');
     await b.click('#lanes [data-ev="d17"] .shape');

@@ -4,7 +4,7 @@
  *
  *   npm test                         every check
  *   npm test -- --only server        one check (syntax, server, tidy, storage, missing, safety, undo, tour, flags,
- *                                    add, dates, drag, undokeys, unsaved, keyboard, view, focus, search, startover, backup,
+ *                                    add, memform, dates, drag, undokeys, unsaved, keyboard, view, focus, search, startover, backup,
  *                                    reader, media, import, daysheet, daylayer, importscreen, instagram, x, desktop, health, dblclick, card, photoimport,
  *                                    bigsave, songs, titles, onthisday, scrub)
  *   node tests/import-reader.cjs     the Facebook reader, the media server and the import also run alone
@@ -536,7 +536,7 @@ async function desktop() {
   const shown = c.updateButton || {};
   for (const s of Object.keys(want)) expect(shown[s] === ['available', 'downloading', 'ready'].includes(s), `"Update available" button ${shown[s] ? 'shown' : 'hidden'} when "${s}"`);
   const st = c.settings || {};
-  expect(!st.hasX && st.heads && st.heads.join('|') === 'Profile|Timeline|Appearance|Social media layers|Your files|Backup|Updates|Start over', `Settings rows: ${JSON.stringify(st.heads)}, × shown: ${st.hasX}`);
+  expect(!st.hasX && st.heads && st.heads.join('|') === 'Profile|Timeline|Appearance|Social media layers|Search keys|Your files|Backup|Updates|Start over', `Settings rows: ${JSON.stringify(st.heads)}, × shown: ${st.hasX}`);
   expect(/All changes saved/.test(st.status || ''), `Settings header: "${st.status}"`);
   expect(st.update && st.update.includes(`LifeLine ${VERSION} is up to date`) && /Checked 5 minutes ago/.test(st.update) && /Check for updates/.test(st.update), `Settings, updates: "${st.update}"`);
   expect(/No backup yet/.test(st.backupBefore || '') && /Back up now/.test(st.backupBefore), `Settings, backup before: "${st.backupBefore}"`);
@@ -1196,34 +1196,56 @@ async function addFlow() {
     await b.waitFor(`document.querySelector('#popover form.ev-form')`, 4000);
     await b.click('.ev-form [name="title"]');
     await b.type('Learned to sail');
-    // The Layer buttons: a radio group with one chosen, one tab stop, 3 per row and no Country button.
-    const lp = `(() => { const g = document.querySelector('.ev-form .layer-pick'); const bs = g ? [...g.querySelectorAll('[role="radio"]')] : []; const r = bs.map((x) => x.getBoundingClientRect()); return { role: g && g.getAttribute('role'), label: g && g.getAttribute('aria-label'), ids: bs.map((x) => x.dataset.layerPick), on: bs.filter((x) => x.getAttribute('aria-checked') === 'true').map((x) => x.dataset.layerPick), tabs: bs.filter((x) => x.tabIndex === 0).map((x) => x.dataset.layerPick), row1: r.length > 3 && Math.abs(r[0].top - r[2].top) < 1 && r[3].top > r[0].bottom, h: r[0] && Math.round(r[0].height), layer: document.querySelector('.ev-form [name="layer"]').value, kind: document.querySelector('.ev-form').dataset.kind, focus: (document.activeElement && document.activeElement.dataset.layerPick) || null }; })()`;
+    // Layer: one button in the layer's own color that opens the form's own list (never a native select) of every layer but Countries.
+    const lp = `(() => { const f = document.querySelector('.ev-form'); const btn = f.querySelector('[data-layer-btn]'); const m = f.querySelector('[data-layer-menu]'); const os = [...m.querySelectorAll('[role="option"]')]; const ae = document.activeElement; const layer = f.querySelector('[name="layer"]').value; return { pop: btn.getAttribute('aria-haspopup'), exp: btn.getAttribute('aria-expanded'), open: !m.hidden, role: m.getAttribute('role'), ids: os.map((x) => x.dataset.layerPick), on: os.filter((x) => x.getAttribute('aria-selected') === 'true').map((x) => x.dataset.layerPick), name: btn.textContent.trim(), lname: __lifelineUndo.data().layers.find((l) => l.id === layer).name, layer, kind: f.dataset.kind, focus: ae ? ae.dataset.layerPick || (ae.matches('[data-layer-btn]') ? 'button' : ae.name || ae.tagName) : null, natives: f.querySelectorAll('select[name="layer"], .layer-pick').length, h: Math.round(btn.getBoundingClientRect().height) }; })()`;
     let st = await b.ev(lp);
-    expect(st.role === 'radiogroup' && st.label === 'Layer' && st.ids.length === 7 && !st.ids.includes('l_countries'), `the Layer buttons are not a 7-button radio group without Countries: ${JSON.stringify(st)}`);
-    expect(st.on.length === 1 && st.on[0] === st.layer && st.tabs.length === 1 && st.tabs[0] === st.layer, `not exactly one Layer button is chosen and tabbable: ${JSON.stringify(st)}`);
-    expect(st.row1 && st.h >= 30 && st.h <= 34, `the Layer buttons are not 3 to a row and about 32 px high: ${JSON.stringify(st)}`);
-    // The hidden "layer" box still works with a 'change' event, and the buttons follow it.
+    expect(st.pop === 'listbox' && st.exp === 'false' && !st.open && st.role === 'listbox' && st.ids.length === 7 && !st.ids.includes('l_countries') && !st.natives, `the Layer button and its list are not right: ${JSON.stringify(st)}`);
+    expect(st.on.length === 1 && st.on[0] === st.layer && st.name === st.lname && st.h >= 30 && st.h <= 38, `the Layer button does not show the one chosen layer: ${JSON.stringify(st)}`);
+    // The hidden "layer" box still works with a 'change' event, and the button and list follow it.
     await b.ev(`(() => { const s = document.querySelector('.ev-form [name="layer"]'); s.value = 'l_hobby'; s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
     st = await b.ev(lp);
-    expect(st.on.join() === 'l_hobby' && st.kind === 'moment', `setting the layer box to Hobbies left ${JSON.stringify(st)}`);
-    // A click picks a layer, and a new memory's kind follows it.
+    expect(st.on.join() === 'l_hobby' && st.name === 'Hobbies' && st.kind === 'moment', `setting the layer box to Hobbies left ${JSON.stringify(st)}`);
+    // A click opens the list on the chosen layer; a click on another picks it, closes the list, and a new memory's kind follows.
+    await b.click('.ev-form [data-layer-btn]');
+    st = await b.ev(lp);
+    expect(st.open && st.exp === 'true' && st.focus === 'l_hobby', `clicking the Layer button did not open its list on Hobbies: ${JSON.stringify(st)}`);
     await b.click('.ev-form [data-layer-pick="l_travel"]');
     st = await b.ev(lp);
-    expect(st.layer === 'l_travel' && st.on.join() === 'l_travel' && st.kind === 'period' && st.focus === 'l_travel', `clicking Travel left ${JSON.stringify(st)}`);
-    // Arrow keys move and pick; a first letter picks the next layer with that letter, and no app shortcut fires.
-    await b.key('ArrowRight');
+    expect(st.layer === 'l_travel' && st.on.join() === 'l_travel' && st.name === 'Travel' && st.kind === 'period' && !st.open && st.focus === 'button', `clicking Travel left ${JSON.stringify(st)}`);
+    // The keyboard: ↓ opens the list; in it, arrows and a first letter only move (passing a hidden layer must not show it); Enter picks.
+    await b.key('ArrowDown');
     st = await b.ev(lp);
-    expect(st.layer === 'l_hobby' && st.focus === 'l_hobby' && st.tabs.join() === 'l_hobby' && st.kind === 'moment', `→ from Travel left ${JSON.stringify(st)}`);
-    // The chosen button keeps the layer's own color (Hobbies is a light one), and its name reads on it at 4.5:1.
+    expect(st.open && st.focus === 'l_travel' && st.layer === 'l_travel', `↓ on the Layer button left ${JSON.stringify(st)}`);
+    await b.key('ArrowDown');
+    st = await b.ev(lp);
+    expect(st.layer === 'l_travel' && st.focus === 'l_hobby' && st.open, `↓ from Travel picked instead of only moving: ${JSON.stringify(st)}`);
+    await b.key('Enter');
+    st = await b.ev(lp);
+    expect(st.layer === 'l_hobby' && !st.open && st.focus === 'button' && st.kind === 'moment', `Enter on Hobbies left ${JSON.stringify(st)}`);
+    // The button keeps the layer's own color (Hobbies is a light one), and its name reads on it at 4.5:1.
     await new Promise((r) => setTimeout(r, 250)); // past the color transition
-    const fill = await b.ev(`(() => { const x = document.querySelector('.ev-form [data-layer-pick="l_hobby"]'); const rgb = (c) => c.match(/\\d+/g).slice(0, 3).map(Number); const lum = (c) => { const [r, g, bl] = rgb(c).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * bl; }; const cs = getComputedStyle(x); const a = lum(cs.backgroundColor); const t = lum(cs.color); const hex = '#' + rgb(cs.backgroundColor).map((v) => v.toString(16).padStart(2, '0')).join(''); return { hex, color: __lifelineUndo.data().layers.find((l) => l.id === 'l_hobby').color, ratio: Math.round(((Math.max(a, t) + 0.05) / (Math.min(a, t) + 0.05)) * 100) / 100 }; })()`);
-    expect(fill.hex === fill.color.toLowerCase() && fill.ratio >= 4.5, `the chosen Hobbies button is not in the layer's own color with readable text: ${JSON.stringify(fill)}`);
-    await b.key('ArrowLeft');
+    const fill = await b.ev(`(() => { const x = document.querySelector('.ev-form [data-layer-btn]'); const rgb = (c) => c.match(/\\d+/g).slice(0, 3).map(Number); const lum = (c) => { const [r, g, bl] = rgb(c).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * bl; }; const cs = getComputedStyle(x); const a = lum(cs.backgroundColor); const t = lum(cs.color); const hex = '#' + rgb(cs.backgroundColor).map((v) => v.toString(16).padStart(2, '0')).join(''); return { hex, color: __lifelineUndo.data().layers.find((l) => l.id === 'l_hobby').color, ratio: Math.round(((Math.max(a, t) + 0.05) / (Math.min(a, t) + 0.05)) * 100) / 100 }; })()`);
+    expect(fill.hex === fill.color.toLowerCase() && fill.ratio >= 4.5, `the Layer button is not in Hobbies' own color with readable text: ${JSON.stringify(fill)}`);
+    await b.key('ArrowDown');
+    await b.key('ArrowUp');
     st = await b.ev(lp);
-    expect(st.layer === 'l_travel' && st.focus === 'l_travel', `← from Hobbies left ${JSON.stringify(st)}`);
+    expect(st.open && st.layer === 'l_hobby' && st.focus === 'l_travel', `↑ from Hobbies left ${JSON.stringify(st)}`);
+    await b.key('w');
+    st = await b.ev(lp);
+    expect(st.layer === 'l_hobby' && st.focus === 'l_work' && (await b.ev(`document.querySelectorAll('#popover form.ev-form').length`)) === 1, `typing "w" in the list left ${JSON.stringify(st)}`);
+    // Esc closes only the list; the focus goes back to the button. There a first letter still picks.
+    await b.key('Escape');
+    st = await b.ev(lp);
+    expect(!st.open && st.focus === 'button' && st.layer === 'l_hobby' && (await b.ev(`!!document.querySelector('#popover form.ev-form')`)), `Esc in the Layer list left ${JSON.stringify(st)} (it must close without a change)`);
+    await b.key('t');
+    st = await b.ev(lp);
+    expect(st.layer === 'l_travel' && !st.open && st.focus === 'button', `typing "t" on the Layer button left ${JSON.stringify(st)}`);
     await b.key('h');
+    // A press elsewhere in the form closes an open list.
+    await b.click('.ev-form [data-layer-btn]');
+    await b.click('.ev-form [name="title"]');
     st = await b.ev(lp);
-    expect(st.layer === 'l_hobby' && st.focus === 'l_hobby' && (await b.ev(`document.querySelectorAll('#popover form.ev-form').length`)) === 1, `typing "h" on Travel left ${JSON.stringify(st)}`);
+    expect(!st.open && st.layer === 'l_hobby', `a click on the title left the Layer list ${JSON.stringify(st)}`);
     // Switching to a moment reshapes the form; let it settle before clicking into the date, as a person would.
     await new Promise((r) => setTimeout(r, 400));
     await b.click('.ev-form .yr');
@@ -1242,8 +1264,8 @@ async function addFlow() {
 
 // The New memory form: Add memory always starts on Events as a moment, the kind follows the layer,
 // the "Saved as a moment for now" note waits until Until is left empty, the form never runs past the
-// window (Done stays reachable with More details open), Done says where the memory went, the Layer
-// list answers type-ahead, and an undated memory opens with the cursor in its Year box.
+// window (Done stays reachable with every detail shown), Done says where the memory went, the Layer
+// list has every layer's name, and an undated memory opens with the cursor in its Year box.
 async function addFormSteady() {
   const browser = require('./browser.cjs');
   const events = (d) => d.layers.push({ id: 'l_events', name: 'Events', icon: '⭐', color: '#e2a614', kind: 'moment' });
@@ -1260,10 +1282,10 @@ async function addFormSteady() {
     await openAdd();
     let st = await b.ev(formState);
     expect(st.layer === 'l_events' && st.kind === 'moment', `Add memory opened on ${JSON.stringify(st)}, not Events as a moment`);
-    const names = await b.ev(`[...document.querySelectorAll('.ev-form [data-layer-pick]')].map((o) => [o.title, o.dataset.layerPick])`);
+    const names = await b.ev(`[...document.querySelectorAll('.ev-form [data-layer-menu] [data-layer-pick]')].map((o) => [o.title, o.dataset.layerPick])`);
     const d0 = await b.ev(`__lifelineUndo.data().layers.map((l) => [l.id, l.name])`);
     const bad = names.filter(([t, v]) => { const l = d0.find((x) => x[0] === v); return !l || t !== l[1]; });
-    expect(names.length && !bad.length, `Layer buttons whose title isn't the layer's name: ${bad.map((x) => x[0]).join(' / ')}`);
+    expect(names.length && !bad.length, `Layer list rows whose title isn't the layer's name: ${bad.map((x) => x[0]).join(' / ')}`);
     const top0 = await b.ev(`document.querySelector('#popover').getBoundingClientRect().top`);
     // The kind follows the layer while she hasn't picked one.
     await setLayer('l_home');
@@ -1285,15 +1307,19 @@ async function addFormSteady() {
     await b.click('.ev-form [name="notes"]');
     await browser.sleep(300);
     expect(await b.ev(`!document.querySelector('.ev-form [data-note]').hidden`), 'leaving Until empty did not say it was saved as a moment for now');
-    // More details open: the form keeps its top edge and Done is fully inside the window.
-    // (With the Layer buttons the form can be taller than the window, so scroll it clear of the Done row first, as she would.)
-    await b.ev(`document.querySelector('.ev-form .more-details > summary').scrollIntoView({ block: 'center' }), 1`);
-    await b.click('.ev-form .more-details > summary');
+    // Every detail shown with its chip: the form keeps its top edge and Done is fully inside the window.
+    // (The form can be taller than the window, so each chip is scrolled into view first, as she would.)
+    for (const k of ['place', 'people', 'tags', 'links', 'related']) {
+      await b.ev(`document.querySelector('.ev-form [data-reveal="${k}"]').scrollIntoView({ block: 'center' }), 1`);
+      await b.click(`.ev-form [data-reveal="${k}"]`);
+      await b.ev('document.activeElement.blur(), 1'); // its suggestions close, as when she moves on
+      await browser.sleep(250);
+    }
     await browser.sleep(400);
-    const fit = await b.ev(`(() => { const p = document.querySelector('#popover').getBoundingClientRect(); const d = document.querySelector('.ev-form button[type="submit"]').getBoundingClientRect(); return { open: document.querySelector('.ev-form .more-details').open, top: p.top, bottom: p.bottom, dTop: d.top, dBottom: d.bottom, vh: innerHeight }; })()`);
-    expect(fit.open, 'More details did not open');
+    const fit = await b.ev(`(() => { const p = document.querySelector('#popover').getBoundingClientRect(); const d = document.querySelector('.ev-form button[type="submit"]').getBoundingClientRect(); return { shown: [...document.querySelectorAll('.ev-form [data-extra]')].filter((f) => !f.hidden).length, chips: !document.querySelector('.ev-form [data-add-chips]').hidden, top: p.top, bottom: p.bottom, dTop: d.top, dBottom: d.bottom, vh: innerHeight }; })()`);
+    expect(fit.shown === 5 && !fit.chips, `the chips did not show all five details (and go): ${JSON.stringify(fit)}`);
     expect(Math.abs(fit.top - top0) < 1, `the form moved from ${top0} to ${fit.top} while filling it in`);
-    expect(fit.bottom <= fit.vh && fit.dTop >= 0 && fit.dBottom <= fit.vh, `with More details open, Done is not inside the window: ${JSON.stringify(fit)}`);
+    expect(fit.bottom <= fit.vh && fit.dTop >= 0 && fit.dBottom <= fit.vh, `with every detail shown, Done is not inside the window: ${JSON.stringify(fit)}`);
     await b.click('.ev-form button[type="submit"]');
     await b.waitFor(`!document.querySelector('#popover form.ev-form')`, 4000).catch(() => { throw new Error('the memory form did not close after Done'); });
     await browser.sleep(200);
@@ -1340,7 +1366,7 @@ async function addFormFitsAfterRender(b) {
   // A tall window, so the whole form fits once it is placed with its links.
   await b.setSize(1384, 1800);
   await browser.sleep(400);
-  // The lowest memory on screen gets three links (they live under More details, which then opens by itself).
+  // The lowest memory on screen gets three links (a memory's links show as a field of their own).
   const low = await b.ev(`(() => { const els = [...document.querySelectorAll('#lanes [data-ev]')].map((el) => ({ id: el.dataset.ev, r: el.getBoundingClientRect() })).filter((x) => x.r.width > 6 && x.r.height > 4 && x.r.top > 0 && x.r.bottom < innerHeight && x.r.left > 0 && x.r.right < innerWidth); els.sort((p, q) => q.r.bottom - p.r.bottom); const x = els[0]; return x && { id: x.id, x: x.r.left + Math.min(x.r.width / 2, 20), y: x.r.top + x.r.height / 2 }; })()`);
   expect(low, 'no memory is on screen to open');
   await b.ev(`__lifelineUndo.change((d) => { d.events.find((e) => e.id === ${JSON.stringify(low.id)}).links = Array.from({ length: 3 }, (_, i) => ({ url: 'https://example.com/page' + i, label: 'Example page ' + i })); }, 'Test links')`);
@@ -1356,6 +1382,117 @@ async function addFormFitsAfterRender(b) {
   expect(fit.scroll <= 1, `the form kept a top edge from before its links were drawn and scrolls by ${fit.scroll}px with room above it: ${JSON.stringify(fit)}`);
   expect(fit.bottom <= fit.vh, `the form runs past the window: ${JSON.stringify(fit)}`);
   await b.key('Escape');
+}
+
+// The memory form, "refined B" (docs/mockups/memory-form/plan.md, 15 Dec 2026): "Saves as you type" as plain text;
+// the Year box "(optional)" with the Unplaced hint as its tooltip; "+ Add an end date", Until's "Still going on"
+// switch and its ×; Notes that grow; the "+" photo tile; the search box's extras only while searching; the
+// details that hold something as fields and the rest as chips; the map pin in Place; the Color menu; a country.
+async function memFormCheck() {
+  const browser = require('./browser.cjs');
+  const tweak = (d) => {
+    const e = d.events.find((x) => x.id === 'e12'); // a home: with a place and a person, nothing else
+    Object.assign(e, { place: { name: 'Hackney, London', lat: 51.545, lon: -0.055, cc: 'GB' }, people: [d.people[0].id], tags: [], links: [], related: [], colorId: null, hex: null });
+    for (const x of d.events) if (x !== e && Array.isArray(x.related)) x.related = x.related.filter((id) => id !== 'e12');
+  };
+  await withDemo('memform', async (b, dir) => {
+    await b.setSize(1384, 900);
+    await browser.sleep(300);
+    const open = async (sel) => {
+      await b.click(sel);
+      await b.waitFor(`document.querySelector('#popover form.ev-form')`, 4000).catch(() => { throw new Error(`${sel} did not open the memory form`); });
+      await browser.sleep(200);
+    };
+    const look = `(() => { const f = document.querySelector('.ev-form'); const vis = (q) => { const el = f.querySelector(q); return !!el && !el.closest('[hidden]') && el.getClientRects().length > 0; }; const sy = f.querySelector('[name="sy"]'); const note = getComputedStyle(f.querySelector('.autosave-note'));
+      return { ph: sy.placeholder, tip: sy.title, old: f.querySelectorAll('.form-hint, details, summary, .seg, [data-kind], .layer-pick').length, noteBg: note.backgroundColor, noteSize: parseFloat(note.fontSize),
+        chips: [...f.querySelectorAll('[data-reveal]')].map((c) => c.textContent.trim()), chipsShown: vis('[data-add-chips]'), shown: [...f.querySelectorAll('[data-extra]')].filter((x) => !x.hidden).map((x) => x.dataset.extra),
+        addEnd: vis('[data-add-end]'), until: vis('[data-until]'), kind: f.dataset.kind, focus: document.activeElement && (document.activeElement.name || document.activeElement.dataset.reveal || document.activeElement.className),
+        extras: vis('[data-media-extras]'), tile: (f.querySelector('.ph.add') || {}).ariaLabel || null, rows: f.querySelector('[name="notes"]').rows, labels: [...f.querySelectorAll('.field > span')].filter((x) => x.getClientRects().length).map((x) => parseFloat(getComputedStyle(x).fontSize)) }; })()`;
+    // 1. A new memory: plain "Saves as you type", Year (optional) with the hint as its tooltip, nothing of the old form.
+    await open('#addBtn');
+    let st = await b.ev(look);
+    expect(st.ph === 'Year (optional)' && /^No idea when\? Leave the year empty/.test(st.tip) && st.old === 0, `the new form's Year box or leftovers: ${JSON.stringify(st)}`);
+    expect(/^rgba\(0, 0, 0, 0\)$|transparent/.test(st.noteBg) && st.noteSize >= 13 && st.labels.every((x) => x >= 13), `"Saves as you type" is not plain text, or a label is under 13 px: ${JSON.stringify(st)}`);
+    expect(st.chips.join('|') === 'Place|People|Tags|Link|Linked memory' && st.chipsShown && !st.shown.length, `an empty memory's details: ${JSON.stringify(st)}`);
+    expect(st.addEnd && !st.until && st.kind === 'moment' && st.rows === 2 && st.tile === 'Add photos' && !st.extras, `the new form's dates, notes, photo tile or search extras: ${JSON.stringify(st)}`);
+    // 2. The search box's "Can't find it?" and credit show only while she searches (2 letters or more).
+    const q = (v) => b.ev(`(() => { const q = document.querySelector('[data-media-q]'); q.value = ${JSON.stringify(v)}; q.dispatchEvent(new Event('input', { bubbles: true })); return !document.querySelector('[data-media-extras]').hidden; })()`);
+    expect(!(await q('d')) && (await q('do')) && !(await q('')), 'the search box\'s extras do not follow what is typed (hidden, shown from 2 letters, hidden again)');
+    // 3. Notes grow with the words, to about 10 lines, then scroll.
+    const notesH = (v) => b.ev(`(() => { const t = document.querySelector('.ev-form [name="notes"]'); t.value = ${JSON.stringify(v)}; t.dispatchEvent(new Event('input', { bubbles: true })); return { h: t.offsetHeight, scroll: getComputedStyle(t).overflowY }; })()`);
+    const h2 = await notesH('');
+    const h4 = await notesH('one\ntwo\nthree\nfour');
+    const h30 = await notesH(Array.from({ length: 30 }, (_, i) => `line ${i}`).join('\n'));
+    expect(h4.h > h2.h + 20 && h30.h > h4.h && h30.h < h2.h * 6 && h30.scroll === 'auto' && h2.scroll === 'hidden', `Notes do not grow, then scroll: ${JSON.stringify([h2, h4, h30])}`);
+    await notesH('');
+    // 4. "+ Add an end date" shows Until and puts the cursor in its year; "Still going on" is a switch; × makes it a moment again.
+    await b.click('.ev-form [name="title"]');
+    await b.type('Lived by the sea');
+    await b.click('.ev-form [name="sy"]');
+    await b.type('2015');
+    await b.click('.ev-form [data-add-end]');
+    st = await b.ev(look);
+    expect(st.until && !st.addEnd && st.kind === 'period' && st.focus === 'ey', `+ Add an end date left ${JSON.stringify(st)}`);
+    const row = await b.ev(`(() => { const f = document.querySelector('.ev-form'); const s = (n) => [...f.querySelectorAll('[name^="' + n + '"], [data-today="' + n + '"]')].map((x) => x.tagName + ':' + (x.placeholder || '')); const sw = f.querySelector('[name="ongoing"]'); const x = f.querySelector('[data-end-remove]'); return { s: s('s').length, e: s('e').length, sw: sw.getAttribute('role'), x: [x.getAttribute('aria-label'), x.title].join('|'), head: sw.closest('.until-head') === x.closest('.until-head') }; })()`);
+    expect(row.s === row.e && row.e === 4 && row.sw === 'switch' && row.x === 'Remove end date|Remove end date' && row.head, `Until's row, switch or × are not right: ${JSON.stringify(row)}`);
+    await b.type('2019');
+    await b.click('.ev-form [name="ongoing"]');
+    expect(await b.ev(`document.querySelector('.ev-form [name="ey"]').disabled && document.querySelector('.ev-form [name="ongoing"]').checked`), '"Still going on" did not switch on');
+    await b.click('.ev-form [name="ongoing"]');
+    await waitSavedFile(dir, (d) => d.events.some((e) => e.title === 'Lived by the sea' && String(e.end).startsWith('2019')), 'the memory with its end date');
+    await b.click('.ev-form [data-end-remove]');
+    st = await b.ev(look);
+    expect(!st.until && st.addEnd && st.kind === 'moment' && st.focus === 'link-btn add-end', `× (Remove end date) left ${JSON.stringify(st)}`);
+    expect((await b.ev(`document.querySelector('.ev-form [name="ey"]').value`)) === '', '× left the end year in its box');
+    await waitSavedFile(dir, (d) => d.events.some((e) => e.title === 'Lived by the sea' && !e.end && !e.ongoing), 'the memory as a moment again');
+    // 5. A chip shows its field in its place, with the cursor in it, and goes; the field stays.
+    await b.click('.ev-form [data-reveal="tags"]');
+    st = await b.ev(look);
+    expect(st.shown.join() === 'tags' && st.chips.join('|') === 'Place|People|Link|Linked memory' && st.focus === '', `+ Tags left ${JSON.stringify(st)}`);
+    expect(await b.ev(`document.activeElement === document.querySelector('.ev-form [data-chips="tags"] input')`), '+ Tags did not put the cursor in the Tags box');
+    await b.ev('document.activeElement.blur(), 1'); // its suggestions close, as when she moves on
+    await browser.sleep(250);
+    await b.click('.ev-form [data-reveal="place"]');
+    const pin = await b.ev(`(() => { const f = document.querySelector('.ev-form'); const box = f.querySelector('[data-place-field] .chip-input'); const pin = box && box.querySelector('[data-pick]'); const r = pin && pin.getBoundingClientRect(); const br = box && box.getBoundingClientRect(); return pin && { label: pin.getAttribute('aria-label'), title: pin.title, inside: r.right <= br.right && r.right > br.right - 40 && r.top >= br.top, focus: document.activeElement === box.querySelector('input'), order: [...f.querySelectorAll('[data-extra]')].filter((x) => !x.hidden).map((x) => x.dataset.extra).join() }; })()`);
+    expect(pin && pin.label === 'Pick it on the map' && pin.title === 'Pick it on the map' && pin.inside && pin.focus && pin.order === 'place,tags', `Place and its map pin: ${JSON.stringify(pin)}`);
+    // 6. Color: a button with the code's dot and name, opening the form's own list; Esc closes just the list.
+    const colorSt = `(() => { const f = document.querySelector('.ev-form'); const m = f.querySelector('[data-color-menu]'); const btn = f.querySelector('[data-color-btn]'); return { name: btn.textContent.trim(), open: !m.hidden, exp: btn.getAttribute('aria-expanded'), opts: [...m.querySelectorAll('[role="option"]')].map((o) => o.textContent.trim()), on: [...m.querySelectorAll('[aria-selected="true"]')].map((o) => o.textContent.trim()), focus: document.activeElement && document.activeElement.textContent.trim(), row: Math.abs(btn.getBoundingClientRect().top - f.querySelector('[data-layer-btn]').getBoundingClientRect().top) < 4 }; })()`;
+    let cs = await b.ev(colorSt);
+    expect(cs.name === 'None' && !cs.open && cs.row, `the Color button: ${JSON.stringify(cs)}`);
+    await b.click('.ev-form [data-color-btn]');
+    cs = await b.ev(colorSt);
+    const codes = await b.ev(`__lifelineUndo.data().colors.map((c) => c.name)`);
+    expect(cs.open && cs.exp === 'true' && cs.opts.join('|') === ['None', ...codes, 'Own fill color…'].join('|') && cs.on.join() === 'None' && cs.focus === 'None', `the Color list: ${JSON.stringify(cs)}`);
+    await b.key('ArrowDown');
+    await b.key('Enter');
+    cs = await b.ev(colorSt);
+    expect(!cs.open && cs.name === codes[0], `↓ and Enter in the Color list left ${JSON.stringify(cs)}`);
+    await waitSavedFile(dir, (d) => { const e = d.events.find((x) => x.title === 'Lived by the sea'); return e && e.colorId === d.colors[0].id; }, 'the color code');
+    await b.click('.ev-form [data-color-btn]');
+    await b.key('Escape');
+    cs = await b.ev(colorSt);
+    expect(!cs.open && (await b.ev(`!!document.querySelector('#popover form.ev-form')`)), `Esc in the Color list closed the form, or not the list: ${JSON.stringify(cs)}`);
+    await b.key('Escape');
+    await b.waitFor(`!document.querySelector('#popover form.ev-form')`, 3000).catch(() => { throw new Error('Esc did not close the memory form'); });
+    // 7. A memory with a place and a person: those show as fields, the rest as chips.
+    await b.ev(`document.querySelector('#lanes [data-ev="e12"] .shape').scrollIntoView({ block: 'center' }); 1`);
+    await b.click('#lanes [data-ev="e12"] .shape');
+    await b.waitFor(`document.querySelector('#popover [data-edit]')`, 3000).catch(() => { throw new Error('clicking the home did not open its card'); });
+    await open('#popover [data-edit]');
+    st = await b.ev(look);
+    expect(st.shown.join() === 'place,people' && st.chips.join('|') === 'Tags|Link|Linked memory' && st.until && !st.addEnd && !st.extras, `a memory with a place and a person: ${JSON.stringify(st)}`);
+    await b.key('Escape');
+    // 8. A country: no Color and no "+ Place" (the country is its place).
+    const country = await b.ev(`__lifelineUndo.data().events.find((e) => e.layerId === 'l_countries' && document.querySelector('#lanes [data-ev="' + e.id + '"] .shape')).id`);
+    await b.ev(`document.querySelector('#lanes [data-ev="${country}"] .shape').scrollIntoView({ block: 'center' }); 1`);
+    await b.click(`#lanes [data-ev="${country}"] .shape`);
+    await b.waitFor(`document.querySelector('#popover [data-edit]')`, 3000).catch(() => { throw new Error('clicking a country did not open its card'); });
+    await open('#popover [data-edit]');
+    st = await b.ev(look);
+    const cf = await b.ev(`(() => { const f = document.querySelector('.ev-form'); return { color: f.querySelector('.color-field').hidden, layer: !!f.querySelector('[data-layer-btn]'), head: f.querySelector('h3').textContent }; })()`);
+    expect(cf.color && !cf.layer && /country/.test(cf.head) && !st.chips.includes('Place'), `a country's form: ${JSON.stringify({ ...cf, chips: st.chips })}`);
+    await b.key('Escape');
+  }, { tweak });
 }
 
 // An Education memory's degree (Ali's request, 15 Dec 2026): the Degree box shows on an Education layer
@@ -1491,7 +1628,7 @@ async function datesCheck() {
     await b.click('.ev-form [data-today="s"]');
     const val = (p) => b.ev(`['${p}y', '${p}m', '${p}d'].map((n) => document.querySelector('.ev-form [name="' + n + '"]').value).join('-')`);
     expect((await val('s')) === today, `Today filled in ${await val('s')}, not ${today}`);
-    await b.click('.ev-form [data-kind="period"]');
+    await b.click('.ev-form [data-add-end]');
     await b.click('.ev-form [name="ongoing"]');
     expect(await b.ev(`document.querySelector('.ev-form [data-today="e"]').disabled`), "Until's Today stays usable while 'Still going on' is ticked");
     await b.click('.ev-form [name="ongoing"]');
@@ -3096,7 +3233,7 @@ async function scrubCheck() {
 }
 
 (async () => {
-  const checks = { syntax, server, tidy: tidyCheck, storage: storageCheck, missing, safety, undo: undoCheck, tour, flags, add: addFlow, dates: datesCheck, degree: degreeCheck, lanenames: laneNamesCheck, card: cardCheck, drag: dragFlow, undokeys: undoKeys, unsaved: unsavedFlow, keyboard: keyboardFlow, view: viewCheck, focus: focusFlow, search: searchFlow, startover: startOverFlow, backup: backupCheck,
+  const checks = { syntax, server, tidy: tidyCheck, storage: storageCheck, missing, safety, undo: undoCheck, tour, flags, add: addFlow, memform: memFormCheck, dates: datesCheck, degree: degreeCheck, lanenames: laneNamesCheck, card: cardCheck, drag: dragFlow, undokeys: undoKeys, unsaved: unsavedFlow, keyboard: keyboardFlow, view: viewCheck, focus: focusFlow, search: searchFlow, startover: startOverFlow, backup: backupCheck,
     // The Facebook import: reader, video serving and the engine. Each module also runs alone.
     reader: () => require('./import-reader.cjs').check(), media: () => require('./server-media.cjs').check(), import: () => require('./import-flow.cjs').check(),
     // The day sheet for imported days, and the platform logos (Twitter → X on 24 July 2023).

@@ -93,7 +93,6 @@ module.exports = [
   { name: '14-title-warning', check: true, steps: async (t) => { await t.click('#addBtn', { wait: 700 }); await t.click('.ev-form [type=submit]'); } },
   { name: '15-small-window', check: true, small: true, steps: async (t) => t.key('f') },
   // Group A (1.8.0): the steadier form, the search bar, the card's close button.
-  { name: '16-form-more-details', check: true, steps: async (t) => { await t.click('#addBtn', { wait: 700 }); await t.ev(formFill('Trip to Lisbon', '2019')); await t.ev(`(() => { const d = document.querySelector('.ev-form details'); if (d) d.open = true; return 1; })()`); await t.sleep(900); } },
   { name: '17-added-message', check: true, steps: async (t) => { await t.click('#addBtn', { wait: 700 }); await t.ev(formFill('Trip to Lisbon', '2019')); await t.sleep(700); await t.click('.ev-form [type=submit]', { wait: 600 }); } },
   { name: '18-search-bar', check: true, steps: async (t) => { await t.key('f'); await t.ev(searchFor('Ibadan')); } },
   { name: '19-search-bar-small', check: true, small: true, steps: async (t) => { await t.key('f'); await t.ev(searchFor('a very long search for the house in Ibadan')); } },
@@ -106,14 +105,19 @@ module.exports = [
   { name: '25-card-peek-small', check: true, small: true, steps: peekCard('e65', { photos: 3, note: NOTE, title: 'Grandma’s 80th birthday party in the garden' }) },
   { name: '26-card-peek-narrow', check: true, small: true, steps: async (t) => { await t.cdp('Emulation.setDeviceMetricsOverride', { width: 520, height: 700, deviceScaleFactor: 1, mobile: false }); await t.sleep(600); await peekCard('e65', { photos: 4, note: NOTE })(t); } },
   { name: '27-card-peek-note-only', check: true, steps: peekCard('e65', { photos: 0 }) },
+  { name: '80-form-empty', check: true, steps: newForm },
+  { name: '81-form-empty-dark', check: true, dark: true, steps: newForm },
+  { name: '82-form-filled', check: true, dark: true, steps: filledForm },
+  { name: '82b-form-filled-light', check: true, steps: filledForm },
+  { name: '83-form-layer-menu', check: true, steps: layerForm },
+  { name: '83b-form-layer-menu-dark', check: true, dark: true, steps: layerForm },
+  { name: '84-form-color-menu', check: true, steps: async (t) => { await newForm(t); await t.ev(formFill('Our wedding day', '2012')); await t.click('.ev-form [data-color-btn]'); } },
+  { name: '85-form-country', check: true, steps: async (t) => editForm(t, 'e2') },
+  { name: '86-form-post-details', check: true, steps: fbDay('2019-03-02', 'posts', (t) => t.click('#daySheet .ds-post:nth-child(2) [data-ds-post-edit]', { wait: 900 })) },
+  { name: '87-form-narrow', check: true, small: true, steps: async (t) => { await t.cdp('Emulation.setDeviceMetricsOverride', { width: 520, height: 700, deviceScaleFactor: 1, mobile: false }); await t.sleep(600); await filledForm(t); } },
+  { name: '88-form-searching', check: true, steps: async (t) => { await newForm(t); await t.ev(`(() => { const q = document.querySelector('[data-media-q]'); q.scrollIntoView({ block: 'center' }); q.focus(); q.value = 'do'; q.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`); await t.sleep(300); } },
   // A photo-cover period (three round buttons, two facts): the peek moves beside the facts.
   { name: '27b-card-peek-period', check: true, dark: true, steps: peekCard('e9', { photos: 6, cover: true, note: NOTE }) },
-  // The memory form's Layer buttons: one chosen, keyboard focus on it, in light, dark and a small window with a long name.
-  { name: '28-form-layers', check: true, steps: async (t) => layerForm(t) },
-  { name: '29-form-layers-dark', check: true, dark: true, steps: async (t) => layerForm(t) },
-  { name: '30-form-layers-small', check: true, dark: true, small: true, steps: async (t) => { await t.ev(`__lifelineUndo.change((d) => { d.layers.find((l) => l.id === 'l_travel').name = 'Travel and long trips abroad'; }, 'Rename'), 1`); await layerForm(t); } },
-  // A pale layer color chosen in the light theme, with the focus back in the title (no focus ring over the button).
-  { name: '31-form-layers-small-light', check: true, small: true, steps: async (t) => { await layerForm(t); await t.click('.ev-form [data-layer-pick="l_hobby"]'); await t.ev(`(document.querySelector('.ev-form [name=title]').focus(), 1)`); } },
   // Photo import: a group on the day of a memory you already have (Surprise 30th in Sintra) offers Add to it.
   { name: '32-photo-import-add-to', check: true, steps: async (t) => photoImport(t) },
   // The day sheet for imported days (made-up backup).
@@ -144,7 +148,6 @@ module.exports = [
   { name: '64-on-this-day-empty', check: true, steps: async (t) => { await t.key('f'); await t.ev(`__lifelineOnThisDay.open('08-08')`); await t.sleep(900); } },
   { name: '67-on-this-day-dark', check: true, dark: true, steps: async (t) => { await t.key('f'); await t.ev(`__lifelineOnThisDay.open('03-14')`); await t.sleep(900); } },
   // Today beside the date boxes of a new memory, and a picked import folder while it opens.
-  { name: '68-add-form-today', check: true, steps: async (t) => { await t.click('#addBtn', { wait: 700 }); await t.ev("(document.querySelector('.ev-form [data-kind=\"period\"]').click(), 1)"); await t.sleep(400); } },
   // Where the backup is from, in dark mode, Facebook chosen and the pointer over Instagram (each in its colour).
   { name: '70-fb-import-platforms', check: true, dark: true, steps: async (t) => { await t.ev("(async () => { for (let i = 0; i < 20; i++) { const m = document.querySelector('#modal'); if (m && !m.hidden) { const b = [...m.querySelectorAll('button')].find((x) => /^Done$/.test(x.textContent.trim())); if (b) b.click(); return 1; } await new Promise((r) => setTimeout(r, 150)); } return 0; })()"); await menu(t, 'social'); await t.click('#fbDrawer [data-kind="facebook"]'); const r = await t.ev("(() => { const b = document.querySelector('#fbDrawer [data-kind=\"instagram\"]').getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()"); await t.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: r.x, y: r.y }); await t.sleep(400); } },
   { name: '69-fb-import-opening', check: true, steps: async (t) => { await t.ev("(async () => { for (let i = 0; i < 20; i++) { const m = document.querySelector('#modal'); if (m && !m.hidden) { const b = [...m.querySelectorAll('button')].find((x) => /^Done$/.test(x.textContent.trim())); if (b) b.click(); return 1; } await new Promise((r) => setTimeout(r, 150)); } return 0; })()"); await menu(t, 'social'); await t.ev("(() => { document.querySelector('#fbFolderInput').click = () => {}; document.querySelector('#fbDrawer [data-fbi=\"choose\"]').click(); window.dispatchEvent(new Event('focus')); return 1; })()"); await t.sleep(900); } },
@@ -188,6 +191,56 @@ function dayLayer(a, z) {
   };
 }
 
+// The memory form (refined B, 15 Dec 2026): empty, filled, its two menus open, a country, an imported post, a narrow window.
+async function closeWhatsNew(t) {
+  await t.ev(`(async () => { for (let i = 0; i < 20; i++) { const m = document.querySelector('#modal'); if (m && !m.hidden) { const b = [...m.querySelectorAll('button')].find((x) => /^Done$/.test(x.textContent.trim())); if (b) b.click(); return 1; } await new Promise((r) => setTimeout(r, 100)); } return 0; })()`);
+  await t.sleep(400);
+}
+async function newForm(t) {
+  await closeWhatsNew(t);
+  await t.click('#addBtn', { wait: 700 });
+}
+// Opens a memory's form: its card with the keyboard, then Edit.
+async function editForm(t, id) {
+  await closeWhatsNew(t);
+  await t.key('f');
+  await t.ev(`(() => { const bar = document.querySelector('#lanes [data-ev="${id}"]'); bar.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); return 1; })()`);
+  await t.sleep(700);
+  await t.click('#popover [data-edit]', { wait: 900 });
+}
+// A home with a note, a made-up photo (drawn here), a song, a place and a person: like the mockup's.
+async function filledForm(t) {
+  await closeWhatsNew(t);
+  await t.ev(`(async () => {
+    const c = new OffscreenCanvas(640, 480);
+    const g = c.getContext('2d');
+    const lg = g.createLinearGradient(0, 0, 0, 480);
+    lg.addColorStop(0, '#f3d9a4'); lg.addColorStop(1, '#6b4a2f');
+    g.fillStyle = lg; g.fillRect(0, 0, 640, 480);
+    g.fillStyle = '#cfe6f2'; g.fillRect(250, 60, 300, 260);
+    g.fillStyle = 'rgba(60,40,25,0.7)'; g.fillRect(392, 60, 14, 260); g.fillRect(250, 182, 300, 12);
+    g.fillStyle = '#3f7a3a'; g.beginPath(); g.ellipse(140, 360, 70, 110, 0, 0, 7); g.fill();
+    const blob = await c.convertToBlob({ type: 'image/jpeg', quality: 0.85 });
+    const name = 'formshot' + Date.now().toString(36);
+    for (const f of [name + '.jpg', name + '.thumb.jpg']) await fetch('api/photos/' + f, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: blob });
+    const song = { id: 'so_dogdays', ...LLSongs.byHand('Dog Days Are Over', 'Florence + The Machine'), year: '2008' };
+    __lifelineUndo.change((d) => {
+      const e = d.events.find((x) => x.id === 'e12');
+      e.title = 'First apartment in Hackney';
+      e.notes = 'Tiny kitchen, loud neighbours, best two years.';
+      e.start = '2016-03'; e.end = '2018-08';
+      e.photos = [{ id: 'fph1', file: name + '.jpg', thumb: name + '.thumb.jpg', w: 640, h: 480 }];
+      e.place = { name: 'Hackney, London', lat: 51.545, lon: -0.055, cc: 'GB' };
+      e.people = ['p4'];
+      d.songs = [...(d.songs || []), song];
+      e.songs = [song.id];
+    });
+    return 1;
+  })()`);
+  await t.sleep(400);
+  await editForm(t, 'e12');
+}
+
 // Add memory, a title, then the keyboard moves the Layer choice two to the right (so the focus ring shows).
 async function layerForm(t) {
   // What's new may come up first (the demo life saw an older version): wait for it a moment and close it.
@@ -195,9 +248,9 @@ async function layerForm(t) {
   await t.sleep(400);
   await t.click('#addBtn', { wait: 700 });
   await t.ev(formFill('Our wedding day', '2012'));
-  await t.ev(`(() => { const b = document.querySelector('.ev-form .layer-pick [aria-checked="true"]'); if (b) b.focus(); return 1; })()`);
-  await t.key('ArrowRight');
-  await t.key('ArrowRight');
+  await t.click('.ev-form [data-layer-btn]');
+  await t.key('ArrowDown');
+  await t.key('ArrowDown');
 }
 
 // Drops made-up photos (drawn here, each with its own EXIF date, one with none) on the timeline,

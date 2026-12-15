@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /*
- * Songs in memories: Apple's song search through LifeLine's server, the Songs field in the memory form,
+ * Songs in memories: Apple's song search through LifeLine's server, the one search box in the memory form,
  * Undo, saving and reopening, the card, the music note on the timeline, Your music, and the quiet ISRC
  * lookup. Never goes online: a local stub stands in for Apple and MusicBrainz (LIFELINE_SONGS_API), and
  * Apple's covers are blocked in the test browser.
@@ -232,7 +232,7 @@ async function app(api, shots) {
       await b.click(`#lanes [data-ev="${target.id}"] .shape`);
       await b.waitFor(`document.querySelector('#popover [data-edit]')`, 4000).catch(() => { throw new Error('clicking the memory did not open its card'); });
       await b.click('#popover [data-edit]');
-      await b.waitFor(`document.querySelector('#popover form.ev-form [data-song-q]')`, 4000).catch(() => { throw new Error('the memory form has no song box'); });
+      await b.waitFor(`document.querySelector('#popover form.ev-form [data-media-q]')`, 4000).catch(() => { throw new Error('the memory form has no song box'); });
     };
     // The form scrolls inside its popover: bring a control into view before clicking it, as a person would.
     const tap = async (sel) => {
@@ -240,24 +240,28 @@ async function app(api, shots) {
       await sleep(80);
       await b.click(sel);
     };
-    const status = () => b.ev(`(document.querySelector('[data-song-status]') || {}).textContent || ''`);
-    const rows = () => b.ev(`[...document.querySelectorAll('[data-song-results] > li > .song-row')].map((r) => r.querySelector('b').textContent + ' | ' + r.querySelector('.song-meta').textContent)`);
-    const listed = () => b.ev(`[...document.querySelectorAll('[data-song-list] .song b')].map((x) => x.textContent)`);
+    const status = () => b.ev(`(document.querySelector('[data-media-status]') || {}).textContent || ''`);
+    const rows = () => b.ev(`[...document.querySelectorAll('[data-media-results] .song-row[data-pick^="s:"][data-pick$=":0"]')].map((r) => r.querySelector('b').textContent + ' | ' + r.querySelector('.song-meta').textContent)`);
+    const listed = () => b.ev(`[...document.querySelectorAll('[data-media-list] .song b')].map((x) => x.textContent)`);
     const search = async (text) => {
-      await b.ev(`(() => { const q = document.querySelector('[data-song-q]'); q.value = ''; q.focus(); return 1; })()`);
+      await b.ev(`(() => { const q = document.querySelector('[data-media-q]'); q.value = ''; q.focus(); return 1; })()`);
       await b.type(text);
     };
 
     // 1. Results while you type: one row per song, the sound-alike last, other versions under the first.
     await openForm();
-    expect(await b.ev(`(() => { const f = [...document.querySelectorAll('.ev-form .field > span')].map((s) => s.textContent); return f.indexOf('Songs') === f.indexOf('Photos') + 1; })()`), 'the Songs field is not right after Photos');
+    expect(await b.ev(`(() => { const f = [...document.querySelectorAll('.ev-form .field > span')].map((s) => s.textContent); return f.indexOf('Songs, movies, series and games') === f.indexOf('Photos') + 1 && document.querySelectorAll('.ev-form .media-field').length === 1; })()`), 'the one "Songs, movies, series and games" box is not right after Photos');
     await search('paper lanterns');
-    await b.waitFor(`document.querySelectorAll('[data-song-results] .song-row').length === 3`, 4000).catch(async () => { throw new Error(`the search showed no results (status: ${await status()})`); });
+    await b.waitFor(`document.querySelectorAll('[data-media-results] .song-row').length === 3`, 4000).catch(async () => { throw new Error(`the search showed no results (status: ${await status()})`); });
     const r1 = await rows();
     expect(/^Paper Lanterns \| The Harbour Lights·2009·4:01$/.test(r1[0]) && /Mira Sol/.test(r1[1]) && /Karaoke Stars/.test(r1[2]), `the results read ${JSON.stringify(r1)}`);
-    expect(/3 songs found\. Press Enter to add the first, or ↓ to choose\./.test(await status()), `the status line reads "${await status()}"`);
+    expect(/^3 results\. Press Enter to add the first, or ↓ to choose\.$/.test(await status()), `the status line reads "${await status()}"`);
+    // All is the open tab; Songs counts 3, and with no keys saved the other kinds show no count and say how to get keys.
+    const tabState = await b.ev(`[...document.querySelectorAll('[data-media-tab]:not([hidden])')].map((t) => t.dataset.mediaTab + (t.getAttribute('aria-selected') === 'true' ? '*' : '') + '=' + t.querySelector('[data-media-count]').textContent).join(' ')`);
+    expect(tabState === 'songs*=3', `the tabs read ${tabState}`);
+    expect(await b.ev(`document.querySelector('[data-media-tabs]').hidden && !document.querySelector('[data-media-results] .title-group, [data-media-results] .title-note') && document.querySelector('[data-media-status]').classList.contains('sr-only') && document.querySelector('[data-media-from]').textContent === 'Also search movies, series and games'`), 'with no keys the box shows tabs, groups, a keys note or the count line, or lacks the one Settings link');
     expect(await b.ev(`document.querySelector('[data-more="0"]').textContent === 'Other versions (3)'`), 'the first song does not offer its 3 other versions');
-    expect(await b.ev(`!document.querySelector('#popover form.ev-form').querySelector('[data-song-results] img') || [...document.querySelectorAll('[data-song-results] .song-cover')].every((c) => c.classList.contains('none') || c.querySelector('img'))`), 'a cover is neither a picture nor the music note');
+    expect(await b.ev(`!document.querySelector('#popover form.ev-form').querySelector('[data-media-results] img') || [...document.querySelectorAll('[data-media-results] .song-cover')].every((c) => c.classList.contains('none') || c.querySelector('img'))`), 'a cover is neither a picture nor the music note');
     await tap('[data-more="0"]');
     const versions = await b.ev(`[...document.querySelectorAll('.song-versions .song-row')].map((r) => r.querySelector('.song-meta').textContent)`);
     expect(versions.length === 3 && /^Studio/.test(versions[0]) && /^Remastered/.test(versions[1]) && /^Live/.test(versions[2]), `the other versions read ${JSON.stringify(versions)}`);
@@ -265,19 +269,20 @@ async function app(api, shots) {
 
     // 2. Enter adds the top result, as its own Undo step; the box empties and says so.
     api.state.mbBusy = 3; // the first lookup stays busy after the server's own two tries: the page asks again later
-    await b.ev(`document.querySelector('[data-song-q]').focus()`);
+    await b.ev(`document.querySelector('[data-media-q]').focus()`);
     await b.key('Enter');
-    await b.waitFor(`document.querySelectorAll('[data-song-list] .song').length === 1`, 3000).catch(() => { throw new Error('Enter did not add the first song'); });
+    await b.waitFor(`document.querySelectorAll('[data-media-list] .song').length === 1`, 3000).catch(() => { throw new Error('Enter did not add the first song'); });
     expect(await b.ev(`!!document.querySelector('#popover form.ev-form')`), 'Enter in the song box closed the form');
-    expect(/^Added “Paper Lanterns” by The Harbour Lights\.$/.test(await status()) && (await b.ev(`document.querySelector('[data-song-q]').value`)) === '', `after adding, the status reads "${await status()}"`);
+    expect(/^Song·/.test(await b.ev(`document.querySelector('[data-media-list] .song .song-meta').textContent`)), 'a saved song\'s line does not start with "Song"');
+    expect(/^Added “Paper Lanterns” by The Harbour Lights\.$/.test(await status()) && (await b.ev(`document.querySelector('[data-media-q]').value`)) === '', `after adding, the status reads "${await status()}"`);
     let d = await waitSaved((x) => (x.events.find((e) => e.id === target.id) || {}).songs, 'the song on the memory');
     let song = d.songs.find((s) => s.id === d.events.find((e) => e.id === target.id).songs[0]);
     expect(song && song.title === 'Paper Lanterns' && song.artist === 'The Harbour Lights' && song.album === 'Low Tide' && song.year === '2009' && song.length === 241000 && song.kind === 'Studio' && song.ids.apple === '1001' && /mzstatic/.test(song.cover) && /music\.apple\.com/.test(song.link), `the saved song is ${JSON.stringify(song)}`);
     expect(await b.ev(`__lifelineUndo.labels().slice(-1)[0]`) === `Add “Paper Lanterns” to “${target.title.length > 40 ? `${target.title.slice(0, 39)}…` : target.title}”`, `the Undo step is called "${await b.ev(`__lifelineUndo.labels().slice(-1)[0]`)}"`);
     // Its row now says Added when searched again, and adding it again does nothing.
     await search('paper');
-    await b.waitFor(`document.querySelectorAll('[data-song-results] .song-row').length === 3`, 4000);
-    expect(await b.ev(`document.querySelector('[data-song-results] .song-row').getAttribute('aria-disabled') === 'true' && /Added/.test(document.querySelector('[data-song-results] .song-row').textContent)`), 'a song already in the memory still offers Add');
+    await b.waitFor(`document.querySelectorAll('[data-media-results] .song-row').length === 3`, 4000);
+    expect(await b.ev(`document.querySelector('[data-media-results] .song-row').getAttribute('aria-disabled') === 'true' && /Added/.test(document.querySelector('[data-media-results] .song-row').textContent)`), 'a song already in the memory still offers Add');
     // ↓ moves into the list; a key typed there goes back to the box.
     await b.key('ArrowDown');
     expect(await b.ev(`document.activeElement.matches('.song-row')`), '↓ did not move into the results');
@@ -285,14 +290,14 @@ async function app(api, shots) {
     await b.key('ArrowDown'); // Mira Sol
     expect(await b.ev(`document.activeElement.matches('.song-row') && /Mira Sol/.test(document.activeElement.textContent)`), '↓ did not move through the results');
     await b.key('Enter');
-    await b.waitFor(`document.querySelectorAll('[data-song-list] .song').length === 2`, 3000).catch(() => { throw new Error('Enter on the second result did not add it'); });
+    await b.waitFor(`document.querySelectorAll('[data-media-list] .song').length === 2`, 3000).catch(() => { throw new Error('Enter on the second result did not add it'); });
     // A letter typed on a result lands in the box, as typed (a real key press, with its character).
     await search('paper');
-    await b.waitFor(`document.querySelectorAll('[data-song-results] .song-row').length === 3`, 4000);
+    await b.waitFor(`document.querySelectorAll('[data-media-results] .song-row').length === 3`, 4000);
     await b.key('ArrowDown');
     for (const type of ['keyDown', 'keyUp']) await b.cdp('Input.dispatchKeyEvent', { type, key: 's', code: 'KeyS', windowsVirtualKeyCode: 83, ...(type === 'keyDown' ? { text: 's' } : {}) });
     await sleep(150);
-    expect(await b.ev(`document.activeElement === document.querySelector('[data-song-q]') && document.activeElement.value === 'papers'`), `a letter typed on a result left the box reading "${await b.ev(`document.querySelector('[data-song-q]').value`)}"`);
+    expect(await b.ev(`document.activeElement === document.querySelector('[data-media-q]') && document.activeElement.value === 'papers'`), `a letter typed on a result left the box reading "${await b.ev(`document.querySelector('[data-media-q]').value`)}"`);
     await b.key('Escape');
 
     // 3. The quiet ISRC lookup: MusicBrainz busy once, then found; never an Undo step.
@@ -302,47 +307,47 @@ async function app(api, shots) {
 
     // 4. Remove, with Undo in the message; the form comes back with the song.
     const steps = await b.ev(`__lifelineUndo.labels().length`);
-    await tap('[data-song-list] [data-song-remove="1"]');
-    await b.waitFor(`document.querySelectorAll('[data-song-list] .song').length === 1`, 3000);
+    await tap('[data-media-list] [data-song-remove="1"]');
+    await b.waitFor(`document.querySelectorAll('[data-media-list] .song').length === 1`, 3000);
     d = await waitSaved((x) => x.events.find((e) => e.id === target.id).songs.length === 1 && !x.songs.some((s) => s.artist === 'Mira Sol'), 'the removed song gone');
     expect(/^Removed “Paper Lanterns”Undo$/.test(await b.ev(`document.querySelector('#toast').textContent`)), `the remove message reads "${await b.ev(`document.querySelector('#toast').textContent`)}"`);
     await b.click('#toast button');
-    await b.waitFor(`document.querySelectorAll('#popover [data-song-list] .song').length === 2`, 4000).catch(() => { throw new Error('Undo did not bring the song back into the open form'); });
+    await b.waitFor(`document.querySelectorAll('#popover [data-media-list] .song').length === 2`, 4000).catch(() => { throw new Error('Undo did not bring the song back into the open form'); });
     d = await waitSaved((x) => x.events.find((e) => e.id === target.id).songs.length === 2 && x.songs.some((s) => s.artist === 'Mira Sol'), 'the song back after Undo');
     expect((await b.ev(`__lifelineUndo.labels().length`)) === steps, 'Undo of a removed song left an extra step');
 
     // 5. Add it by hand, from a search that finds nothing.
     await search('zzzz nothing');
-    await b.waitFor(`/No songs found for “zzzz nothing”/.test(document.querySelector('[data-song-status]').textContent)`, 4000).catch(async () => { throw new Error(`an empty search reads "${await status()}"`); });
-    await tap('[data-song-status] [data-song-hand-open]');
-    expect(await b.ev(`document.activeElement.matches('[data-hand-title]') && document.activeElement.value === 'zzzz nothing'`), 'Add it by hand did not start from what was typed');
+    await b.waitFor(`/Nothing found for “zzzz nothing”/.test(document.querySelector('[data-media-status]').textContent)`, 4000).catch(async () => { throw new Error(`an empty search reads "${await status()}"`); });
+    await tap('[data-media-status] [data-media-hand-open]');
+    expect(await b.ev(`document.activeElement.matches('[data-hand-title]') && document.activeElement.value === 'zzzz nothing' && document.querySelector('[data-hand-kind]').value === 'song' && !document.querySelector('[data-hand-artist]').closest('label').hidden && document.querySelector('[data-hand-year]').closest('label').hidden`), 'Add it by hand did not start from what was typed, as a song with an artist');
     await b.ev(`(() => { const t = document.querySelector('[data-hand-title]'); t.value = 'Grandma’s kitchen song'; document.querySelector('[data-hand-artist]').value = 'Grandma'; t.focus(); return 1; })()`);
     await b.key('Enter');
-    await b.waitFor(`document.querySelectorAll('[data-song-list] .song').length === 3`, 3000).catch(() => { throw new Error('a song added by hand did not join the list'); });
+    await b.waitFor(`document.querySelectorAll('[data-media-list] .song').length === 3`, 3000).catch(() => { throw new Error('a song added by hand did not join the list'); });
     d = await waitSaved((x) => x.songs.some((s) => s.byHand && s.title === 'Grandma’s kitchen song' && s.artist === 'Grandma'), 'the song added by hand');
 
     // 6. Apple busy: the countdown, then the results; offline and unreachable: words, never an empty list.
     await b.ev(`(LLSongs._cache.clear(), 1)`);
     api.state.appleBusy = 1;
     await search('lanterns');
-    await b.waitFor(`/Apple’s song search is busy\\. Trying again in \\d s…/.test(document.querySelector('[data-song-status]').textContent)`, 4000).catch(async () => { throw new Error(`a busy Apple reads "${await status()}"`); });
-    await b.waitFor(`document.querySelectorAll('[data-song-results] .song-row').length === 3`, 6000).catch(async () => { throw new Error(`after busy, no results came (status: ${await status()})`); });
+    await b.waitFor(`/Apple’s song search is busy\\. Trying again in \\d s…/.test(document.querySelector('[data-media-status]').textContent)`, 4000).catch(async () => { throw new Error(`a busy Apple reads "${await status()}"`); });
+    await b.waitFor(`document.querySelectorAll('[data-media-results] .song-row').length === 3`, 6000).catch(async () => { throw new Error(`after busy, no results came (status: ${await status()})`); });
     await b.cdp('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
     await search('harbour');
-    await b.waitFor(`/You’re offline\\. Connect to the internet to search for songs\\./.test(document.querySelector('[data-song-status]').textContent)`, 4000).catch(async () => { throw new Error(`offline reads "${await status()}"`); });
-    expect(await b.ev(`document.querySelectorAll('[data-song-results] .song-row').length === 0 && /Try again/.test(document.querySelector('[data-song-status]').textContent) && /Add it by hand/.test(document.querySelector('[data-song-status]').textContent)`), 'a failed search still shows a list, or offers no way on');
+    await b.waitFor(`/You’re offline\\. Connect to the internet to search for songs\\./.test((document.querySelector('[data-media-results] .title-note.bad') || {}).textContent)`, 4000).catch(async () => { throw new Error(`offline reads "${await b.ev(`document.querySelector('[data-media-results]').textContent`)}" (status: ${await status()})`); });
+    expect(await b.ev(`document.querySelectorAll('[data-media-results] .song-row').length === 0 && !!document.querySelector('[data-media-results] .title-note.bad [data-media-retry="songs"]') && !!document.querySelector('.song-credit [data-media-hand-open]')`), 'a failed search still shows a list, or offers no way on');
     await b.cdp('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
     api.state.appleDrop = 2; // cut twice: the server tries a cut connection once more
     await search('paper lanterns live');
-    await b.waitFor(`/Couldn’t reach Apple’s song search\\./.test(document.querySelector('[data-song-status]').textContent)`, 9000).catch(async () => { throw new Error(`Apple unreachable reads "${await status()}"`); });
-    await tap('[data-song-retry]');
-    await b.waitFor(`document.querySelectorAll('[data-song-results] .song-row').length === 3`, 4000).catch(async () => { throw new Error(`Try again found nothing (status: ${await status()}; Apple was asked: ${api.state.terms.join(", ")}; drops left ${api.state.appleDrop})`); });
+    await b.waitFor(`/Couldn’t reach Apple’s song search\\./.test(document.querySelector('[data-media-results]').textContent)`, 9000).catch(async () => { throw new Error(`Apple unreachable reads "${await b.ev(`document.querySelector('[data-media-results]').textContent`)}"`); });
+    await tap('[data-media-retry="songs"]');
+    await b.waitFor(`document.querySelectorAll('[data-media-results] .song-row').length === 3`, 4000).catch(async () => { throw new Error(`Try again found nothing (status: ${await status()}; Apple was asked: ${api.state.terms.join(", ")}; drops left ${api.state.appleDrop})`); });
     // Esc in the box clears it, and the next Esc closes the form.
-    await b.ev(`document.querySelector('[data-song-q]').focus()`);
+    await b.ev(`document.querySelector('[data-media-q]').focus()`);
     await b.key('Escape');
-    expect(await b.ev(`!!document.querySelector('#popover form.ev-form') && document.querySelector('[data-song-q]').value === '' && !document.querySelector('[data-song-results] .song-row')`), 'Esc in the song box did not just clear it');
+    expect(await b.ev(`!!document.querySelector('#popover form.ev-form') && document.querySelector('[data-media-q]').value === '' && !document.querySelector('[data-media-results] .song-row')`), 'Esc in the song box did not just clear it');
     if (shots) {
-      await b.ev(`document.querySelector('#popover .song-field').scrollIntoView({ block: 'center' })`);
+      await b.ev(`document.querySelector('#popover .media-field').scrollIntoView({ block: 'center' })`);
       await b.shot(path.join(shots, 'songs-2-form.png'));
     }
     await b.key('Escape');
@@ -360,14 +365,14 @@ async function app(api, shots) {
     await b.click('#addBtn');
     await b.waitFor(`document.querySelector('#popover form.ev-form')`, 4000);
     await search('paper lanterns');
-    await b.waitFor(`document.querySelectorAll('[data-song-results] .song-row').length === 3`, 4000).catch(async () => { throw new Error(`a new memory's song search found nothing (${await status()})`); });
+    await b.waitFor(`document.querySelectorAll('[data-media-results] .song-row').length === 3`, 4000).catch(async () => { throw new Error(`a new memory's song search found nothing (${await status()})`); });
     await b.key('Enter');
-    await b.waitFor(`document.querySelectorAll('[data-song-list] .song').length === 1`, 3000).catch(() => { throw new Error('Enter in a new memory did not add the song'); });
-    await tap('[data-song-list] [data-song-remove="0"]');
-    await b.waitFor(`!document.querySelector('[data-song-list] .song') && !document.querySelector('#toast').hidden`, 3000);
+    await b.waitFor(`document.querySelectorAll('[data-media-list] .song').length === 1`, 3000).catch(() => { throw new Error('Enter in a new memory did not add the song'); });
+    await tap('[data-media-list] [data-song-remove="0"]');
+    await b.waitFor(`!document.querySelector('[data-media-list] .song') && !document.querySelector('#toast').hidden`, 3000);
     await b.click('#toast button');
-    await b.waitFor(`document.querySelectorAll('#popover [data-song-list] .song').length === 1`, 3000).catch(() => { throw new Error('Undo in a new memory with no name lost the song or the form'); });
-    await tap('[data-song-list] [data-song-remove="0"]');
+    await b.waitFor(`document.querySelectorAll('#popover [data-media-list] .song').length === 1`, 3000).catch(() => { throw new Error('Undo in a new memory with no name lost the song or the form'); });
+    await tap('[data-media-list] [data-song-remove="0"]');
     await b.key('Escape');
     await b.waitFor(`document.querySelector('#popover').hidden`, 3000).catch(() => { throw new Error('Esc did not close the new memory form'); });
     expect((await b.ev(`__lifelineUndo.data().events.length`)) === nEv && (await b.ev(`__lifelineUndo.data().songs.length`)) === nSongs, 'a new memory with no name that was closed left a memory or a song behind');

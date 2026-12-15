@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 /*
  * Movies, series and games in memories, and Your library: each person's own search keys, the search
- * through LifeLine's server (TMDB and RAWG), the Watched and played box in the memory form, Undo, saving
- * and reopening, the card, and the Your library panel. Never goes online: a local stub stands in for TMDB
- * and RAWG (LIFELINE_TITLES_API), and their pictures are blocked in the test browser.
+ * through LifeLine's server (TMDB and RAWG), the one search box in the memory form (its All, Songs, Movies,
+ * Series and Games tabs), Undo, saving and reopening, the card, and the Your library panel. Never goes
+ * online: a local stub stands in for TMDB and RAWG (LIFELINE_TITLES_API) and for Apple's song search
+ * (LIFELINE_SONGS_API, as the All tab asks it too), and their pictures are blocked in the test browser.
  *
  *   node tests/titles.cjs                 or   npm test -- --only titles
  *   node tests/titles.cjs --shots <dir>   also save pictures of the form, the keys, the card and Your library
@@ -37,6 +38,10 @@ const MOVIES = [
 ];
 const GAMES = [{ id: 58175, slug: 'paddington-adventures-in-london', name: 'Paddington: Adventures in London', released: '2023-11-03', background_image: 'https://media.rawg.io/media/games/abc/def.jpg', platforms: [{ platform: { name: 'PC' } }, { platform: { name: 'Nintendo Switch' } }, { platform: { name: 'PlayStation 4' } }, { platform: { name: 'Xbox One' } }] }];
 
+// Four songs for the All tab (one more than it shows, so it offers "See all"), in Apple's shape.
+const S = (id, name, artist) => ({ kind: 'song', trackId: id, trackName: name, artistName: artist, artistId: id + 100, collectionName: `${name} - Single`, collectionId: id + 50000, releaseDate: '2015-03-01T07:00:00Z', trackTimeMillis: 200000 + id, artworkUrl100: `https://is1-ssl.mzstatic.com/image/thumb/test/${id}/100x100bb.jpg`, trackViewUrl: `https://music.apple.com/us/album/test/${id + 50000}?i=${id}` });
+const SONGS = [S(701, 'Paddington Bear', 'Mira Sol'), S(702, 'Paddle Out', 'The Harbour Lights'), S(703, 'Paddy Fields', 'Low Tide Band'), S(704, 'Padded Room', 'North Pier')];
+
 function stub() {
   const state = { tmdbBusy: 0, rawgBusy: 0, calls: [] };
   const srv = http.createServer((req, res) => {
@@ -59,6 +64,8 @@ function stub() {
       if (p === '/tv/90001') return json(200, { id: 90001, number_of_seasons: 3, in_production: true, last_air_date: '2024-02-01', created_by: [{ name: 'Jon Foster' }] });
       return json(404, {});
     }
+    if (u.pathname === '/search') return json(200, { results: /padd/i.test(u.searchParams.get('term') || '') ? SONGS : [] }); // Apple
+    if (u.pathname.startsWith('/ws/2/recording')) return json(200, { recordings: [] }); // MusicBrainz
     if (u.pathname.startsWith('/rawg/api/')) {
       if (u.searchParams.get('key') !== RAWG_KEY) return json(401, { error: 'The key parameter is not provided' });
       const p = u.pathname.slice(9);
@@ -71,6 +78,8 @@ function stub() {
     }
     json(404, {});
   });
+  state.titleCalls = () => state.calls.filter((c) => c.path.startsWith('/tmdb/') || c.path.startsWith('/rawg/'));
+  state.songCalls = () => state.calls.filter((c) => c.path === '/search');
   return new Promise((resolve) => srv.listen(0, '127.0.0.1', () => resolve({ state, url: `http://127.0.0.1:${srv.address().port}`, close: () => new Promise((r) => srv.close(r)) })));
 }
 
@@ -199,10 +208,10 @@ async function app(api, shots) {
     }
     throw new Error(`the saved file never showed: ${what}`);
   }
-  const b = await browser.open({ dataDir: dir, width: 1400, height: 900, env: { LIFELINE_TITLES_API: api.url, LIFELINE_KEYS_FILE: path.join(dir, 'keys', 'search-keys.json') } });
+  const b = await browser.open({ dataDir: dir, width: 1400, height: 900, env: { LIFELINE_TITLES_API: api.url, LIFELINE_SONGS_API: api.url, LIFELINE_KEYS_FILE: path.join(dir, 'keys', 'search-keys.json') } });
   try {
     await b.cdp('Network.enable');
-    await b.cdp('Network.setBlockedURLs', { urls: ['*tmdb.org*', '*themoviedb.org*', '*rawg.io*'] }); // never online
+    await b.cdp('Network.setBlockedURLs', { urls: ['*tmdb.org*', '*themoviedb.org*', '*rawg.io*', '*mzstatic.com*', '*apple.com*', '*musicbrainz.org*'] }); // never online
     await b.waitFor(`window.__lifelineUndo && window.LLTitles && document.querySelectorAll('#lanes [data-ev]').length > 5`, 10000).catch(() => { throw new Error('the timeline did not draw'); });
     await sleep(300);
     const target = await b.ev(`(() => { const w = document.querySelector('#lanesWrap').getBoundingClientRect(); const D = __lifelineUndo.data(); for (const e of D.events) { const lay = D.layers.find((l) => l.id === e.layerId); if (!e.end || e.ongoing || !lay || lay.places === 'country') continue; const el = document.querySelector('#lanes [data-ev="' + CSS.escape(e.id) + '"] .shape'); if (!el) continue; const r = el.getBoundingClientRect(); if (r.width > 60 && r.left > w.left + 200 && r.right < w.right - 200 && r.top > w.top + 4 && r.bottom < w.bottom - 4) return { id: e.id, title: e.title }; } return null; })()`);
@@ -214,60 +223,107 @@ async function app(api, shots) {
       await b.click(`#lanes [data-ev="${target.id}"] .shape`);
       await b.waitFor(`document.querySelector('#popover [data-edit]')`, 4000).catch(() => { throw new Error('clicking the memory did not open its card'); });
       await b.click('#popover [data-edit]');
-      await b.waitFor(`document.querySelector('#popover form.ev-form [data-title-q]')`, 4000).catch(() => { throw new Error('the memory form has no Watched and played box'); });
+      await b.waitFor(`document.querySelector('#popover form.ev-form [data-media-q]')`, 4000).catch(() => { throw new Error('the memory form has no search box'); });
     };
     const tap = async (sel) => {
       await b.ev(`(document.querySelector(${JSON.stringify(sel)}).scrollIntoView({ block: 'center' }), 1)`);
       await sleep(80);
       await b.click(sel);
     };
-    const status = () => b.ev(`(document.querySelector('[data-title-status]') || {}).textContent || ''`);
-    const listed = () => b.ev(`[...document.querySelectorAll('[data-title-list] .song')].map((x) => x.querySelector('b').textContent + ' | ' + x.querySelector('.song-meta').textContent)`);
+    const status = () => b.ev(`(document.querySelector('[data-media-status]') || {}).textContent || ''`);
+    const listed = () => b.ev(`[...document.querySelectorAll('[data-media-list] .song')].map((x) => x.querySelector('b').textContent + ' | ' + x.querySelector('.song-meta').textContent)`);
     const search = async (text) => {
-      await b.ev(`(() => { const q = document.querySelector('[data-title-q]'); q.value = ''; q.scrollIntoView({ block: 'center' }); q.focus(); return 1; })()`);
+      await b.ev(`(() => { const q = document.querySelector('[data-media-q]'); q.value = ''; q.scrollIntoView({ block: 'center' }); q.focus(); return 1; })()`);
       await b.type(text);
     };
     const label = () => b.ev(`__lifelineUndo.labels().slice(-1)[0]`);
+    // The tabs as "kind=count", the open one marked *; the rows' picks; how the groups read.
+    const tabState = () => b.ev(`[...document.querySelectorAll('[data-media-tab]:not([hidden])')].map((t) => t.dataset.mediaTab + (t.getAttribute('aria-selected') === 'true' ? '*' : '') + '=' + t.querySelector('[data-media-count]').textContent).join(' ')`);
+    const picks = () => b.ev(`[...document.querySelectorAll('[data-media-results] .song-row')].map((r) => r.dataset.pick)`);
+    const groupsRead = () => b.ev(`[...document.querySelectorAll('[data-media-results] .title-group')].map((g) => g.querySelector('h4').textContent.trim() + ':' + g.querySelectorAll('.song-row').length).join(' ')`);
+    const titleRowsN = () => b.ev(`document.querySelectorAll('[data-media-results] .song-row[data-pick^="t:"]').length`);
 
     // 1. No keys yet: the box says how to get them, and asks nobody.
     await openForm();
-    expect(await b.ev(`(() => { const f = [...document.querySelectorAll('.ev-form .field > span')].map((s) => s.textContent); return f.indexOf('Watched and played — movies, series and games') === f.indexOf('Songs') + 1; })()`), 'the Watched and played field is not right after Songs');
+    expect(await b.ev(`document.querySelectorAll('.ev-form .media-field').length === 1 && [...document.querySelectorAll('.ev-form .field > span')].filter((s) => s.textContent === 'Songs, movies, series and games').length === 1 && !document.querySelector('[data-song-q], [data-title-q]')`), 'the form does not have exactly one "Songs, movies, series and games" box');
     api.state.calls.length = 0;
     await search('padd');
-    await b.waitFor(`/needs two free keys/.test(document.querySelector('[data-title-status]').textContent)`, 4000).catch(async () => { throw new Error(`with no keys the status reads "${await status()}"`); });
-    expect(!api.state.calls.length, 'a search with no keys reached the services');
+    await b.waitFor(`document.querySelector('[data-media-from]').textContent === 'Also search movies, series and games'`, 4000).catch(async () => { throw new Error(`with no keys the line under the results reads "${await b.ev(`document.querySelector('[data-media-extras]').textContent`)}" (status: ${await status()})`); });
+    await b.waitFor(`document.querySelectorAll('[data-media-results] .song-row').length === 4`, 4000).catch(async () => { throw new Error(`with no keys the songs did not show (status: ${await status()})`); });
+    expect(!api.state.titleCalls().length, 'a search with no keys reached TMDB or RAWG');
+    // All is open by default; a kind with no key shows no count.
+    expect(await tabState() === 'songs*=4' && (await b.ev(`document.querySelector('[data-media-tabs]').hidden && document.querySelector('[data-media-q]').placeholder === 'Add a song'`)), `with no keys the tabs read ${await tabState()} (only songs, no tab row)`);
+    expect(/^4 results\. Press Enter to add the first, or ↓ to choose\.$/.test(await status()), `with no keys the status reads "${await status()}"`);
 
-    // 2. Setting the keys up right in the form: a wrong one is refused, a good one is kept.
-    await tap('[data-title-status] [data-title-keys]');
-    await b.waitFor(`document.querySelector('.tk-inline [data-tk="tmdb"] [data-tk-key]')`, 3000).catch(() => { throw new Error('Set up search did not show the keys'); });
-    expect(await b.ev(`!!document.querySelector('#popover form.ev-form') && document.activeElement === document.querySelector('.tk-inline [data-tk="tmdb"] [data-tk-key]')`), 'setting up the keys closed the form or left the keyboard elsewhere');
+    // 2. The keys live in Settings: the form's button opens it at the keys and the form closes, keeping
+    // what was typed. A wrong key is refused, a good one is kept.
+    await tap('[data-media-from] [data-title-keys]');
+    await b.waitFor(`document.querySelector('.settings [data-set-keys] [data-tk="tmdb"] [data-tk-key]')`, 3000).catch(() => { throw new Error('the form\'s button did not open Settings at the keys'); });
+    await b.waitFor(`document.activeElement === document.querySelector('.settings [data-tk="tmdb"] [data-tk-key]')`, 2000).catch(() => { throw new Error('Settings left the keyboard away from the first key box'); });
+    expect(await b.ev(`!document.querySelector('#popover form.ev-form')`), 'the memory form stayed open behind Settings');
+    expect(await b.ev(`document.querySelectorAll('.settings [data-tk] ol').length === 2`), 'Settings does not show how to get each key');
     if (shots) await b.shot(path.join(shots, 'titles-1-keys.png'));
     const putKey = async (s, key) => {
-      await b.ev(`(() => { const i = document.querySelector('.tk-inline [data-tk="${s}"] [data-tk-key]'); i.value = ${JSON.stringify(key)}; i.focus(); return 1; })()`);
+      await b.ev(`(() => { const i = document.querySelector('.settings [data-tk="${s}"] [data-tk-key]'); i.value = ${JSON.stringify(key)}; i.focus(); return 1; })()`);
       await b.key('Enter');
     };
     await putKey('tmdb', 'wrongwrongwrongwrongwrong');
-    await b.waitFor(`/didn’t accept this key/.test(document.querySelector('.tk-inline [data-tk="tmdb"] [data-tk-msg]').textContent)`, 4000).catch(() => { throw new Error('a refused key did not say so'); });
-    expect(await b.ev(`!!document.querySelector('#popover form.ev-form')`), 'Enter in the key box closed the form');
+    await b.waitFor(`/didn’t accept this key/.test(document.querySelector('.settings [data-tk="tmdb"] [data-tk-msg]').textContent)`, 4000).catch(() => { throw new Error('a refused key did not say so'); });
+    expect(await b.ev(`!!document.querySelector('.settings')`), 'Enter in the key box closed Settings');
     await putKey('tmdb', TMDB_KEY);
-    await b.waitFor(`/Saved\\. TMDB accepted/.test(document.querySelector('.tk-inline [data-tk="tmdb"] [data-tk-msg]').textContent)`, 4000).catch(() => { throw new Error('a good TMDB key was not saved'); });
+    await b.waitFor(`/Saved\\. TMDB accepted/.test(document.querySelector('.settings [data-tk="tmdb"] [data-tk-msg]').textContent)`, 4000).catch(() => { throw new Error('a good TMDB key was not saved'); });
+    expect(await b.ev(`!document.querySelector('.settings [data-tk="tmdb"] ol') && !!document.querySelector('.settings [data-tk="rawg"] ol')`), 'a saved key still shows how to get one');
     await putKey('rawg', RAWG_KEY);
-    await b.waitFor(`/Saved\\. RAWG accepted/.test(document.querySelector('.tk-inline [data-tk="rawg"] [data-tk-msg]').textContent)`, 4000).catch(() => { throw new Error('a good RAWG key was not saved'); });
+    await b.waitFor(`/Saved\\. RAWG accepted/.test(document.querySelector('.settings [data-tk="rawg"] [data-tk-msg]').textContent)`, 4000).catch(() => { throw new Error('a good RAWG key was not saved'); });
     expect(!JSON.stringify(saved()).includes(TMDB_KEY) && !fs.existsSync(path.join(dir, 'search-keys.json')), 'a key went into the timeline or the memories folder');
-    await tap('[data-tk-done]');
+    await b.click('.settings .set-foot [type="submit"]');
+    await b.waitFor(`document.querySelector('#modal').hidden`, 2000);
+    await openForm();
+    await search('padd');
 
-    // 3. Done searches the words still in the box: results grouped by kind.
-    await b.waitFor(`document.querySelectorAll('[data-title-results] .song-row').length === 5`, 4000).catch(async () => { throw new Error(`after setting the keys the search showed ${await b.ev(`document.querySelectorAll('[data-title-results] .song-row').length`)} results (status: ${await status()})`); });
-    const groups = await b.ev(`[...document.querySelectorAll('.title-group')].map((g) => g.querySelector('h4').textContent + ':' + g.querySelectorAll('.song-row').length).join(' ')`);
-    expect(groups === 'Movies:3 Series:1 Games:1', `the results are grouped as ${groups}`);
-    expect(/5 results\. Press Enter to add the first, or ↓ to choose\./.test(await status()), `the status reads "${await status()}"`);
-    expect(await b.ev(`/Game·2023·PC, Switch, PS4 \\+1/.test(document.querySelector('.title-group:last-child .song-meta').textContent)`), 'the game row does not show its platforms');
-    if (shots) await b.shot(path.join(shots, 'titles-2-results.png'));
+    // 3. With keys, the All tab shows each kind under its name: at most 3 rows, the count, and "See all".
+    await b.waitFor(`document.querySelectorAll('[data-media-results] .song-row').length === 8`, 4000).catch(async () => { throw new Error(`after setting the keys the search showed ${await b.ev(`document.querySelectorAll('[data-media-results] .song-row').length`)} results (status: ${await status()})`); });
+    expect(await groupsRead() === 'Songs:3 Movies:3 Series:1 Games:1', `the All tab's groups read ${await groupsRead()}`);
+    expect(await tabState() === 'all*= songs=4 movies=3 series=1 games=1', `the tabs read ${await tabState()}`);
+    expect(/^9 results\. Press Enter to add the first, or ↓ to choose\.$/.test(await status()), `the status reads "${await status()}"`);
+    expect(await b.ev(`document.querySelectorAll('[data-media-go]').length === 1 && document.querySelector('[data-media-go="songs"]').textContent === 'See all 4 songs'`), 'the All tab does not offer "See all 4 songs" (and only that)');
+    expect(await b.ev(`/^2023·PC, Switch, PS4 \\+1$/.test(document.querySelector('[data-pick="t:games:0"] .song-meta').textContent)`), 'the game row does not show its platforms');
+    if (shots) await b.shot(path.join(shots, 'titles-2-results-all.png'));
+    // ← → Home End move between the tabs (a kind's tab already answered asks nobody again).
+    const asked = api.state.calls.length;
+    await b.ev(`document.querySelector('[data-media-tab="all"]').focus()`);
+    const onTab = (k) => b.ev(`document.activeElement === document.querySelector('[data-media-tab="${k}"]') && document.activeElement.getAttribute('aria-selected') === 'true'`);
+    await b.key('ArrowRight');
+    expect(await onTab('songs'), '→ did not move to the Songs tab');
+    expect(await b.ev(`document.querySelectorAll('[data-media-results] .song-row').length === 4 && !document.querySelector('[data-media-results] [data-pick^="t:"]')`), 'the Songs tab does not show just the 4 songs');
+    await b.key('ArrowLeft');
+    expect(await onTab('all'), '← did not move back to All');
+    await b.key('ArrowLeft');
+    expect(await onTab('games'), '← on All did not wrap to Games');
+    await b.key('Home');
+    expect(await onTab('all'), 'Home did not move to All');
+    await b.key('End');
+    expect(await onTab('games'), 'End did not move to Games');
+    expect((await picks()).join() === 't:games:0', `the Games tab shows ${(await picks()).join()}`);
+    expect(api.state.calls.length === asked, 'moving between tabs that already answered asked the services again');
+    await b.click('[data-media-tab="all"]');
+    // "See all 4 songs" opens the Songs tab.
+    await tap('[data-media-go="songs"]');
+    expect(await b.ev(`document.querySelector('[data-media-tab="songs"]').getAttribute('aria-selected') === 'true' && document.querySelectorAll('[data-media-results] .song-row').length === 4 && document.activeElement.matches('.song-row')`), '"See all 4 songs" did not open the Songs tab with the keyboard on its first row');
+    // The Movies tab shows only movies, and a search there asks only TMDB and RAWG, never Apple.
+    await tap('[data-media-tab="movies"]');
+    api.state.calls.length = 0;
+    await search('padding');
+    await b.waitFor(`/^3 results\\./.test(document.querySelector('[data-media-status]').textContent)`, 4000).catch(async () => { throw new Error(`a search on the Movies tab reads "${await status()}"`); });
+    expect((await picks()).join() === 't:movies:0,t:movies:1,t:movies:2' && !(await b.ev(`document.querySelector('[data-media-results] .title-group')`)), `the Movies tab shows ${(await picks()).join()}`);
+    expect(await b.ev(`document.querySelector('[data-media-tab="movies"]').getAttribute('aria-selected') === 'true'`), 'the Movies tab is not the open one');
+    expect(api.state.titleCalls().some((c) => c.path === '/tmdb/3/search/multi' && c.q.query === 'padding') && !api.state.songCalls().length, `a search on the Movies tab asked ${JSON.stringify(api.state.calls.map((c) => c.path))}`);
+    if (shots) await b.shot(path.join(shots, 'titles-2b-results-movies.png'));
 
-    // 4. Enter adds the top result (with TMDB's details), as its own Undo step.
-    await b.ev(`document.querySelector('[data-title-q]').focus()`);
+    // 4. Enter adds the open tab's top result (with TMDB's details), as its own Undo step.
+    await b.ev(`document.querySelector('[data-media-q]').focus()`);
     await b.key('Enter');
-    await b.waitFor(`document.querySelectorAll('[data-title-list] .song').length === 1`, 4000).catch(() => { throw new Error('Enter did not add the first result'); });
+    await b.waitFor(`document.querySelectorAll('[data-media-list] .song').length === 1`, 4000).catch(() => { throw new Error('Enter did not add the first result'); });
     expect(await b.ev(`!!document.querySelector('#popover form.ev-form')`), 'Enter in the box closed the form');
     expect((await listed())[0] === 'Paddington | Movie·2014·Paul King·1h 35m', `the added movie reads ${JSON.stringify(await listed())}`);
     expect(/^Added “Paddington”\.$/.test(await status()), `after adding, the status reads "${await status()}"`);
@@ -275,43 +331,51 @@ async function app(api, shots) {
     let d = await waitSaved((x) => (x.events.find((e) => e.id === target.id) || {}).titles, 'the movie on the memory');
     let rec = d.titles.find((t) => t.id === d.events.find((e) => e.id === target.id).titles[0]);
     expect(rec && rec.kind === 'movie' && rec.title === 'Paddington' && rec.year === '2014' && rec.by === 'Paul King' && rec.length === 95 && rec.ids.tmdb === '116149' && rec.ids.imdb === 'tt1109624' && rec.link === 'https://www.themoviedb.org/movie/116149', `the saved movie is ${JSON.stringify(rec)}`);
-    // ↓ into the results; the game is the 5th row; Enter there adds it.
+    // Back on All: ↓ goes through 3 songs, "See all", 3 movies and the series to the game; Enter there adds it.
     await search('padd');
-    await b.waitFor(`document.querySelectorAll('[data-title-results] .song-row').length === 5`, 4000);
-    expect(await b.ev(`document.querySelector('[data-title-results] .song-row').getAttribute('aria-disabled') === 'true'`), 'a movie already in the memory still offers Add');
-    await b.key('ArrowDown');
-    for (let i = 0; i < 4; i++) await b.key('ArrowDown');
+    await b.waitFor(`document.querySelectorAll('[data-media-results] .song-row').length === 3`, 4000);
+    await tap('[data-media-tab="all"]');
+    await b.waitFor(`document.querySelectorAll('[data-media-results] .song-row').length === 8`, 4000);
+    expect(await b.ev(`document.querySelector('[data-pick="t:movies:0"]').getAttribute('aria-disabled') === 'true'`), 'a movie already in the memory still offers Add');
+    await b.ev(`document.querySelector('[data-media-q]').focus()`);
+    for (let i = 0; i < 9; i++) await b.key('ArrowDown');
     expect(await b.ev(`document.activeElement.matches('.song-row') && /Adventures in London/.test(document.activeElement.textContent)`), '↓ did not reach the game');
     await b.key('Enter');
-    await b.waitFor(`document.querySelectorAll('[data-title-list] .song').length === 2`, 3000).catch(() => { throw new Error('Enter on the game did not add it'); });
+    await b.waitFor(`document.querySelectorAll('[data-media-list] .song').length === 2`, 3000).catch(() => { throw new Error('Enter on the game did not add it'); });
 
     // 5. One service busy: its group says so and offers Try again; the other's results stay.
     api.state.rawgBusy = 1;
     await search('paddington');
-    await b.waitFor(`/RAWG isn’t answering/.test(document.querySelector('[data-title-results]').textContent)`, 4000).catch(async () => { throw new Error(`a busy RAWG showed "${await b.ev(`document.querySelector('[data-title-results]').textContent`)}"`); });
-    expect(await b.ev(`document.querySelectorAll('[data-title-results] .song-row').length === 4`), 'a busy RAWG hid the movies and series');
-    await tap('[data-title-results] [data-title-retry]');
-    await b.waitFor(`document.querySelectorAll('[data-title-results] .song-row').length === 5`, 4000).catch(() => { throw new Error('Try again did not search again'); });
+    await b.waitFor(`/RAWG isn’t answering/.test(document.querySelector('[data-media-results]').textContent)`, 4000).catch(async () => { throw new Error(`a busy RAWG showed "${await b.ev(`document.querySelector('[data-media-results]').textContent`)}"`); });
+    expect(await titleRowsN() === 4, 'a busy RAWG hid the movies and series');
+    expect(/ movies=3 series=1 games=$/.test(await tabState()), `with RAWG busy the tabs read ${await tabState()} (a failed kind shows no count)`);
+    await tap('[data-media-results] [data-media-retry="rawg"]');
+    await b.waitFor(`document.querySelectorAll('[data-media-results] .song-row[data-pick^="t:"]').length === 5`, 4000).catch(() => { throw new Error('Try again did not search again'); });
     await b.key('Escape');
 
-    // 6. Add it by hand: a title, its kind and a year (a wrong year is refused).
-    await tap('[data-title-hand-open]');
-    await b.waitFor(`document.querySelector('[data-title-hand] [data-hand-title]')`, 2000);
-    await b.ev(`(() => { const h = document.querySelector('[data-title-hand]'); h.querySelector('[data-hand-title]').value = 'Grandma’s quiz show'; h.querySelector('[data-hand-kind]').value = 'series'; h.querySelector('[data-hand-year]').value = '95'; return 1; })()`);
-    await tap('[data-title-hand] [data-hand-add]');
-    expect(/4 numbers/.test(await b.ev(`document.querySelector('[data-title-hand] [data-hand-err]').textContent`)), 'a two-digit year was not refused');
-    await b.ev(`(document.querySelector('[data-title-hand] [data-hand-year]').value = '1995', 1)`);
-    await tap('[data-title-hand] [data-hand-add]');
-    await b.waitFor(`document.querySelectorAll('[data-title-list] .song').length === 3`, 3000).catch(() => { throw new Error('Add it by hand did not add it'); });
+    // 6. Add it by hand: a title, its kind and a year (a wrong year is refused). The way in shows while searching.
+    expect(await b.ev(`document.querySelector('.song-credit').hidden`), '"Can’t find it?" shows under an empty search box');
+    await search('gr');
+    expect(await b.ev(`!document.querySelector('.song-credit').hidden`), '"Can’t find it?" does not show while searching');
+    await tap('.song-credit [data-media-hand-open]');
+    await b.waitFor(`document.querySelector('[data-media-hand] [data-hand-title]')`, 2000);
+    expect(await b.ev(`(() => { const h = document.querySelector('[data-media-hand]'); const f = [...h.querySelectorAll('input, select')].map((x) => Object.keys(x.dataset)[0]); return f.join() === 'handTitle,handKind,handArtist,handYear' && h.querySelector('[data-hand-kind]').value === 'song' && [...h.querySelectorAll('[data-hand-kind] option')].map((o) => o.value).join() === 'song,movie,series,game' && h.querySelector('[data-hand-add]').textContent === 'Add'; })()`), 'Add it by hand does not start on a song, with the title first and the four kinds');
+    await b.ev(`(() => { const h = document.querySelector('[data-media-hand]'); h.querySelector('[data-hand-title]').value = 'Grandma’s quiz show'; const k = h.querySelector('[data-hand-kind]'); k.value = 'series'; k.dispatchEvent(new Event('change', { bubbles: true })); h.querySelector('[data-hand-year]').value = '95'; return 1; })()`);
+    expect(await b.ev(`(() => { const h = document.querySelector('[data-media-hand]'); return !h.querySelector('[data-hand-year]').closest('label').hidden && h.querySelector('[data-hand-artist]').closest('label').hidden; })()`), 'choosing "series" did not swap the artist for the year');
+    await tap('[data-media-hand] [data-hand-add]');
+    expect(/4 numbers/.test(await b.ev(`document.querySelector('[data-media-hand] [data-hand-err]').textContent`)), 'a two-digit year was not refused');
+    await b.ev(`(document.querySelector('[data-media-hand] [data-hand-year]').value = '1995', 1)`);
+    await tap('[data-media-hand] [data-hand-add]');
+    await b.waitFor(`document.querySelectorAll('[data-media-list] .song').length === 3`, 3000).catch(() => { throw new Error('Add it by hand did not add it'); });
     expect((await listed())[2] === 'Grandma’s quiz show | Series·1995·Added by hand', `the hand-added series reads ${(await listed())[2]}`);
     if (shots) await b.shot(path.join(shots, 'titles-3-form.png'));
 
     // 7. Remove, then the message's Undo: back in the form, which stays open.
-    await tap('[data-title-list] [data-title-remove="1"]');
-    await b.waitFor(`document.querySelectorAll('[data-title-list] .song').length === 2`, 3000);
+    await tap('[data-media-list] [data-title-remove="1"]');
+    await b.waitFor(`document.querySelectorAll('[data-media-list] .song').length === 2`, 3000);
     expect(await label() === `Remove “Paddington: Adventures in London” from “${short}”`, `the removal's Undo step is "${await label()}"`);
     await b.click('#toast button');
-    await b.waitFor(`document.querySelector('#popover form.ev-form') && document.querySelectorAll('[data-title-list] .song').length === 3`, 3000).catch(() => { throw new Error('Undo did not put the game back in the open form'); });
+    await b.waitFor(`document.querySelector('#popover form.ev-form') && document.querySelectorAll('[data-media-list] .song').length === 3`, 3000).catch(() => { throw new Error('Undo did not put the game back in the open form'); });
     d = await waitSaved((x) => (x.events.find((e) => e.id === target.id).titles || []).length === 3 && x.titles.length === 4, 'three on the memory and four records');
     expect(d.titles.find((t) => t.id === 't_quiz').rating === 5, 'a field this LifeLine does not know was lost on saving');
     await b.ev(`document.querySelector('#popover [data-close]').click()`);
@@ -385,10 +449,8 @@ async function app(api, shots) {
     if (shots) {
       await b.click('#menuBtn');
       await b.click('[data-act="settings"]');
-      await b.waitFor(`document.querySelector('[data-title-keys-open]')`, 3000);
-      await b.ev(`(document.querySelector('[data-title-keys-open]').scrollIntoView({ block: 'center' }), 1)`);
-      await b.click('[data-title-keys-open]');
-      await b.waitFor(`document.querySelector('.tk-modal [data-tk="rawg"]')`, 3000).catch(() => { throw new Error('Settings did not open the search keys'); });
+      await b.waitFor(`document.querySelector('.settings [data-set-keys] [data-tk="rawg"]')`, 3000).catch(() => { throw new Error('Settings has no search keys'); });
+      await b.ev(`(document.querySelector('[data-set-keys]').scrollIntoView({ block: 'start' }), 1)`);
       await sleep(300);
       await b.shot(path.join(shots, 'titles-6-settings-keys.png'));
       await b.key('Escape');
