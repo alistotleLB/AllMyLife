@@ -99,10 +99,10 @@
     [/^family|kids|children$/, 'family'], [/^pets?$/, 'paw'], [/^music$/, 'music'], [/^sports?$/, 'sport'], [/^money|finances?$/, 'money'],
   ];
   function guessGlyph(icon, name) {
-    const e = String(icon || '').replace(/️/g, '').trim();
+    const e = strOf(icon).replace(/️/g, '').trim();
     if (e && GLYPH_BY_EMOJI[e]) return GLYPH_BY_EMOJI[e];
     if (e) return ''; // an emoji we have no icon for stays an emoji
-    const n = String(name || '').trim().toLowerCase();
+    const n = strOf(name).trim().toLowerCase();
     const hit = GLYPH_BY_NAME.find(([re]) => re.test(n));
     return hit ? hit[1] : '';
   }
@@ -148,6 +148,10 @@
   const pad2 = (n) => String(n).padStart(2, '0');
   const nowIso = () => new Date().toISOString();
   const isHex = (s) => typeof s === 'string' && /^#[0-9a-f]{6}$/i.test(s);
+  // Text and numbers from a file: only a string (or a number) counts, anything else is empty. String()
+  // or Number() on an object from a crafted file (a null toString) throws and would stop the timeline opening.
+  const strOf = (v) => (typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : '');
+  const numOf = (v) => (typeof v === 'number' ? v : typeof v === 'string' ? Number(v) : NaN);
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   const initials = (name) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => Array.from(w)[0].toUpperCase()).join('');
   // Each person gets a steady color from their name.
@@ -175,7 +179,7 @@
 
   // Only real web links (http/https). "example.com" becomes "https://example.com".
   function cleanUrl(s) {
-    let v = String(s || '').trim();
+    let v = strOf(s).trim();
     if (!v) return null;
     if (!/^[a-z][a-z0-9+.-]*:/i.test(v)) v = `https://${v}`;
     try {
@@ -194,23 +198,23 @@
     }
   }
   const coverOf = (ev) => (ev.photos && ev.photos.length && !ev.noCover ? ev.photos.find((p) => p.id === ev.cover) || ev.photos[0] : null);
-  const cleanTag = (s) => String(s || '').trim().replace(/^#+/, '').replace(/\s+/g, ' ').slice(0, 40);
+  const cleanTag = (s) => strOf(s).trim().replace(/^#+/, '').replace(/\s+/g, ' ').slice(0, 40);
   const cleanTags = (a) => [...new Set((Array.isArray(a) ? a : []).map(cleanTag).filter(Boolean))];
   // A place: a name, and where it is on the map if known.
   function cleanPlace(p) {
     if (!p || typeof p !== 'object') return null;
-    const name = String(p.name || '').trim().slice(0, 120);
+    const name = strOf(p.name).trim().slice(0, 120);
     if (!name) return null;
-    const lat = Number(p.lat);
-    const lon = Number(p.lon);
+    const lat = numOf(p.lat);
+    const lon = numOf(p.lon);
     const ok = p.lat != null && p.lon != null && Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
-    return { name, lat: ok ? Math.round(lat * 1e5) / 1e5 : null, lon: ok ? Math.round(lon * 1e5) / 1e5 : null, cc: /^[A-Z]{2}$/.test(p.cc) ? p.cc : '' };
+    return { name, lat: ok ? Math.round(lat * 1e5) / 1e5 : null, lon: ok ? Math.round(lon * 1e5) / 1e5 : null, cc: fits(/^[A-Z]{2}$/, p.cc) ? p.cc : '' };
   }
 
   // ═══════════════════════════════════════════════════════════ dates
   // Dates are stored as "YYYY", "YYYY-MM" or "YYYY-MM-DD" so fuzzy memories stay fuzzy.
   function parseD(s) {
-    const m = /^(\d{4})(?:-(\d{1,2}))?(?:-(\d{1,2}))?$/.exec(String(s || ''));
+    const m = /^(\d{4})(?:-(\d{1,2}))?(?:-(\d{1,2}))?$/.exec(strOf(s));
     if (!m) return null;
     return { y: +m[1], m: m[2] ? +m[2] : 0, d: m[3] ? +m[3] : 0 };
   }
@@ -305,7 +309,7 @@
   // A stored date LifeLine can draw: a real year (1800 to 2200), month and day, or '' when it isn't one.
   function cleanD(v) {
     const p = parseD(v);
-    const m = /^\d{4}(?:-(\d{1,2}))?(?:-(\d{1,2}))?$/.exec(String(v || ''));
+    const m = /^\d{4}(?:-(\d{1,2}))?(?:-(\d{1,2}))?$/.exec(strOf(v));
     if (!p || !m || p.y < 1800 || p.y > 2200 || (m[1] !== undefined && (p.m < 1 || p.m > 12)) || (m[2] !== undefined && p.d < 1)) return '';
     if (p.d && new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDate() !== p.d) return '';
     return String(v);
@@ -429,7 +433,7 @@
     return out;
   }
   const yearOrNull = (v) => {
-    const n = parseInt(v, 10);
+    const n = parseInt(strOf(v), 10);
     return n >= 1800 && n <= 2200 ? n : null;
   };
 
@@ -564,7 +568,7 @@
     const out = freshData();
     const st = d.settings && typeof d.settings === 'object' ? d.settings : {};
     out.settings = {
-      name: String(st.name || '').slice(0, 60),
+      name: strOf(st.name).slice(0, 60),
       birth: cleanD(st.birth),
       theme: ['auto', 'light', 'dark'].includes(st.theme) ? st.theme : 'auto',
       startYear: yearOrNull(st.startYear),
@@ -574,7 +578,7 @@
     // The first-run tour: false = it was started but not finished (it starts again). Missing = never auto-start.
     if (typeof st.tourDone === 'boolean') out.settings.tourDone = st.tourDone;
     // The last version whose What's new was shown (or skipped on a fresh start).
-    if (/^\d+\.\d+\.\d+$/.test(st.seenVersion || '')) out.settings.seenVersion = st.seenVersion;
+    if (fits(/^\d+\.\d+\.\d+$/, st.seenVersion)) out.settings.seenVersion = st.seenVersion;
     // Imported social media memories: on layers of their own ('own', also when missing), sharing two
     // layers ('shared'; added in 1.10.0) or all on one ('one'; added in 1.15.0).
     if (['own', 'shared', 'one'].includes(st.socialLayers)) out.settings.socialLayers = st.socialLayers;
@@ -598,42 +602,42 @@
     out.songs = (Array.isArray(d.songs) ? d.songs : [])
       .filter((x) => x && typeof x === 'object' && !Array.isArray(x) && typeof x.id === 'string' && heldSongs.has(x.id))
       .slice(0, SONGS_MAX)
-      .map((x) => keepUnknown({ id: songId(x.id), ...(window.LLSongs ? LLSongs.clean(x) : { title: String(x.title || 'Untitled song').slice(0, 200), artist: String(x.artist || '').slice(0, 200), ids: {} }) }, x, KNOWN.song));
+      .map((x) => keepUnknown({ id: songId(x.id), ...(window.LLSongs ? LLSongs.clean(x) : { title: (strOf(x.title) || 'Untitled song').slice(0, 200), artist: strOf(x.artist).slice(0, 200), ids: {} }) }, x, KNOWN.song));
     // Movies, series and games (1.15.0): the same way as songs.
     const heldTitles = new Set((Array.isArray(d.events) ? d.events : []).flatMap((e) => (e && Array.isArray(e.titles) ? e.titles.filter((x) => typeof x === 'string') : [])));
     out.titles = (Array.isArray(d.titles) ? d.titles : [])
       .filter((x) => x && typeof x === 'object' && !Array.isArray(x) && typeof x.id === 'string' && heldTitles.has(x.id))
       .slice(0, TITLES_MAX)
-      .map((x) => keepUnknown({ id: titleId(x.id), ...(window.LLTitles ? LLTitles.clean(x) : { kind: 'movie', title: String(x.title || 'Untitled').slice(0, 200), year: '', ids: {} }) }, x, KNOWN.title));
+      .map((x) => keepUnknown({ id: titleId(x.id), ...(window.LLTitles ? LLTitles.clean(x) : { kind: 'movie', title: (strOf(x.title) || 'Untitled').slice(0, 200), year: '', ids: {} }) }, x, KNOWN.title));
     if (Array.isArray(d.layers)) {
       out.layers = d.layers
         .filter((l) => l && typeof l === 'object')
         .map((l) => ({
           id: layerId(l.id),
-          name: String(l.name || 'Layer').slice(0, 60),
-          icon: String(l.icon || '').slice(0, 8),
+          name: (strOf(l.name) || 'Layer').slice(0, 60),
+          icon: strOf(l.icon).slice(0, 8),
           // The built-in line icon. Files made before this field existed get one matched from their emoji or name.
-          glyph: Object.hasOwn(GLYPHS, l.glyph) ? l.glyph : l.glyph === undefined ? guessGlyph(l.icon, l.name) : '',
+          glyph: typeof l.glyph === 'string' && Object.hasOwn(GLYPHS, l.glyph) ? l.glyph : l.glyph === undefined ? guessGlyph(l.icon, l.name) : '',
           color: isHex(l.color) ? l.color : '#7d8796',
           kind: l.kind === 'period' ? 'period' : 'moment',
           // A layer of countries: each memory on it is a country, picked from the map's list.
           // Files made before this field existed get it for a layer named Country or Countries.
-          places: l.places === 'country' || (l.places === undefined && /^\s*countr(y|ies)\s*$/i.test(String(l.name || ''))) ? 'country' : '',
-          size: clamp(Math.round(Number(l.size) || SIZE_DEFAULT), SIZE_MIN, SIZE_MAX),
+          places: l.places === 'country' || (l.places === undefined && /^\s*countr(y|ies)\s*$/i.test(strOf(l.name))) ? 'country' : '',
+          size: clamp(Math.round(numOf(l.size) || SIZE_DEFAULT), SIZE_MIN, SIZE_MAX),
           hidden: !!l.hidden,
           folded: !!l.folded,
           locked: !!l.locked, // its memories can't be dragged
           // An imported layer: which platform and part it was made for ('facebook:posts', 'shared:media'…,
           // 'shared:all' for the one layer from 1.15.0). Added in 1.10.0; a layer without one is found by
           // its days (LLImport.findLayer).
-          ...(/^([a-z]+:(posts|media)|shared:all)$/.test(l.from || '') ? { from: l.from } : {}),
+          ...(fits(/^([a-z]+:(posts|media)|shared:all)$/, l.from) ? { from: l.from } : {}),
         }));
     }
     if (!out.layers.length) out.layers = freshData().layers;
     if (Array.isArray(d.colors)) {
       out.colors = d.colors
         .filter((c) => c && typeof c === 'object')
-        .map((c) => ({ id: colorId(c.id), name: String(c.name || 'Color').slice(0, 40), hex: isHex(c.hex) ? c.hex : '#7d8796' }));
+        .map((c) => ({ id: colorId(c.id), name: (strOf(c.name) || 'Color').slice(0, 40), hex: isHex(c.hex) ? c.hex : '#7d8796' }));
     }
     out.chapters = (Array.isArray(d.chapters) ? d.chapters : [])
       .filter((c) => c && typeof c === 'object' && cleanD(c.start))
@@ -641,17 +645,17 @@
         const end = cleanD(c.end) && dEnd(String(c.end)) > dStart(String(c.start)) ? String(c.end) : '';
         return {
           id: chapterId(c.id),
-          name: String(c.name || 'Chapter').slice(0, 80),
+          name: (strOf(c.name) || 'Chapter').slice(0, 80),
           start: String(c.start),
           end,
           ongoing: !end && !!c.ongoing,
           color: isHex(c.color) ? c.color : '#7b62e0',
-          notes: String(c.notes || ''),
+          notes: strOf(c.notes),
         };
       });
     out.people = (Array.isArray(d.people) ? d.people : [])
-      .filter((p) => p && typeof p === 'object' && String(p.name || '').trim())
-      .map((p) => ({ id: personId(p.id), name: String(p.name).trim().slice(0, 60) }));
+      .filter((p) => p && typeof p === 'object' && strOf(p.name).trim())
+      .map((p) => ({ id: personId(p.id), name: strOf(p.name).trim().slice(0, 60) }));
     out.events = d.events
       .filter((e) => e && typeof e === 'object')
       .map((e) => {
@@ -659,30 +663,30 @@
         const end = start && cleanD(e.end) && dEnd(String(e.end)) > dStart(start) ? String(e.end) : '';
         const photoId = idFixer();
         const photos = (Array.isArray(e.photos) ? e.photos : [])
-          .filter((p) => p && PHOTO_NAME.test(p.file) && PHOTO_NAME.test(p.thumb))
-          .map((p) => mediaExtras({ id: photoId(p.id), file: p.file, thumb: p.thumb, w: Number(p.w) || 0, h: Number(p.h) || 0 }, p));
+          .filter((p) => p && fits(PHOTO_NAME, p.file) && fits(PHOTO_NAME, p.thumb))
+          .map((p) => mediaExtras({ id: photoId(p.id), file: p.file, thumb: p.thumb, w: numOf(p.w) || 0, h: numOf(p.h) || 0 }, p));
         const videoId = idFixer();
         const videos = (Array.isArray(e.videos) ? e.videos : [])
-          .filter((v) => v && VIDEO_NAME.test(v.file))
+          .filter((v) => v && fits(VIDEO_NAME, v.file))
           .slice(0, DAY_VIDEOS)
           .map((v) => mediaExtras({
             id: videoId(v.id),
             file: v.file,
-            poster: PHOTO_NAME.test(v.poster) && v.poster.includes('.thumb.') ? v.poster : '',
-            w: clamp(Number(v.w) || 0, 0, 20000),
-            h: clamp(Number(v.h) || 0, 0, 20000),
-            dur: Math.round(clamp(Number(v.dur) || 0, 0, 1e6) * 10) / 10,
+            poster: fits(PHOTO_NAME, v.poster) && v.poster.includes('.thumb.') ? v.poster : '',
+            w: clamp(numOf(v.w) || 0, 0, 20000),
+            h: clamp(numOf(v.h) || 0, 0, 20000),
+            dur: Math.round(clamp(numOf(v.dur) || 0, 0, 1e6) * 10) / 10,
             size: Number.isSafeInteger(v.size) && v.size >= 0 ? v.size : 0,
           }, v));
         const cover = photoId.ref(e.cover);
         const links = (Array.isArray(e.links) ? e.links : [])
-          .map((l) => ({ url: cleanUrl(l && l.url), label: String((l && l.label) || '').slice(0, 120) }))
+          .map((l) => ({ url: cleanUrl(l && l.url), label: strOf(l && l.label).slice(0, 120) }))
           .filter((l) => l.url);
         return keepUnknown({
           id: eventId(e.id),
           layerId: layerId.ref(e.layerId) || out.layers[0].id,
-          title: String(e.title || 'Untitled').slice(0, 200),
-          degree: String(e.degree || '').trim().slice(0, 120) || undefined, // an Education memory's degree (1.15.0); left out when empty
+          title: (strOf(e.title) || 'Untitled').slice(0, 200),
+          degree: strOf(e.degree).trim().slice(0, 120) || undefined, // an Education memory's degree (1.15.0); left out when empty
           start,
           end,
           ongoing: !!start && !!e.ongoing && !end,
@@ -690,7 +694,7 @@
           locked: !!e.locked, // can't be dragged
           colorId: colorId.ref(e.colorId),
           hex: isHex(e.hex) ? e.hex : null,
-          notes: String(e.notes || ''),
+          notes: strOf(e.notes),
           photos,
           cover: photos.some((p) => p.id === cover) ? cover : null,
           noCover: !!e.noCover && photos.length > 0, // the card and bar show no photo (a country shows its flag)
@@ -723,7 +727,7 @@
     out.people = out.people.filter((p) => usedPeople.has(p.id)); // nobody left who isn't in a memory
     if (typeof d.createdAt === 'string' && d.createdAt) out.createdAt = d.createdAt;
     // Compared as text with the server's copy to spot a save from another window.
-    if (d.updatedAt != null && d.updatedAt !== '') out.updatedAt = String(d.updatedAt);
+    if (strOf(d.updatedAt)) out.updatedAt = strOf(d.updatedAt);
     return keepUnknown(out, d, KNOWN.top);
   }
   // A file saved by LifeLine 1.14 after 1.15 lost what 1.14 doesn't know: the one layer's mark
@@ -1911,15 +1915,22 @@
     const md = `${MONTHS[p.m - 1]}${year ? ` ${p.y}` : ''}`;
     return p.d ? `${WD3[new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay()]} ${p.d} ${md}` : md;
   }
+  // A month column in words. photos: the layer's word is pictures (all of them, a post's too); else
+  // posts, then the photos and videos of days that hold pictures in no post. Each counted as itself.
   function monthWhat(b, photos) {
-    const days = plural(b.days, 'day', 'days');
-    if (!photos) return `${plural(b.n, 'post', 'posts')} on ${days}`;
-    if (b.ph && b.vi) return `${plural(b.ph, 'photo', 'photos')} and ${plural(b.vi, 'video', 'videos')} on ${days}`;
-    return `${b.vi && !b.ph ? plural(b.vi, 'video', 'videos') : plural(b.ph || b.n, 'photo', 'photos')} on ${days}`;
+    const days = plural(b.dates.size, 'day', 'days');
+    const ph = photos ? b.ph : b.lph;
+    const vi = photos ? b.vi : b.lvi;
+    const parts = [!photos || !(ph || vi) ? (b.posts ? plural(b.posts, 'post', 'posts') : '') : '', ph ? plural(ph, 'photo', 'photos') : '', vi ? plural(vi, 'video', 'videos') : ''].filter(Boolean);
+    if (!parts.length) return `${plural(b.n, photos ? 'photo' : 'post', photos ? 'photos' : 'posts')} on ${days}`;
+    const last = parts.pop();
+    return `${parts.length ? `${parts.join(', ')} and ${last}` : last} on ${days}`;
   }
 
   // Per layer: is it a day layer, its moments sorted by time, its periods, and its month bins
-  // (k = year × 12 + month → { n, days, ph, vi, evs }). Rebuilt only when the data changes.
+  // (k = year × 12 + month → { n, dates, posts, ph, vi, lph, lvi, evs }: dates, the dates it holds, so a
+  // day of posts and its photos day count once; posts; all photos and videos; lph, lvi: those of days
+  // with pictures in no post). Rebuilt only when the data changes.
   let dlCache = null;
   function dayInfo() {
     const evs = S.data.events;
@@ -1951,11 +1962,13 @@
       const dt = new Date(t);
       const k = dt.getUTCFullYear() * 12 + dt.getUTCMonth();
       let b = L.bins.get(k);
-      if (!b) L.bins.set(k, (b = { n: 0, days: 0, ph: 0, vi: 0, evs: [] }));
+      if (!b) L.bins.set(k, (b = { n: 0, dates: new Set(), posts: 0, ph: 0, vi: 0, lph: 0, lvi: 0, evs: [] }));
       b.n += c.n;
-      b.days++;
+      b.dates.add(ev.start);
+      b.posts += c.media ? 0 : c.posts;
       b.ph += c.ph;
       b.vi += c.vi;
+      if (c.media) (b.lph += c.ph), (b.lvi += c.vi);
       b.evs.push(ev);
     }
     for (const L of layers.values()) {
@@ -1963,7 +1976,9 @@
       // dragged onto it never take its rows and labels away. A layer of only imported days always is.
       L.day = L.days * 2 > L.all && (L.days === L.all || L.days >= DL_MIXED);
       L.photos = L.media * 2 > L.days;
-      L.list.sort((a, b) => a.t - b.t);
+      // Imported days on one date side by side (your own memories after them), so dayGroups makes them
+      // one mark whatever order they were saved in.
+      L.list.sort((a, b) => a.t - b.t || isSheetDay(b.ev) - isSheetDay(a.ev) || (a.ev.start < b.ev.start ? -1 : a.ev.start > b.ev.start ? 1 : 0));
       L.list = dayGroups(L.list);
       for (const b of L.bins.values()) L.maxBin = Math.max(L.maxBin, b.n);
     }
@@ -2236,6 +2251,8 @@
       return performance.now() - t0;
     },
     lanes: () => (S.layout ? S.layout.lanes.map((ln) => ({ id: ln.layer.id, h: ln.h, rows: ln.rows, mode: ln.dl ? ln.dl.mode : '', ppd: ln.dl ? ln.dl.ppd : 0 })) : []),
+    // A layer's marks: the ids each one stands for (a day's group, or one memory).
+    marks: (layerId) => ((dayInfo().get(layerId) || { list: [] }).list.map((x) => (x.c.evs ? x.c.evs.map((e) => e.id) : [x.ev.id]))),
   };
 
   function zoomToMonth(k) {
@@ -5296,7 +5313,8 @@
     // only: an imported day's words, title and date come from the backup.
     // An imported day's date and words come from the backup: Edit opens its pictures and details.
     if (ev && !preset.post && !preset.details && isSheetDay(ev)) preset = { ...preset, details: true };
-    const dp = ev && preset.post ? postsOf(ev).find((p) => p.id === preset.post) || null : null;
+    // let: Edit post moves the post to another day when it gains its first or loses its last picture.
+    let dp = ev && preset.post ? postsOf(ev).find((p) => p.id === preset.post) || null : null;
     if (ev && preset.post && !dp) return;
     const detailsOnly = !!(ev && (dp || preset.details));
     const src = dp || ev; // where the details are read from and written to
@@ -5575,6 +5593,7 @@
         }
       });
       settleRemovedPictures(ev0, before);
+      const home = post ? movePostHome(ev0, post) : null;
       const changed = sig() !== was;
       if (!changed && !unlink.length) {
         ev0.updatedAt = stamp; // nothing changed: no Undo step, and Redo stays
@@ -5585,7 +5604,41 @@
       if (titlesHere) settleTitles(JSON.parse(was).titles || []);
       commit(opts.label || (dp ? `Edit a post from ${fmtD(ev0.start)}` : `Edit “${shortName(ev0.title)}”`), opts.alone ? null : histGroup);
       lookUpSongIds(freshSongs);
+      if (home && S.sheet === home.day.id) {
+        const art = sheetEl.querySelector(`[data-post="${CSS.escape(home.post.id)}"]`);
+        if (art) art.scrollIntoView({ block: 'nearest' });
+      }
       return true;
+    }
+    // A post that gained its first picture or video goes to its platform's day of posts with pictures
+    // (on the photos layer), one that lost its last back to the posts day, as an import does
+    // (LLImport.sortPhotoPosts / unsortPhotoPosts), in the same Undo step. The form, and the day
+    // sheet that showed it, follow the post. Returns { day, post } when it moved, else null.
+    function movePostHome(ev0, post) {
+      const L = window.LLImport;
+      if (!L || !ev0.source || !L.unsortPhotoPosts) return null;
+      const slot = L.homeSlot(ev0.source);
+      const pics = L.hasPics(post);
+      const move = slot === 'posts' && pics ? L.sortPhotoPosts : slot === 'pics' && !pics ? L.unsortPhotoPosts : null;
+      if (!move) return null;
+      const mark = Symbol('edited post'); // copied with the post ({ ...p }), never saved
+      post[mark] = true;
+      const r = move(S.data, socialMode(), { uid, now: nowIso }, [ev0]);
+      let found = null;
+      for (const day of [ev0, ...r.days]) {
+        const p = postsOf(day).find((x) => x[mark]);
+        if (p) {
+          delete p[mark];
+          if (!found && S.data.events.includes(day)) found = { day, post: p };
+        }
+      }
+      delete post[mark];
+      if (!found || found.day === ev0) return null;
+      target = found.day;
+      dp = found.post;
+      if (S.sheet === ev0.id) S.sheet = found.day.id;
+      if (S.sel === ev0.id) S.sel = found.day.id;
+      return found;
     }
 
     function read() {
@@ -5967,6 +6020,10 @@
     // (A details-only form has no date rows.)
     const untilRow = $('[data-until]', form);
     if (untilRow) {
+      // An end typed (or "Still going on" ticked) is her choice of a period: a new layer picked after
+      // that no longer turns it back into a moment and loses the end.
+      untilRow.addEventListener('input', () => (kindTouched = true));
+      untilRow.addEventListener('change', () => (kindTouched = true));
       untilRow.addEventListener('focusout', (e) => {
         if (e.relatedTarget && e.currentTarget.contains(e.relatedTarget)) return;
         untilTouched = true;
@@ -10439,8 +10496,16 @@
       placeScrub();
     }
   }
-  function endScrubDrag() {
+  // cx: where the mouse let go (pointerup), placed now: the queued frame never runs.
+  function endScrubDrag(cx) {
     if (!SC.drag) return;
+    if (cx != null && S.layout) {
+      const t = scrubClamp(scrubAtClient(cx));
+      if (t !== SC.t) {
+        SC.t = t;
+        placeScrub();
+      }
+    }
     SC.drag = null;
     cancelAnimationFrame(SC.raf);
     document.body.classList.remove('scrubbing');
@@ -10458,15 +10523,17 @@
     const m = d.getUTCMonth();
     const dd = d.getUTCDate();
     let t = null;
+    // The same day in another month, or that month's last day when it is shorter (31 Jan → 29 Feb).
+    const monthAt = (yy, mm) => Date.UTC(yy, mm, Math.min(dd, new Date(Date.UTC(yy, mm + 1, 0)).getUTCDate()));
     const step = (dir) => {
-      if (e.shiftKey) return Date.UTC(y + dir, m, Math.min(dd, 28));
+      if (e.shiftKey) return monthAt(y + dir, m);
       if (clickPrecision() === 'd') return SC.t + dir * DAY;
-      return Date.UTC(y, m + dir, Math.min(dd, 28));
+      return monthAt(y, m + dir);
     };
     if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') t = step(-1);
     else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') t = step(1);
-    else if (e.key === 'PageUp') t = Date.UTC(y - 1, m, Math.min(dd, 28));
-    else if (e.key === 'PageDown') t = Date.UTC(y + 1, m, Math.min(dd, 28));
+    else if (e.key === 'PageUp') t = monthAt(y - 1, m);
+    else if (e.key === 'PageDown') t = monthAt(y + 1, m);
     else return;
     e.preventDefault();
     e.stopPropagation();
@@ -12652,7 +12719,7 @@
 
   window.addEventListener('pointerup', (e) => {
     if (SC.drag) {
-      endScrubDrag();
+      endScrubDrag(e.clientX);
       return;
     }
     if (resize) {
@@ -14206,7 +14273,7 @@
     if (st && own.some((m) => m.story)) kinds.push(st);
     Object.assign(FB, {
       records: rec, sum, K0: k0, K1: k1, pFirst: p0 === Infinity ? null : p0, pLast: p1 === -Infinity ? null : p1,
-      maxP: Math.max(1, ...perP), maxM: Math.max(1, ...perM), busy, hasMedia: own.length > 0 || rec.posts.some((p) => p && pics.n(p)), vidsAll: vids,
+      maxP: Math.max(1, ...perP), maxM: Math.max(1, ...perM), maxAll: Math.max(1, ...perP.map((v, i) => v + perM[i])), busy, hasMedia: own.length > 0 || rec.posts.some((p) => p && pics.n(p)), vidsAll: vids,
       kinds, cats: new Set(kinds.filter((c) => c.default && !(c.offWith && S.data.events.some((ev) => ev.source && ev.source.kind === c.offWith && ev.source.part === 'posts'))).map((c) => c.key)), mode: 'all', from: k0, to: k1, keep: null, videos: true,
       calc: null, free: null, allIn: false, state: '', step: 'choose', prevView: FB.prevView || { ...S.view },
     });
@@ -14286,10 +14353,12 @@
     render();
   }
   // The pictures of a backup's posts: n(post) counts those that would come with it (videos only when
-  // they are chosen, or all: true); inPost holds every picture a post points at (drawn with its post).
-  function fbiPicsOf(rec, all) {
+  // they are chosen, or all: true); inPost holds every picture the posts point at (drawn with its post).
+  // posts: whose pictures count as in a post (default all); the import skips the album copy of a
+  // picture only when its post comes in (LLImport.filter), so the choose step passes the chosen posts.
+  function fbiPicsOf(rec, all, posts = rec.posts) {
     const byKey = new Map(rec.media.filter(Boolean).map((m) => [m.key, m]));
-    const inPost = new Set(rec.posts.flatMap((p) => (p && Array.isArray(p.media) ? p.media : [])));
+    const inPost = new Set(posts.flatMap((p) => (p && Array.isArray(p.media) ? p.media : [])));
     const n = (p) => (Array.isArray(p.media) ? p.media : []).filter((k) => {
       const m = byKey.get(k);
       return m && m.path && (all || m.type !== 'video' || FB.videos);
@@ -14316,14 +14385,20 @@
     const b = FB.mode === 'months' ? FB.to : Infinity;
     const kinds = {};
     let vids = 0;
-    const pics = fbiPicsOf(R, false);
+    const pics = fbiPicsOf(R, false, filtered.posts);
+    // What each preview lane adds: posts with words only on the posts lane; posts with pictures and
+    // pictures in no post on the photos lane (one each).
+    const add = { posts: 0, photos: 0 };
     for (const p of R.posts) {
       const k = p && p.cat !== 'empty' ? monthKey(p.day) : null;
       if (k == null) continue;
       const i = k - FB.K0;
       const np = pics.n(p);
       const row = np ? M : P;
-      if (addP.has(p.key)) row.add[i] += np || 1;
+      if (addP.has(p.key)) {
+        row.add[i] += np || 1;
+        add[np ? 'photos' : 'posts']++;
+      }
       else if (inP.has(p.key) && !gonePosts.has(p.key)) row.ink[i] += np || 1;
       else row.grey[i] += np || 1;
       if (k >= a && k <= b) kinds[p.cat] = (kinds[p.cat] || 0) + 1;
@@ -14334,7 +14409,7 @@
       const i = k - FB.K0;
       if (m.type === 'video' && k >= a && k <= b) vids++;
       if (m.postOnly || pics.inPost.has(m.key)) continue; // drawn with its post
-      if (addM.has(m.key)) M.add[i]++;
+      if (addM.has(m.key)) M.add[i]++, add.photos++;
       else if (inM.has(m.key) && !goneMedia.has(m.key)) M.ink[i]++;
       else M.grey[i]++;
       if (m.story && k >= a && k <= b) kinds.stories = (kinds.stories || 0) + 1;
@@ -14342,7 +14417,7 @@
     const fix = (planned.topUp || []).filter((t) => t.media.length);
     return {
       fix: fix.length, fixFiles: fix.reduce((n, t) => n + t.media.length, 0),
-      P, M, kinds, vids, days: days.size, failed: planned.mediaFailed || 0, absent: planned.mediaAbsent || 0, posts: planned.posts.length, media: planned.media.length, photos: planned.photos, videos: planned.videos,
+      P, M, add, kinds, vids, days: days.size, failed: planned.mediaFailed || 0, absent: planned.mediaAbsent || 0, posts: planned.posts.length, media: planned.media.length, photos: planned.photos, videos: planned.videos,
       bytes: planned.bytes, already: planned.already, chosen: filtered.posts.length, chosenMedia: filtered.media.length,
     };
   }
@@ -14834,9 +14909,11 @@
   function importPreview() {
     if (!FB.open || !FB.calc || !(FB.step === 'choose' || (FB.step === 'import' && FB.state === 'running')) || window.innerWidth <= 720) return null;
     const hP = 124;
-    const hM = FB.hasMedia ? 84 : 0;
+    // One layer: everything on one lane, as it will land.
+    const one = LLImport.modeOf(FB.shared) === 'one';
+    const hM = FB.hasMedia && !one ? 84 : 0;
     const hK = 30;
-    return { hP, hM, hK, h: hP + hM + hK };
+    return { hP, hM, hK, h: hP + hM + hK, one };
   }
   const FBI_ICONS = {
     posts: '<path d="M4 4.5h12a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H9l-3.6 2.8V13.5H4a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1z"/>',
@@ -14858,7 +14935,10 @@
       '<pattern id="fbiHs" patternUnits="userSpaceOnUse" width="4" height="4" patternTransform="rotate(45)"><rect width="4" height="4" style="fill:var(--preview)" opacity="0.14"/><rect width="1.2" height="4" style="fill:var(--preview)" opacity="0.75"/></pattern>' +
       `<pattern id="fbiShade" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(-45)"><rect width="6" height="6" fill="${t.shade}"/><rect width="1" height="6" fill="${t.shade}"/></pattern></defs>`);
     const names = LLImport.layerNames(S.data, FB.kind, FB.shared);
-    const lanes = [['posts', names.posts, yP, P.hP, c.posts], ...(P.hM ? [['photos', names.media, yM, P.hM, c.media]] : [])];
+    const lanes = P.hM ? [['posts', names.posts, yP, P.hP, c.add.posts], ['photos', names.media, yM, P.hM, c.add.photos]] : [['posts', names.posts, yP, P.hP, c.add.posts + c.add.photos]];
+    // No photos lane (one layer): the posts lane's columns hold the pictures too.
+    const both = (rows, i) => rows.P[i] + (P.hM ? 0 : rows.M[i]);
+    const maxP = P.hM ? FB.maxP : FB.maxAll;
     lanes.forEach(([, , y, h], i) => {
       q.push(`<rect x="0" y="${y}" width="${W}" height="${h}" fill="${(L.lanes.length + i) % 2 ? t.laneAlt : t.lane}"/><rect x="${g}" y="${y}" width="${W - g}" height="${h}" style="fill:var(--preview)" opacity="0.035"/>`);
     });
@@ -14868,7 +14948,7 @@
     }
     // The columns: one a month, as tall as its posts (or pictures). Already in at the bottom, solid; then
     // what comes in, hatched; then what isn't coming, grey.
-    const kP = (P.hP - 38) / FB.maxP;
+    const kP = (P.hP - 38) / maxP;
     const baseP = yP + P.hP - 10;
     const kM = (P.hM - 26) / FB.maxM;
     const baseM = yM + P.hM - 8;
@@ -14896,8 +14976,8 @@
     };
     q.push('<g clip-path="url(#clipL)" pointer-events="none">');
     // A few count lines on the posts lane.
-    const stepN = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000].find((s) => FB.maxP / s <= 3) || 10000;
-    for (let v = stepN; v <= FB.maxP; v += stepN) {
+    const stepN = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000].find((s) => maxP / s <= 3) || 10000;
+    for (let v = stepN; v <= maxP; v += stepN) {
       const yy = r1(baseP - v * kP);
       q.push(`<line x1="${g}" x2="${W}" y1="${yy}" y2="${yy}" stroke="${t.gridMajor}" stroke-dasharray="2 4"/><text x="${W - 6}" y="${yy + 4.5}" font-size="13" text-anchor="end" fill="${t.faint}" ${halo}>${fnum(v)}</text>`);
     }
@@ -14907,7 +14987,7 @@
       const x1 = xk(k + 1);
       if (x1 < g || x0 > W) continue;
       const w = Math.max(0.6, x1 - x0 - gap);
-      q.push(stack(x0 + gap / 2, w, baseP, kP, c.P.ink[i], c.P.add[i], c.P.grey[i], 'fbiH', 1.6));
+      q.push(stack(x0 + gap / 2, w, baseP, kP, both({ P: c.P.ink, M: c.M.ink }, i), both({ P: c.P.add, M: c.M.add }, i), both({ P: c.P.grey, M: c.M.grey }, i), 'fbiH', 1.6));
       if (P.hM) q.push(stack(x0 + gap / 2, w, baseM, kM, c.M.ink[i], c.M.add[i], c.M.grey[i], 'fbiHs', 1.5));
     }
     q.push(`<line x1="${g}" x2="${W}" y1="${baseP + 0.5}" y2="${baseP + 0.5}" stroke="${t.gridMajor}"/>`);
@@ -14916,7 +14996,8 @@
     if (FB.busy) {
       const x = (xk(FB.busy.k) + xk(FB.busy.k + 1)) / 2;
       if (x > g && x < W) {
-        const top = baseP - FB.busy.n * kP;
+        const bi = FB.busy.k - FB.K0;
+        const top = baseP - (P.hM ? FB.busy.n : both({ P: c.P.ink, M: c.M.ink }, bi) + both({ P: c.P.add, M: c.M.add }, bi) + both({ P: c.P.grey, M: c.M.grey }, bi)) * kP;
         const label = `${monthShort(FB.busy.k)}: ${fpl(FB.busy.n, 'post', 'posts')}`;
         const right = x + 30 + textW(label, F13) < W - 4;
         const ty = yP + 18;
@@ -15032,7 +15113,7 @@
     files: (list) => fbiUseFiles(Array.from(list || [])),
     state: () => ({
       open: FB.open, kind: FB.kind, step: FB.step, state: FB.state, mode: FB.mode || '', from: FB.records ? monthArg(FB.from) : '', to: FB.records ? monthArg(FB.to) : '',
-      calc: FB.calc ? { posts: FB.calc.posts, media: FB.calc.media, photos: FB.calc.photos, videos: FB.calc.videos, days: FB.calc.days, already: FB.calc.already, failed: FB.calc.failed, absent: FB.calc.absent, chosen: FB.calc.chosen, fix: FB.calc.fix, fixFiles: FB.calc.fixFiles } : null,
+      calc: FB.calc ? { add: { ...FB.calc.add }, posts: FB.calc.posts, media: FB.calc.media, photos: FB.calc.photos, videos: FB.calc.videos, days: FB.calc.days, already: FB.calc.already, failed: FB.calc.failed, absent: FB.calc.absent, chosen: FB.calc.chosen, fix: FB.calc.fix, fixFiles: FB.calc.fixFiles } : null,
       undo: FB.step === 'done' && fbiCanUndo(),
       view: { ...S.view },
     }),

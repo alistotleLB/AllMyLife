@@ -116,7 +116,11 @@ async function check({ shots = null } = {}) {
     expect(/Read .* in (under a second|[\d.]+ seconds): \d+ posts from March 2019 to May 2019/.test(await text('#fbiSub')), `the read line is “${await text('#fbiSub')}”`);
     expect(await b.ev(`(() => { const c = document.querySelector('#fbDrawer .fbi-code'); return c.textContent.includes('…') && c.title.startsWith('facebook-maya-okafor-2025-made-up'); })()`), 'the long folder name is not cut in the middle with the full name on hover');
     const lanesText = await text('#lanes');
-    expect(lanesText.includes('Facebook posts') && lanesText.includes('Preview') && lanesText.includes(`${def} to add`), 'the preview layers (Facebook posts, Preview, N to add) are not on the timeline');
+    // Each preview layer counts what is drawn on it: posts with words only on the posts layer; posts with
+    // pictures and pictures in no post on the photos layer.
+    const toAdd = async () => b.ev(`[...document.querySelectorAll('#lanes text')].map((t) => t.textContent).filter((t) => / to add$/.test(t))`);
+    const counts = (c) => [`${c.add.posts} to add`, `${c.add.photos} to add`].join();
+    expect(lanesText.includes('Facebook posts') && lanesText.includes('Preview') && (await toAdd()).join() === counts(s1.calc) && s1.calc.add.posts + s1.calc.add.photos === def + s1.calc.media && s1.calc.add.photos > s1.calc.media, `the preview layers (Facebook posts, Preview, N to add) are not on the timeline: ${JSON.stringify([await toAdd(), s1.calc])}`);
     expect(await b.ev(`document.querySelectorAll('#lanes .fbi-c-add').length > 3`), 'the preview has no hatched month columns');
     const view1 = s1.view;
     expect(view1.start !== view0.start && new Date(view1.start).getUTCFullYear() <= 2019 && new Date(view1.end).getUTCFullYear() >= 2019, 'the view did not move to the backup’s months');
@@ -127,9 +131,14 @@ async function check({ shots = null } = {}) {
     await b.click('#fbDrawer .fbi-kind:has(input[value="link"])');
     const s2 = await st();
     expect(s2.calc.posts === def - byCat.link && (await text('#fbiBigN')) === String(def - byCat.link), `unticking “Links you shared” gave ${s2.calc.posts} posts (expected ${def - byCat.link})`);
-    expect((await text('#lanes')).includes(`${def - byCat.link} to add`), 'the preview layer’s count did not follow the untick');
+    expect((await toAdd()).join() === counts(s2.calc) && s2.calc.add.posts + s2.calc.add.photos === def - byCat.link + s2.calc.media, `the preview layers' counts did not follow the untick: ${JSON.stringify([await toAdd(), s2.calc])}`);
     expect(await b.ev(`document.querySelectorAll('#lanes .fbi-c-out').length > 0`), 'the unticked posts are not drawn as grey columns');
     expect((await b.ev(`document.querySelectorAll('#lanes .fbi-c-add').length`)) <= hatchBefore, 'the preview did not change');
+    // Photo posts unticked: their album copies come in as loose photos, and the preview draws them.
+    await b.click('#fbDrawer .fbi-kind:has(input[value="photos"])');
+    const s2b = await st();
+    expect(s2b.calc.media > s2.calc.media && s2b.calc.add.posts + s2b.calc.add.photos === s2b.calc.posts + s2b.calc.media && (await toAdd()).join() === counts(s2b.calc), `with photo posts unticked, the photos layer should draw their album copies: ${JSON.stringify([await toAdd(), s2b.calc])}`);
+    await b.click('#fbDrawer .fbi-kind:has(input[value="photos"])');
 
     // A range: the From month in its box, then the edge on the timeline with the keyboard.
     await b.ev(`(() => { const m = document.querySelector('#fbiFromM'); m.value = '3'; m.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);

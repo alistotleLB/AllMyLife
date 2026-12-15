@@ -861,21 +861,25 @@ async function safety() {
   const bad = (n) => `x${n}"><img src=x onerror="window.__xss=(window.__xss||[]).concat('${n}')">`;
   const dir = tmpDir('safety');
   const lid = bad('layer');
+  const odd = '__ODD__';
   fs.writeFileSync(path.join(dir, 'lifeline.json'), JSON.stringify({
     app: 'LifeLine', version: 2, updatedAt: 5,
     settings: { name: 'Sample', birth: '1990', theme: 'auto', tourDone: true, seenVersion: VERSION },
-    layers: [{ id: lid, name: 'Life', color: '#336699', kind: 'moment' }, { id: 'l2', name: 'Work', color: '#2aa7bf', kind: 'period' }],
-    colors: [{ id: bad('color'), name: 'Code', hex: '#e05577' }],
-    chapters: [{ id: bad('chapter'), name: 'School', start: '2005', end: '2010', color: '#7b62e0' }],
-    people: [{ id: bad('person'), name: 'Sam' }],
+    layers: [{ id: lid, name: 'Life', color: '#336699', kind: 'moment' }, { id: 'l2', name: 'Work', color: '#2aa7bf', kind: 'period' }, { id: 'l3', name: odd, icon: odd, glyph: odd, from: odd, size: odd, color: '#555555', kind: 'moment' }],
+    colors: [{ id: bad('color'), name: 'Code', hex: '#e05577' }, { id: 'c2', name: odd, hex: '#123456' }],
+    chapters: [{ id: bad('chapter'), name: 'School', start: '2005', end: '2010', color: '#7b62e0' }, { id: 'ch2', name: odd, start: '2011', end: odd, notes: odd }],
+    people: [{ id: bad('person'), name: 'Sam' }, { id: 'pp2', name: odd }],
     events: [
       { id: bad('event'), layerId: lid, title: 'Hello', start: '2010-05-01', colorId: bad('color'), people: [bad('person')] },
       { id: 'twin', layerId: 'l2', title: 'First twin', start: '2012-01-01', end: '2013-01-01' },
       { id: 'twin', layerId: 'l2', title: 'Second twin', start: '2014-01-01', end: '2015-01-01' },
       { id: 'bad-month', layerId: 'l2', title: 'Month 13', start: '2020-13' },
       { id: 'tiny-year', layerId: 'l2', title: 'Year 50', start: '0050' },
+      // Values String() or Number() can't turn into text (an object with a null toString): read as empty.
+      { id: 'odd', layerId: 'l3', title: odd, notes: odd, degree: odd, start: odd, end: odd, tags: [odd], photos: [{ id: 'p1', file: odd, thumb: odd, w: odd }], videos: [{ id: 'v1', file: odd }], links: [{ url: odd, label: odd }], place: { name: odd, lat: odd, lon: odd, cc: odd } },
+      { id: 'odd2', layerId: 'l3', title: 'Odd values', start: '2016-03-01', notes: odd, degree: odd, place: { name: 'Lagos', lat: odd, lon: 3.4, cc: odd } },
     ],
-  }));
+  }).replace(/"__ODD__"/g, '{"toString":null,"valueOf":null}'));
   let b = await browser.open({ dataDir: dir, width: 1400, height: 900 });
   try {
     await b.waitFor(`document.querySelectorAll('#lanes [data-ev]').length >= 3`, 8000).catch(() => { throw new Error('the timeline did not draw'); });
@@ -887,6 +891,8 @@ async function safety() {
     expect(twins === 1, `a repeated id was kept (${twins} memories have it)`);
     const labels = await b.ev(`document.querySelector('#lanes').textContent`);
     expect(!/undefined/.test(labels), 'a bad date was drawn as "undefined"');
+    const oddEv = await b.ev(`(() => { const d = __lifelineUndo.data(); const e = d.events.find((x) => x.id === 'odd2'); return { title: e.title, notes: e.notes, degree: e.degree, place: e.place, layer: d.layers.find((l) => l.id === 'l3').name, untitled: (d.events.find((x) => x.id === 'odd') || {}).title, drawn: !!document.querySelector('#lanes [data-ev="odd2"]') }; })()`);
+    expect(oddEv.title === 'Odd values' && oddEv.notes === '' && oddEv.degree === undefined && oddEv.place && oddEv.place.name === 'Lagos' && oddEv.place.lat === null && oddEv.place.cc === '' && oddEv.layer === 'Layer' && oddEv.untitled === 'Untitled' && oddEv.drawn, `values that can't be text were not read as empty: ${JSON.stringify(oddEv)}`);
     // The first change saves normally: a numeric stamp is not "changed in another window".
     await b.click('#lanes .lane-hide');
     await browser.sleep(900);
@@ -1492,6 +1498,26 @@ async function memFormCheck() {
     const cf = await b.ev(`(() => { const f = document.querySelector('.ev-form'); return { color: f.querySelector('.color-field').hidden, layer: !!f.querySelector('[data-layer-btn]'), head: f.querySelector('h3').textContent }; })()`);
     expect(cf.color && !cf.layer && /country/.test(cf.head) && !st.chips.includes('Place'), `a country's form: ${JSON.stringify({ ...cf, chips: st.chips })}`);
     await b.key('Escape');
+    // 9. An end typed (or "Still going on" ticked) on a period layer stays when a moment layer is picked after.
+    const pickLayer = (id) => b.ev(`(() => { const l = document.querySelector('.ev-form [name="layer"]'); l.value = '${id}'; l.dispatchEvent(new Event('change', { bubbles: true })); return document.querySelector('.ev-form').dataset.kind; })()`);
+    for (const [title, how] of [['Worked at the docks', 'end'], ['Learning the cello', 'ongoing']]) {
+      await b.waitFor(`!document.querySelector('#popover form.ev-form')`, 3000).catch(() => {});
+      await open('#addBtn');
+      expect((await pickLayer('l_work')) === 'period', 'a new memory on a period layer did not become a period');
+      await b.click('.ev-form [name="title"]');
+      await b.type(title);
+      await b.click('.ev-form [name="sy"]');
+      await b.type('2016');
+      if (how === 'end') {
+        await b.click('.ev-form [name="ey"]');
+        await b.type('2018');
+      } else await b.click('.ev-form [name="ongoing"]');
+      const kind = await pickLayer('l_hobby');
+      st = await b.ev(look);
+      expect(kind === 'period' && st.until, `picking a moment layer after ${how === 'end' ? 'typing an end' : 'ticking Still going on'} hid Until: ${JSON.stringify(st)}`);
+      await waitSavedFile(dir, (d) => d.events.some((e) => e.title === title && e.layerId === 'l_hobby' && (how === 'end' ? String(e.end).startsWith('2018') : e.ongoing === true)), `${title} on Hobbies, still a period`);
+      await b.key('Escape');
+    }
   }, { tweak });
 }
 
@@ -3137,6 +3163,16 @@ async function scrubCheck() {
     expect(Math.abs(s.x - (r.x2 - r.tl)) < 2, `the line sits at ${s.x}, not where the mouse let go (${r.x2 - r.tl})`);
     expect(Math.abs((await b.ev(`(__lifelineScrub.to('2010-01-01'), __lifelineScrub.state().x)`)) - x2010) < 1, 'dragging along the ruler also moved the timeline');
     expect(!(await b.ev(`document.body.classList.contains('scrubbing')`)), 'the page still looks mid-scrub after letting go');
+    // A quick flick: let go before the next frame, and the line still ends where the mouse let go.
+    const flick = await b.ev(`(() => {
+      const k = document.querySelector('#scrubKnob').getBoundingClientRect();
+      const x0 = k.left + k.width / 2;
+      const x1 = ${r.x1};
+      document.querySelector('#scrubKnob').dispatchEvent(new PointerEvent('pointerdown', { clientX: x0, clientY: k.top + k.height / 2, button: 0, buttons: 1, pointerType: 'mouse', bubbles: true }));
+      window.dispatchEvent(new PointerEvent('pointerup', { clientX: x1, clientY: k.top + k.height / 2, button: 0, buttons: 0, pointerType: 'mouse', bubbles: true }));
+      return __lifelineScrub.state().x;
+    })()`);
+    expect(Math.abs(flick - (r.x1 - r.tl)) < 2, `after a quick flick the line sits at ${flick}, not where the mouse let go (${r.x1 - r.tl})`);
     const card = await b.ev(`(() => { const c = document.querySelector('#scrubCard').getBoundingClientRect(); const t = document.querySelector('#timeline').getBoundingClientRect(); return { l: c.left - t.left, r: c.right - t.left, w: t.width, top: c.top, bottom: c.bottom, h: innerHeight }; })()`);
     expect(card.l >= 0 && card.r <= card.w && card.bottom <= card.h, `the card is off the timeline: ${JSON.stringify(card)}`);
 
@@ -3183,6 +3219,14 @@ async function scrubCheck() {
     expect((await st()).date === '2012-04-02', `Shift + ← on the knob went to ${(await st()).date}`);
     const vt = await b.ev(`document.querySelector('#scrubKnob').getAttribute('aria-valuetext')`);
     expect(/Age 22/.test(vt) && /2 April 2012/.test(vt), `the knob reads out "${vt}"`);
+    // A step keeps the day, or lands on the last day of a shorter month (never the 28th of every month).
+    for (const [from, key, shift, want] of [['2013-12-31', 'ArrowRight', true, '2014-12-31'], ['2013-01-31', 'ArrowRight', false, '2013-02-28'], ['2012-01-31', 'ArrowRight', false, '2012-02-29'], ['2013-05-31', 'ArrowLeft', false, '2013-04-30'], ['2012-02-29', 'PageDown', false, '2013-02-28']]) {
+      await open(from);
+      await b.ev(`document.querySelector('#scrubKnob').focus(); 1`);
+      await b.key(key, shift ? { shift: true } : {});
+      const got = (await st()).date;
+      expect(got === want, `${shift ? 'Shift + ' : ''}${key} on the knob from ${from} went to ${got}, not ${want}`);
+    }
     await b.key('Escape');
     expect(!(await st()).open && (await b.ev(`document.querySelector('#scrub').hidden`)), 'Esc did not close the scrubber');
     await b.click('#menuBtn');

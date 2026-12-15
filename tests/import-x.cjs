@@ -270,6 +270,13 @@ async function check({ shots = null } = {}) {
     expect(lanes.includes('X posts') && lanes.includes('X photos'), `the preview layers are not X posts and X photos: ${lanes}`);
     const lay0 = await b.ev(`[...document.querySelectorAll('#fbDrawer [data-fbi^="lay-"]')].map((x) => x.textContent + ':' + x.getAttribute('aria-checked')).join('|')`);
     expect(lay0 === 'Own layers:true|Shared with Facebook:false|One layer:false' && /^On X posts and X photos\. Change it any time in Settings\.$/.test(await text('#fbiLayS')), `the layers choice: ${lay0} / ${await text('#fbiLayS')}`);
+    // The photos layer counts the posts with photos drawn on it; One layer draws one layer.
+    const toAdd = () => b.ev(`[...document.querySelectorAll('#lanes text')].map((t) => t.textContent).filter((t) => / to add$|^Preview$/.test(t))`);
+    const add = (await st()).calc.add;
+    expect(add.photos > 0 && add.posts + add.photos === 8 && (await toAdd()).join() === `Preview,${add.posts} to add,Preview,${add.photos} to add`, `the preview layers' counts: ${JSON.stringify([await toAdd(), add])}`);
+    await b.click('#fbDrawer [data-fbi="lay-one"]');
+    expect((await toAdd()).join() === 'Preview,8 to add', `One layer should preview one layer: ${JSON.stringify(await toAdd())}`);
+    await b.click('#fbDrawer [data-fbi="lay-own"]');
     await shot('x-03-choose');
 
     // Import, Done, the day sheet, then Undo takes it all back.

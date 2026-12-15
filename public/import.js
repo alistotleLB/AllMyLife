@@ -978,6 +978,17 @@
   // shared: the mode (as regroup). evs: only these memories (default: all). ctx: { uid(), now() }.
   // Returns { posts, made, removed, layers }: posts moved, days made, days removed, layers made; and,
   // not enumerable, days: the memories it changed or made that are still there.
+  // The layers imported days live on (as regroup's homes): marked, or with a platform's or shared name.
+  function importedLayerIds(data, mode) {
+    const layers = Array.isArray(data.layers) ? data.layers : [];
+    const imported = new Set(layers.filter((l) => l && (l.from || isDefaultName(l.name))).map((l) => l.id));
+    // A file from before layers were marked (1.10.0): also the posts layer findLayer picks (as regroup).
+    if (!layers.some((l) => l && l.from)) for (const k of Object.keys(PLATFORMS)) {
+      const l = findLayer(data, k, 'posts', mode);
+      if (l) imported.add(l.id);
+    }
+    return imported;
+  }
   function sortPhotoPosts(data, shared, ctx, evs) {
     const mode = modeOf(shared);
     const res = { posts: 0, made: 0, removed: 0, layers: 0 };
@@ -988,13 +999,7 @@
       const k = `${src.kind}|${homeSlot(src)}|${src.day}`;
       if (!homes.has(k)) homes.set(k, ev);
     }
-    const layers = Array.isArray(data.layers) ? data.layers : [];
-    const imported = new Set(layers.filter((l) => l && (l.from || isDefaultName(l.name))).map((l) => l.id));
-    // A file from before layers were marked (1.10.0): also the posts layer findLayer picks (as regroup).
-    if (!layers.some((l) => l && l.from)) for (const k of Object.keys(PLATFORMS)) {
-      const l = findLayer(data, k, 'posts', mode);
-      if (l) imported.add(l.id);
-    }
+    const imported = importedLayerIds(data, mode);
     const alive = new Set(data.events);
     const dropped = new Set(); // days left empty: taken out once, at the end
     const linked = linkedIds(data.events);
@@ -1087,6 +1092,77 @@
       }
     }
     if (dropped.size) data.events = data.events.filter((x) => !dropped.has(x)); // once: one filter per day took seconds on a large timeline
+    Object.defineProperty(res, 'days', { value: [...changed.keys()].filter((ev) => !dropped.has(ev)) });
+    return res;
+  }
+  // The other way (Edit post took a post's last picture or video): posts with no picture left on a
+  // day of posts with pictures go back to the same platform's posts day on that date, made on its posts
+  // layer when there is none. As sortPhotoPosts: only days on imported layers, a full posts day takes
+  // no more, and a day left with nothing of yours goes. evs: only these days. Returns { posts, made,
+  // removed, layers }, and, not enumerable, days: the memories it changed or made that are still there.
+  function unsortPhotoPosts(data, shared, ctx, evs) {
+    const mode = modeOf(shared);
+    const res = { posts: 0, made: 0, removed: 0, layers: 0 };
+    const imported = importedLayerIds(data, mode);
+    const linked = linkedIds(data.events);
+    const changed = new Map(); // memory → its words and title before
+    const peek = (ev) => {
+      if (!changed.has(ev)) changed.set(ev, { notes: mirror(ev), title: autoTitle(ev) });
+      return ev;
+    };
+    for (const ev of [...evs]) {
+      const src = ev && ev.source;
+      if (!src || !isPlatform(src.kind) || homeSlot(src) !== 'pics' || !Array.isArray(ev.posts) || !data.events.includes(ev) || !imported.has(ev.layerId)) continue;
+      const going = ev.posts.filter((p) => !hasPics(p));
+      if (!going.length) continue;
+      let to = data.events.find((x) => x && x.source && x.source.kind === src.kind && homeSlot(x.source) === 'posts' && x.source.day === src.day);
+      if (!to) {
+        let layer = findLayer(data, src.kind, 'posts', mode);
+        if (!layer) {
+          layer = newLayer(src.kind, 'posts', mode, ctx.uid);
+          const at = data.layers.findIndex((l) => l.id === ev.layerId);
+          data.layers.splice(at < 0 ? data.layers.length : at, 0, layer);
+          res.layers++;
+        } else {
+          layer.name = nameFor(layer, src.kind, 'posts', mode);
+          if (!layer.from) layer.from = markOf(src.kind, 'posts', mode);
+        }
+        const now = ctx.now();
+        to = {
+          id: ctx.uid(), layerId: layer.id, title: '', start: ev.start, end: '', ongoing: false, approx: false, locked: false, colorId: null, hex: null, notes: '',
+          photos: [], cover: null, noCover: false, links: [], people: [], tags: Array.isArray(ev.tags) ? ev.tags.slice(0, 1) : [], related: [], place: null, createdAt: now, updatedAt: now,
+          source: { kind: src.kind, part: 'posts', day: src.day }, posts: [],
+        };
+        data.events.push(to);
+        changed.set(to, { notes: '', title: '' });
+        res.made++;
+      } else peek(to);
+      peek(ev);
+      if (!Array.isArray(to.posts)) to.posts = [];
+      const used = new Set(to.posts.map((x) => x.id));
+      const moved = new Set();
+      for (const p of going) {
+        if (to.posts.length >= MAX_DAY_POSTS) break;
+        to.posts.push({ ...p, id: freeId('p', used) });
+        moved.add(p);
+        res.posts++;
+      }
+      to.posts.sort(byTime);
+      ev.posts = ev.posts.filter((p) => !moved.has(p));
+    }
+    const now = changed.size ? ctx.now() : '';
+    const dropped = new Set();
+    for (const [ev, before] of changed) {
+      const own = ev.notes && ev.notes !== before.notes;
+      if (!own) ev.notes = mirror(ev);
+      if (!ev.title || ev.title === before.title) ev.title = autoTitle(ev);
+      ev.updatedAt = now;
+      if (leftEmpty(ev, before, own, linked)) {
+        dropped.add(ev);
+        res.removed++;
+      }
+    }
+    if (dropped.size) data.events = data.events.filter((x) => !dropped.has(x));
     Object.defineProperty(res, 'days', { value: [...changed.keys()].filter((ev) => !dropped.has(ev)) });
     return res;
   }
@@ -1370,7 +1446,7 @@
 
   window.LLImport = {
     PLATFORMS, platform, kindOf, SHARED_LAYERS,
-    findLayer, layerNames, regroup, sortPhotoPosts, modeOf, markOf, partOf, homeSlot, hasPics,
+    findLayer, layerNames, regroup, sortPhotoPosts, unsortPhotoPosts, modeOf, markOf, partOf, homeSlot, hasPics,
     MAX_JSON, MAX_VIDEO, MAX_PHOTO, MAX_DAY_POSTS, MAX_DAY_VIDEOS,
     folderSource, devSource, memorySource,
     sniff, mediaId, poster, putVideo,

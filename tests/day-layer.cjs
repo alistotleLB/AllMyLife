@@ -112,7 +112,15 @@ function seed(dir) {
   const L = (id, name, color, glyph) => ({ id, name, icon: '', glyph, color, kind: 'moment', places: '', size: 32, hidden: false, folded: false, locked: false });
   demo.layers.push(L('fbp', 'Facebook posts', '#5468c4', ''), L('fbm', 'Facebook photos', '#1d7f97', 'camera'));
   const days = makeDays({ posts: 'fbp', media: 'fbm', photo: (i) => PHOTO_STEMS[i % PHOTO_STEMS.length], poster: 'fbdlposter1' });
-  demo.events = demo.events.concat(days);
+  // 18 June 2016 on the posts layer: a Facebook day, one of your own memories, then an Instagram day,
+  // saved in that order. The two imported days are still one mark.
+  const D = '2016-06-18';
+  const mixed = [
+    { id: 'c2fb', layerId: 'fbp', title: '', start: D, end: '', photos: [], links: [], notes: '', tags: ['Facebook'], source: { kind: 'facebook', part: 'posts', day: D }, posts: [{ id: 'p1', key: '', time: `${D}T09:00:00`, cat: 'status', title: '', text: 'Midsummer on Facebook' }] },
+    { id: 'c2own', layerId: 'fbp', title: 'Picnic in the park', start: D, end: '', photos: [], links: [], notes: '', tags: [] },
+    { id: 'c2ig', layerId: 'fbp', title: '', start: D, end: '', photos: [], links: [], notes: '', tags: ['Instagram'], source: { kind: 'instagram', part: 'posts', day: D }, posts: [{ id: 'p1', key: '', time: `${D}T10:00:00`, cat: 'post', title: '', text: 'Midsummer on Instagram' }] },
+  ];
+  demo.events = demo.events.concat(days.filter((e) => !(e.layerId === 'fbp' && e.start === D)), mixed);
   fs.writeFileSync(path.join(dir, 'lifeline.json'), JSON.stringify(demo));
   return days;
 }
@@ -160,7 +168,15 @@ async function check({ log = true, shots = null } = {}) {
     expect(mt === `Dec 2014${decPosts} posts on ${dec.length} days`, `hovering December 2014 should say "Dec 2014 · ${decPosts} posts on ${dec.length} days"; it says "${mt}"`);
     await b.hover(await into(`#lanes [data-dl="fbm"][data-dlm="${K}"]`));
     await sleep(150);
-    expect(/^Dec 2014\d+ photos and 1 video on \d+ days$/.test(await tipText()), `the photos layer's month should count photos: "${await tipText()}"`);
+    // A date with a day of posts with pictures and a photos day is one day (one mark), not two.
+    const decM = days.filter((e) => e.layerId === 'fbm' && e.start.startsWith('2014-12'));
+    const decDates = new Set(decM.map((e) => e.start)).size;
+    const decPh = decM.reduce((n, e) => n + e.photos.length, 0);
+    expect(decDates < decM.length, 'the made-up December 2014 should have a date with two days on the photos layer');
+    expect((await tipText()) === `Dec 2014${decPh} photos and 1 video on ${decDates} days`, `the photos layer's month should say "${decPh} photos and 1 video on ${decDates} days": "${await tipText()}"`);
+    // Imported days on one date are one mark, whatever order they were saved in.
+    const c2 = (await b.ev(`__lifelineDayLayer.marks('fbp')`)).filter((m) => m.some((id) => id.startsWith('c2')));
+    expect(c2.length === 2 && c2.some((m) => m.length === 2 && m.includes('c2fb') && m.includes('c2ig')) && c2.some((m) => m.join() === 'c2own'), `18 June 2016 should be one mark for its Facebook and Instagram days and one for the picnic: ${JSON.stringify(c2)}`);
 
     // Search fades the months that don't match.
     const search = (q) => b.ev(`(() => { const i = document.querySelector('#search'); i.value = ${JSON.stringify(q)}; i.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);

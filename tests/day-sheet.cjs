@@ -442,6 +442,51 @@ async function sheet() {
     await sleep(300);
     expect(await b.ev(`__lifelineUndo.data().events.find((e) => e.id === 'd17').posts.length === 1`), 'Undo did not bring back the post of 17 December');
 
+    // Edit post moves a post that lost its last picture to the posts day, and back to the photos layer
+    // when it gains one, in the same Undo step; the form and the sheet follow the post.
+    const where = `(() => { const d = __lifelineUndo.data(); const at = d.events.filter((e) => (e.posts || []).some((p) => p.time === '2014-12-13T11:40:00'));
+      const ev = at[0]; const p = ev && ev.posts.find((x) => x.time === '2014-12-13T11:40:00');
+      return { n: at.length, day: ev && ev.id, layer: ev && ev.layerId, pics: !!(ev && ev.source.pics), post: p && p.id, photos: ((p && p.photos) || []).join(), sheet: !document.querySelector('#daySheet').hidden && !!document.querySelector('#daySheet [data-post="' + (p && p.id) + '"]'),
+        form: (document.querySelector('#popover form.details-form h3') || {}).textContent || '' }; })()`;
+    await b.click('#lanes [data-ev="d13p"] .shape');
+    await sleep(200);
+    await tap('#daySheet [data-ds-post-edit="p2"]');
+    await b.waitFor(`!!document.querySelector('#popover form.details-form')`, 3000);
+    const steps1 = await b.ev('__lifelineUndo.steps().past');
+    for (const id of ['fbsamplea1', 'fbsamplec3']) {
+      await b.ev(`document.querySelector('#popover .ph[data-id="${id}"] [data-remove]').click(); 1`);
+      await sleep(300);
+    }
+    let w = await b.ev(where);
+    expect(w.n === 1 && w.day === 'd13' && w.layer === 'fbp' && !w.pics && w.photos === '' && w.sheet && w.form === 'Edit post', `a post that lost its last photo should move to 13 December's posts day, with the sheet and form on it: ${JSON.stringify(w)}`);
+    await b.key('Escape');
+    await sleep(250);
+    expect((await b.ev('__lifelineUndo.steps().past')) === steps1 + 1, 'taking the photos off and moving the post should be one Undo step');
+    await b.ev(`document.querySelector('#daySheet .ds-page').focus(); 1`);
+    await b.key('z', { ctrl: true });
+    await sleep(300);
+    w = await b.ev(where);
+    expect(w.n === 1 && w.day === 'd13p' && w.photos === 'fbsamplea1,fbsamplec3', `Undo should bring the post back to the photos layer with its photos: ${JSON.stringify(w)}`);
+    await b.key('y', { ctrl: true });
+    await sleep(300);
+    w = await b.ev(where);
+    expect(w.day === 'd13', `Redo should move the post again: ${JSON.stringify(w)}`);
+    // A photo added to it: back to the day of posts with pictures on the photos layer.
+    await b.click('#lanes [data-ev="d13"] .shape');
+    await sleep(200);
+    await tap(`#daySheet [data-ds-post-edit="${w.post}"]`);
+    await b.waitFor(`!!document.querySelector('#popover form.details-form')`, 3000);
+    await b.ev(`(async () => {
+      const c = document.createElement('canvas'); c.width = 64; c.height = 48; c.getContext('2d').fillRect(0, 0, 64, 48);
+      const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.8));
+      const t = new DataTransfer(); t.items.add(new File([blob], 'added.jpg', { type: 'image/jpeg' }));
+      const i = document.querySelector('#popover [data-file]'); i.files = t.files; i.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
+    await b.waitFor(`(() => { const w = ${where}; return w.pics && w.photos; })()`, 8000).catch(async () => { throw new Error(`a post that gained a photo did not move to the photos layer: ${JSON.stringify(await b.ev(where))}`); });
+    w = await b.ev(where);
+    expect(w.n === 1 && w.layer === 'fbm' && w.sheet && w.form === 'Edit post', `a post that gained a photo should sit on the photos layer's day, with the sheet and form on it: ${JSON.stringify(w)}`);
+    await b.key('Escape');
+    await sleep(250);
+
     // Nothing went wrong on the page.
     const errs = b.errors.filter((e) => !/favicon/i.test(e));
     expect(!errs.length, `the page logged errors: ${errs.slice(0, 3).join(' | ')}`);
