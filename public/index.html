@@ -68,6 +68,7 @@
           <button type="button" role="menuitem" data-act="music">Your music</button>
           <button type="button" role="menuitem" data-act="stats">Your life in numbers</button>
           <button type="button" role="menuitem" data-act="otd">On this day <kbd>T</kbd></button>
+          <button type="button" role="menuitem" data-act="scrub">Scrub through your life</button>
           <hr>
           <button type="button" role="menuitem" data-act="settings">Settings</button>
           <div class="menu-sub">
@@ -87,7 +88,7 @@
   <div class="layout">
     <main class="timeline" id="timeline">
       <div class="filter-bar" id="filterBar" hidden></div>
-      <div class="axis-wrap" id="axisWrap"><svg id="axis" aria-hidden="true"></svg></div>
+      <div class="axis-wrap" id="axisWrap" title="Drag along the years to see your age, your country and a post from then"><svg id="axis" aria-hidden="true"></svg></div>
       <div class="chapters-wrap" id="chaptersWrap"><svg id="chapters" aria-hidden="true"></svg></div>
       <div class="lanes-wrap" id="lanesWrap">
         <svg id="lanes" role="img" aria-label="Your life timeline"></svg>
@@ -108,6 +109,12 @@
         <button class="lens-menu" id="otdBtn" type="button" aria-pressed="false" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 6.5a1 1 0 0 1 1-1h11a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1zM3.5 9h13M7 3.5v3M13 3.5v3M10 11.2v3.2" /></svg>On this day<span class="pill" id="otdCount"></span></button>
       </div>
       <div class="overview-wrap" id="overviewWrap" title="Your whole life — click or drag to move around"><svg id="overview" aria-hidden="true"></svg></div>
+      <div class="scrub" id="scrub" hidden>
+        <div class="scrub-line" id="scrubLine"></div>
+        <div class="scrub-knob" id="scrubKnob" role="slider" tabindex="0" aria-label="A moment in your life" aria-valuemin="-62091" title="Drag along the years, or use ← →"></div>
+        <section class="scrub-card" id="scrubCard" aria-label="That moment in your life"></section>
+      </div>
+      <p class="sr-only" id="scrubLive" aria-live="polite"></p>
     </main>
     <aside class="day-sheet" id="daySheet" aria-labelledby="dsDate" hidden></aside>
     <aside class="day-sheet" id="otdPanel" aria-labelledby="otdTitle" hidden></aside>

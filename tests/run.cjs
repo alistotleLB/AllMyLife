@@ -6,7 +6,7 @@
  *   npm test -- --only server        one check (syntax, server, tidy, storage, missing, safety, undo, tour, flags,
  *                                    add, dates, drag, undokeys, unsaved, keyboard, view, focus, search, startover, backup,
  *                                    reader, media, import, daysheet, daylayer, importscreen, instagram, x, desktop, health, dblclick, card, photoimport,
- *                                    bigsave, songs, onthisday)
+ *                                    bigsave, songs, onthisday, scrub)
  *   node tests/import-reader.cjs     the Facebook reader, the media server and the import also run alone
  *   node tests/server-media.cjs      (import-flow.cjs --alone skips the part that needs the fixture)
  *   node tests/import-flow.cjs
@@ -2951,6 +2951,149 @@ async function backupCheck() {
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
 
+// ---------- Scrubber ----------
+// Dragging along the date ruler: the line and card follow the pointer (no panning), the age, the
+// country lived in (and a visit), one post from that month (a picture first, then words, then your
+// own memories with photos, then the nearest month within a year), Another post, the keyboard, Esc,
+// the ⋯ menu, opening the post, never past today, never a save or an Undo step, and its speed.
+function scrubSeed(d) {
+  const ev = (id, layerId, title, start, extra = {}) => ({ id, layerId, title, start, end: '', photos: [], links: [], notes: '', ...extra });
+  const ph = (id) => ({ id, file: `scrub${id}.jpg`, thumb: `scrub${id}.thumb.jpg`, w: 400, h: 300 }); // names only: no file is needed
+  const day = (id, layerId, kind, date, posts, media = {}) => ev(id, layerId, `A day from ${kind}`, date, { source: { kind, part: 'posts', day: date }, posts, ...media });
+  d.settings.photoPosts = true; // posts with pictures already sit on the photos layer (no start-up move)
+  d.layers.push({ id: 'l_ig', name: 'Instagram photos', color: '#c13584', kind: 'moment' });
+  d.layers.push({ id: 'l_fbp', name: 'Facebook posts', color: '#6b7fd7', kind: 'moment' });
+  d.layers.push({ id: 'l_hid', name: 'Hidden things', color: '#888888', kind: 'moment', hidden: true });
+  d.events.push(
+    // March 2013: three posts with photos (on two days) and one with words only.
+    day('s_ig1', 'l_ig', 'instagram', '2013-02-28', [{ id: 'sp1', time: '2013-02-28T14:00:00', text: 'First proper spring day on Peckham Rye.', photos: ['sph1'] }], { photos: [ph('sph1')] }),
+    day('s_ig2', 'l_ig', 'instagram', '2013-03-09', [{ id: 'sp2', time: '2013-03-09T10:00:00', text: 'Market morning', photos: ['sph2'] }, { id: 'sp3', time: '2013-03-09T18:00:00', text: 'Dinner at Tobi’s', photos: ['sph3'] }], { photos: [ph('sph2'), ph('sph3')] }),
+    day('s_ig3', 'l_ig', 'instagram', '2013-03-22', [{ id: 'sp4', time: '2013-03-22T12:00:00', text: 'Reading at the library', photos: ['sph4'] }], { photos: [ph('sph4')] }),
+    day('s_fb1', 'l_fbp', 'facebook', '2013-03-15', [{ id: 'sp5', time: '2013-03-15T09:00:00', text: 'Words only in March' }]),
+    // June 2014: words only.
+    day('s_fb2', 'l_fbp', 'facebook', '2014-06-11', [{ id: 'sp6', time: '2014-06-11T09:00:00', text: 'World Cup starts tomorrow' }]),
+    // July 2012: a video.
+    day('s_vid', 'l_ig', 'instagram', '2012-07-04', [{ id: 'sp7', time: '2012-07-04T20:00:00', text: 'Fireworks', videos: ['sv1'] }], { videos: [{ id: 'sv1', file: 'scrubsv1.mp4', poster: 'scrubsv1.thumb.jpg', dur: 42, w: 640, h: 360 }] }),
+    // August 2016: no posts, one of your own memories with a photo (and a long period with photos, which never counts).
+    ev('s_own', 'l_hobby', 'Pottery class open day', '2016-08-20', { photos: [ph('sph9')], cover: 'sph9' }),
+    ev('s_long', 'l_hobby', 'Summer of pottery', '2016-06-01', { end: '2016-09-30', photos: [ph('sph10')] }),
+    // May 2011: a post on a hidden layer only.
+    day('s_hid', 'l_hid', 'facebook', '2011-05-05', [{ id: 'sp8', time: '2011-05-05T09:00:00', text: 'Hidden post', photos: ['sph11'] }], { photos: [ph('sph11')] }),
+  );
+}
+async function scrubCheck() {
+  await withDemo('scrub', async (b, dir) => {
+    const st = () => b.ev('__lifelineScrub.state()');
+    const open = async (date) => { await b.ev(`__lifelineScrub.open(${JSON.stringify(date)}); 1`); return st(); };
+    await b.ev('__lifelineUndo.save()');
+    const steps0 = await b.ev('__lifelineUndo.steps().past');
+    const stamp0 = await b.ev('__lifelineUndo.data().updatedAt');
+
+    // 1. A real drag along the ruler scrubs: the line ends where the mouse let go, and the view stays put.
+    const x2010 = (await open('2010-01-01')).x;
+    await b.ev('__lifelineScrub.close(); 1');
+    const r = await b.ev(`(() => { const a = document.querySelector('#axisWrap').getBoundingClientRect(); const t = document.querySelector('#timeline').getBoundingClientRect(); return { y: a.top + 20, x1: a.left + a.width * 0.35, x2: a.left + a.width * 0.6, tl: t.left }; })()`);
+    await b.drag({ x: r.x1, y: r.y }, { x: r.x2, y: r.y });
+    let s = await st();
+    expect(s.open, 'dragging along the ruler did not open the scrubber');
+    expect(Math.abs(s.x - (r.x2 - r.tl)) < 2, `the line sits at ${s.x}, not where the mouse let go (${r.x2 - r.tl})`);
+    expect(Math.abs((await b.ev(`(__lifelineScrub.to('2010-01-01'), __lifelineScrub.state().x)`)) - x2010) < 1, 'dragging along the ruler also moved the timeline');
+    expect(!(await b.ev(`document.body.classList.contains('scrubbing')`)), 'the page still looks mid-scrub after letting go');
+    const card = await b.ev(`(() => { const c = document.querySelector('#scrubCard').getBoundingClientRect(); const t = document.querySelector('#timeline').getBoundingClientRect(); return { l: c.left - t.left, r: c.right - t.left, w: t.width, top: c.top, bottom: c.bottom, h: innerHeight }; })()`);
+    expect(card.l >= 0 && card.r <= card.w && card.bottom <= card.h, `the card is off the timeline: ${JSON.stringify(card)}`);
+
+    // 2. Age, date, country, and a post with a picture from that month; the same pick while you stay in it.
+    s = await open('2013-03-02');
+    expect(/Age\s*22/.test(s.text) && /2 March 2013/.test(s.text), `2 March 2013 reads: ${s.text}`);
+    expect(/United Kingdom/.test(s.text) && /since Sep 2008/.test(s.text), `2 March 2013 should be in the United Kingdom since Sep 2008: ${s.text}`);
+    expect(s.pick && ['sp2', 'sp3', 'sp4'].includes(s.pick.post) && s.pick.n === 3 && !s.pick.near, `March 2013 should pick one of its 3 posts with pictures: ${JSON.stringify(s.pick)}`);
+    expect(await b.ev(`!!document.querySelector('#scrubCard .scrub-media img') && !!document.querySelector('#scrubCard .scrub-flag svg')`), 'the card shows no photo or no flag');
+    const first = s.pick.post;
+    expect((await b.ev(`(__lifelineScrub.to('2013-03-28'), __lifelineScrub.state().pick.post)`)) === first, 'the post changed while staying in the same month');
+    await b.click('#scrubCard [data-scrub-next]');
+    s = await st();
+    expect(s.pick.post !== first && s.pick.n === 3, `Another post kept ${first}`);
+    expect(/of 3 · From March 2013/.test(s.text), `the count line reads: ${s.text}`);
+    // A visit inside a longer stay; before birth; words only; your own memory; the nearest month; nothing.
+    s = await open('2015-04-10');
+    expect(/Visiting\s*Japan/.test(s.text) && /United Kingdom/.test(s.text), `10 April 2015 (a trip to Japan) reads: ${s.text}`);
+    s = await open('1989-06-01');
+    expect(/Before you were born/.test(s.text), `before the birthday the card reads: ${s.text}`);
+    s = await open('2014-06-20');
+    expect(s.pick && s.pick.post === 'sp6' && !(await b.ev(`!!document.querySelector('#scrubCard .scrub-media')`)), `June 2014 should show its words-only post: ${JSON.stringify(s.pick)}`);
+    s = await open('2012-07-10');
+    expect(s.pick && s.pick.post === 'sp7' && (await b.ev(`!!document.querySelector('#scrubCard .scrub-play')`)), 'July 2012 should show the video with its play mark');
+    s = await open('2016-08-02');
+    expect(s.pick && s.pick.own && s.pick.id === 's_own', `August 2016 should fall back to your own memory with a photo: ${JSON.stringify(s.pick)}`);
+    s = await open('2013-05-02');
+    expect(s.pick && s.pick.near && /Nearest: March 2013/.test(s.text), `May 2013 should offer the nearest month: ${s.text}`);
+    s = await open('1995-06-01');
+    expect(!s.pick && /Nothing posted within a year/.test(s.text), `1995 should have nothing: ${s.text}`);
+    s = await open('2011-05-10');
+    expect(!s.pick || s.pick.id !== 's_hid', 'a post on a hidden layer was picked');
+    // Never past today.
+    s = await open('2040-01-01');
+    const today = await b.ev(`(() => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })()`);
+    expect(s.date === today, `scrubbing into the future stopped on ${s.date}, not today (${today})`);
+
+    // 3. Keyboard: the knob is a slider (← → a month, Shift a year), Esc closes, ⋯ → Scrub through your life opens it.
+    await open('2013-03-02');
+    await b.ev(`document.querySelector('#scrubKnob').focus(); 1`);
+    await b.key('ArrowRight');
+    expect((await st()).date === '2013-04-02', `→ on the knob went to ${(await st()).date}`);
+    await b.key('ArrowLeft', { shift: true });
+    expect((await st()).date === '2012-04-02', `Shift + ← on the knob went to ${(await st()).date}`);
+    const vt = await b.ev(`document.querySelector('#scrubKnob').getAttribute('aria-valuetext')`);
+    expect(/Age 22/.test(vt) && /2 April 2012/.test(vt), `the knob reads out "${vt}"`);
+    await b.key('Escape');
+    expect(!(await st()).open && (await b.ev(`document.querySelector('#scrub').hidden`)), 'Esc did not close the scrubber');
+    await b.click('#menuBtn');
+    await b.click('#menu [data-act="scrub"]');
+    expect((await st()).open && (await b.ev(`document.activeElement.id`)) === 'scrubKnob', '⋯ → Scrub through your life did not open it with the keyboard on the knob');
+    await b.click('#scrubCard [data-scrub-close]');
+    expect(!(await st()).open, '× did not close the scrubber');
+
+    // 4. Opening the post opens its day in the day sheet.
+    await open('2014-06-20');
+    await b.click('#scrubCard [data-scrub-open]');
+    await b.waitFor(`!document.querySelector('#daySheet').hidden`, 3000).catch(() => { throw new Error('opening the post did not open its day'); });
+    expect(!(await st()).open, 'the scrubber stayed open over the day sheet');
+    await b.key('Escape');
+
+    // 5. Read-only: nothing above saved or added an Undo step.
+    await b.ev('__lifelineUndo.save()');
+    expect((await b.ev('__lifelineUndo.steps().past')) === steps0 && (await b.ev('__lifelineUndo.data().updatedAt')) === stamp0, 'scrubbing saved the timeline or added an Undo step');
+
+    // Pictures of the card in each state (npm test -- --only scrub --shots <folder>), with made-up photos.
+    if (SHOTS) {
+      const jpg = path.join(__dirname, 'fixtures', 'facebook-html', 'your_activity_across_facebook', 'posts', 'media', 'Lagosweekend_k3J9aQ', '53400011_10150000000000101.jpg');
+      fs.mkdirSync(path.join(dir, 'photos'), { recursive: true });
+      for (const n of ['sph1', 'sph2', 'sph3', 'sph4', 'sph9', 'sv1']) fs.copyFileSync(jpg, path.join(dir, 'photos', `scrub${n}.thumb.jpg`));
+      const shotAt = async (name, date) => { await b.ev(`(__lifelineScrub.close(), __lifelineScrub.open(${JSON.stringify(date)}), 1)`); await b.ev('new Promise((r) => setTimeout(r, 300))'); await b.shot(path.join(SHOTS, `scrub-${name}.png`)); };
+      await b.ev(`(__lifelineUndo.change((d) => { d.settings.theme = 'dark'; }, 'Theme'), 1)`);
+      await shotAt('01-photo', '2013-03-02');
+      await shotAt('02-video', '2012-07-10');
+      await shotAt('03-words', '2014-06-20');
+      await shotAt('04-own', '2016-08-02');
+      await shotAt('05-nothing', '1995-06-01');
+      await shotAt('06-visit', '2015-04-10');
+      await shotAt('07-before-birth', '1990-01-20');
+      await shotAt('08-flipped', '2025-06-01');
+      await b.ev(`(__lifelineUndo.change((d) => { d.settings.theme = 'light'; }, 'Theme'), 1)`);
+      await shotAt('09-light', '2013-03-02');
+      await b.setSize(900, 620);
+      await shotAt('10-small', '2013-03-02');
+      await b.setSize(1400, 900);
+      await b.ev('__lifelineScrub.close(); 1');
+    }
+
+    // 6. Speed: 6,000 imported days; moving the line across months stays quick.
+    await b.ev(`__lifelineUndo.change((d) => { for (let i = 0; i < 6000; i++) { const t = new Date(Date.UTC(2009, 0, 1) + i * 86400000); const day = t.toISOString().slice(0, 10); d.events.push({ id: 'many' + i, layerId: 'l_ig', title: 'Day', start: day, end: '', photos: [{ id: 'm' + i, file: 'many' + (100000 + i) + '.jpg', thumb: 'many' + (100000 + i) + '.thumb.jpg', w: 4, h: 3 }], links: [], notes: '', source: { kind: 'instagram', part: 'posts', day }, posts: [{ id: 'p1', time: day + 'T10:00:00', text: 'Post ' + i, photos: ['m' + i] }] }); } }, 'Add many'); 1`);
+    const ms = await b.ev(`(() => { __lifelineScrub.open('2009-01-01'); const t0 = performance.now(); for (let i = 0; i < 120; i++) __lifelineScrub.to(new Date(Date.UTC(2009, i, 15)).toISOString().slice(0, 10)); return (performance.now() - t0) / 120; })()`);
+    expect(ms < 15, `moving the line to a new month took ${ms.toFixed(1)} ms with 6,000 imported days`);
+  }, { tweak: scrubSeed, allowErrors: false });
+}
+
 (async () => {
   const checks = { syntax, server, tidy: tidyCheck, storage: storageCheck, missing, safety, undo: undoCheck, tour, flags, add: addFlow, dates: datesCheck, degree: degreeCheck, lanenames: laneNamesCheck, card: cardCheck, drag: dragFlow, undokeys: undoKeys, unsaved: unsavedFlow, keyboard: keyboardFlow, view: viewCheck, focus: focusFlow, search: searchFlow, startover: startOverFlow, backup: backupCheck,
     // The Facebook import: reader, video serving and the engine. Each module also runs alone.
@@ -2971,7 +3114,9 @@ async function backupCheck() {
     // Songs in memories: the search through the server (limits, stub), the form, Undo, the ISRC lookup, Your music.
     songs: () => require('./songs.cjs').check({ shots: SHOTS }),
     // On this day: what matches a day, the panel, its keys and ways in, and that it never saves.
-    onthisday: onThisDayCheck };
+    onthisday: onThisDayCheck,
+    // The scrubber: dragging along the ruler, the card's age, country and post, its keys, and that it never saves.
+    scrub: scrubCheck };
   for (const [name, fn] of Object.entries(checks)) {
     if (only && only !== name) continue;
     const t = Date.now();

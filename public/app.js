@@ -3165,6 +3165,7 @@
     placeOverviewTicks(W, L.g, t);
     $('#emptyState').hidden = L.lanes.length > 0;
     updateCursor();
+    placeScrub();
   }
   // Scrolling down a long timeline draws the next rows before they come into view.
   lanesWrap.addEventListener(
@@ -9043,6 +9044,366 @@
     multi: (ids) => setMulti(ids),
   };
 
+  // ═══════════════════════════════════════════════════════════ scrubber
+  // Drag along the date ruler (Direction C, "card on the line", 15 Dec 2026): a line follows the
+  // pointer through every layer, and a card beside it shows the age at that moment, the country you
+  // lived in (from the Country layer) and one post from then, picked at random from that month.
+  // Built only from the timeline, read-only: never commits, saves or adds an Undo step.
+  const scrubEl = $('#scrub');
+  const scrubLine = $('#scrubLine');
+  const scrubKnob = $('#scrubKnob');
+  const scrubCard = $('#scrubCard');
+  const scrubLive = $('#scrubLive');
+  const SC = { open: false, t: 0, seed: 1, shift: 0, html: '', live: '', drag: null, raf: 0, stamp: '', idx: null, opener: null };
+  const SCRUB_REACH = 12; // months either side to look for the nearest post
+  const SCRUB_TRIP = 92 * DAY; // a country this short is a visit, not where you lived
+  const SCRUB_IC = {
+    shuffle: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h2.6c1.6 0 2.6.7 3.5 2.1l1.8 3.8c.9 1.4 1.9 2.1 3.5 2.1H17M3 14h2.6c1 0 1.8-.3 2.4-.9M12 6.9c.6-.6 1.4-.9 2.4-.9H17M15 4l2 2-2 2M15 12l2 2-2 2"/></svg>',
+    play: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 5v10l8-5z"/></svg>',
+  };
+  const scrubMonthKey = (t) => {
+    const d = new Date(t);
+    return d.getUTCFullYear() * 12 + d.getUTCMonth();
+  };
+  const scrubMonth = (k) => `${MONTHS_LONG[k % 12]} ${Math.floor(k / 12)}`;
+  const scrubDay = (s) => {
+    const p = parseD(s);
+    return p && p.d ? `${p.d} ${MONTHS_LONG[p.m - 1]} ${p.y}` : fmtD(s);
+  };
+  function scrubHash(s) {
+    let h = 2166136261;
+    for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+    return h >>> 0;
+  }
+
+  // One pass over the memories: posts by month (with a photo or video, words only, and your own
+  // memories with photos as a last resort), and the Country layer's memories. Cached until a change.
+  function scrubIndex() {
+    const hid = S.data.layers.filter((l) => l.hidden).map((l) => l.id).join(',');
+    const stamp = `${S.data.updatedAt}|${S.data.events.length}|${hid}`;
+    if (SC.idx && SC.stamp === stamp) return SC.idx;
+    const months = new Map();
+    const bucket = (k) => {
+      if (!months.has(k)) months.set(k, { media: [], words: [], own: [] });
+      return months.get(k);
+    };
+    const countries = [];
+    for (const ev of S.data.events) {
+      if (!parseD(ev.start)) continue;
+      const layer = layerById(ev.layerId);
+      if (!layer) continue;
+      if (isCountryLayer(layer)) {
+        const ex = extent(ev);
+        countries.push({ ev, a: ex.a, b: ev.ongoing ? Infinity : ex.b });
+        continue;
+      }
+      if (layer.hidden) continue;
+      const photoBy = new Map((ev.photos || []).map((p) => [p.id, p]));
+      const videoBy = new Map((ev.videos || []).map((v) => [v.id, v]));
+      if (isSheetDay(ev)) {
+        const b = bucket(scrubMonthKey(dStart(ev.start)));
+        const posts = postsOf(ev);
+        for (const p of posts) {
+          const ph = (p.photos || []).map((id) => photoBy.get(id)).find(Boolean);
+          const vi = ph ? null : (p.videos || []).map((id) => videoBy.get(id)).find(Boolean);
+          const words = String(p.text || p.title || '').trim();
+          const item = { ev, post: p, photo: ph || null, video: vi || null, words, key: `${ev.id}/${p.id}` };
+          if (ph || (vi && vi.poster)) b.media.push(item);
+          else if (words) b.words.push(item);
+        }
+        // A photos day (album uploads) has pictures but no posts of its own.
+        if (!posts.length) {
+          for (const ph of ev.photos || []) b.media.push({ ev, post: null, photo: ph, video: null, words: String(ph.cap || '').trim(), key: `${ev.id}/${ph.id}` });
+          for (const vi of ev.videos || []) if (vi.poster) b.media.push({ ev, post: null, photo: null, video: vi, words: '', key: `${ev.id}/${vi.id}` });
+        }
+        continue;
+      }
+      // Your own memory with photos, if it happened within a month.
+      const ph = (ev.cover && photoBy.get(ev.cover)) || (ev.photos || [])[0];
+      if (!ph) continue;
+      const p = parseD(ev.start);
+      if (!p.m) continue;
+      const ex = extent(ev);
+      if (ex.b - ex.a > 31 * DAY) continue;
+      bucket(scrubMonthKey(ex.a)).own.push({ ev, post: null, photo: ph, video: null, words: ev.title, own: true, key: ev.id });
+    }
+    SC.idx = { months, countries };
+    SC.stamp = stamp;
+    return SC.idx;
+  }
+
+  // Where you lived at t: the longest Country memory covering it; a shorter one is a visit.
+  function scrubCountry(t) {
+    const here = scrubIndex().countries.filter((c) => c.a <= t && t < c.b).sort((p, q) => q.b - q.a - (p.b - p.a));
+    if (!here.length) return null;
+    const home = here[0];
+    const visit = here.length > 1 ? here[here.length - 1] : null;
+    return { home, visit: visit && visit.b - visit.a < home.b - home.a ? visit : null };
+  }
+
+  // One post from t's month (a photo or video first, then words, then your own memories with photos);
+  // with none, the nearest month within a year. The pick is random but stays put while you stay in
+  // the month, until Another post.
+  function scrubPick(t) {
+    const { months } = scrubIndex();
+    const k0 = scrubMonthKey(t);
+    for (let d = 0; d <= SCRUB_REACH; d++) {
+      for (const k of d ? [k0 - d, k0 + d] : [k0]) {
+        const b = months.get(k);
+        if (!b) continue;
+        const list = b.media.length ? b.media : b.words.length ? b.words : b.own;
+        if (!list.length) continue;
+        const i = (scrubHash(`${SC.seed}:${k}`) + SC.shift) % list.length;
+        return { item: list[i], i, n: list.length, k, near: d > 0 };
+      }
+    }
+    return null;
+  }
+
+  function scrubPlaceHtml(c, visit) {
+    const ev = c.ev;
+    const cc = flagCc(ev);
+    const flag = cc ? `<span class="scrub-flag"><svg viewBox="0 0 24 16" aria-hidden="true">${LLFlags.svg(cc, 24, 16)}</svg></span>` : '';
+    const p = parseD(ev.start);
+    const since = visit ? whenText(ev) : `since ${p.m ? `${MONTHS[p.m - 1]} ` : ''}${p.y}`;
+    return `<p class="scrub-place${visit ? ' visit' : ''}">${flag}<span class="scrub-pl" dir="auto">${visit ? 'Visiting ' : ''}<b>${esc(ev.title)}</b></span><span class="scrub-since">${esc(since)}</span></p>`;
+  }
+
+  function scrubPostHtml(pick) {
+    if (!pick) return `<p class="scrub-none">Nothing posted within a year of this.</p>`;
+    const { item } = pick;
+    const ev = item.ev;
+    const plat = item.own ? null : sheetPlatform(ev);
+    const pic = item.photo ? photoUrl(item.photo.thumb) : item.video && item.video.poster ? photoUrl(item.video.poster) : '';
+    const len = item.video ? clipLength(item.video.dur) : '';
+    const what = item.own ? `Open “${shortName(ev.title)}”` : `Open ${scrubDay(ev.start)} from ${plat ? plat.name : 'your timeline'}`;
+    const media = pic
+      ? `<button type="button" class="scrub-media" data-scrub-open aria-label="${esc(what)}"><img src="${pic}" alt="" draggable="false">${item.video ? `<span class="scrub-play">${SCRUB_IC.play}${len ? `<span>${len}</span>` : ''}</span>` : ''}</button>`
+      : '';
+    const from = item.own ? `<span class="scrub-layer" style="--c:${evColor(ev)}"></span>${esc(layerById(ev.layerId).name)}` : plat ? plat.svg : '';
+    const words = item.words ? `<button type="button" class="scrub-words" data-scrub-open${pic ? ' tabindex="-1"' : ` aria-label="${esc(what)}"`} dir="auto">${esc(item.words)}</button>` : '';
+    const where = pick.near ? `Nearest: ${scrubMonth(pick.k)}` : `From ${scrubMonth(pick.k)}`;
+    const count = pick.n > 1 ? `${pick.i + 1} of ${pick.n} · ${where}` : where;
+    const another = pick.n > 1 ? `<button type="button" class="scrub-next" data-scrub-next>${SCRUB_IC.shuffle}Another post</button>` : '';
+    return `${media}<p class="scrub-meta">${from}<span>${esc(item.own ? whenText(ev) : scrubDay(ev.start))}</span></p>${words}<div class="scrub-foot">${another}<span class="scrub-count">${esc(count)}</span></div>`;
+  }
+
+  function scrubCardHtml(t) {
+    const day = msToD(t, 'd');
+    const age = ageAt(t);
+    const born = birthMs();
+    const head =
+      born == null
+        ? `<p class="scrub-age"><b>${esc(scrubDay(day))}</b></p>`
+        : t < born
+          ? `<p class="scrub-age"><b class="pre">Before you were born</b></p><p class="scrub-date">${esc(scrubDay(day))}</p>`
+          : `<p class="scrub-age"><span>Age</span><b>${age}</b></p><p class="scrub-date">${esc(scrubDay(day))}</p>`;
+    const c = scrubCountry(t);
+    const place = c ? scrubPlaceHtml(c.home, c.home.b - c.home.a < SCRUB_TRIP) + (c.visit ? scrubPlaceHtml(c.visit, true) : '') : '';
+    const pick = scrubPick(t);
+    SC.pick = pick;
+    SC.live = [born == null || t < born ? '' : `Age ${age}`, scrubDay(day), c ? c.home.ev.title : '', pick && pick.item.words ? pick.item.words.slice(0, 80) : ''].filter(Boolean).join(', ');
+    return `<div class="scrub-head">${head}<button type="button" class="scrub-x" data-scrub-close aria-label="Close" title="Close (Esc)">×</button></div>${place}<div class="scrub-post">${scrubPostHtml(pick)}</div>`;
+  }
+
+  // The x of t on the timeline, in the timeline's own pixels (null when t is out of view).
+  function scrubX(t) {
+    const L = S.layout;
+    if (!L) return null;
+    const x = L.g + ((t - L.range.start) / L.span) * L.plotW;
+    return x >= L.g - 0.5 && x <= L.width + 0.5 ? x : null;
+  }
+  // The last moment you can scrub to: today (your life so far), never before 1800.
+  const scrubClamp = (t) => clamp(t, Date.UTC(1800, 0, 1), Math.max(Date.UTC(1800, 0, 1), dEnd(todayFileStamp()) - 1));
+
+  // Draws the line, the knob and the card for SC.t (called after every render while open).
+  function placeScrub() {
+    if (!SC.open || !S.layout) return;
+    const html = scrubCardHtml(SC.t);
+    if (html !== SC.html) {
+      const keep = scrubCard.contains(document.activeElement) && document.activeElement.hasAttribute('data-scrub-next');
+      scrubCard.innerHTML = html;
+      SC.html = html;
+      if (keep) ($('[data-scrub-next]', scrubCard) || scrubKnob).focus({ preventScroll: true });
+    }
+    const x = scrubX(SC.t);
+    scrubEl.classList.toggle('off', x == null);
+    if (x == null) return;
+    const tl = timelineEl.getBoundingClientRect();
+    const ax = axisWrap.getBoundingClientRect();
+    const lw = lanesWrap.getBoundingClientRect();
+    const top = ax.top - tl.top;
+    scrubLine.style.left = `${Math.round(x) - 1}px`;
+    scrubLine.style.top = `${top}px`;
+    scrubLine.style.height = `${Math.max(0, lw.top + lanesWrap.clientHeight - ax.top)}px`;
+    scrubKnob.style.left = `${Math.round(x)}px`;
+    scrubKnob.style.top = `${top + AXIS_H}px`;
+    // The card sits under the ruler beside the line, on whichever side has room.
+    const cw = scrubCard.offsetWidth || 300;
+    const room = tl.width - x - 18;
+    const flip = room < cw + 8 && x - 18 - cw >= 8;
+    const left = flip ? x - 16 - cw : Math.min(x + 16, tl.width - cw - 8);
+    const cTop = top + AXIS_H + 10;
+    scrubCard.style.left = `${Math.max(8, Math.round(left))}px`;
+    scrubCard.style.top = `${cTop}px`;
+    scrubCard.style.maxHeight = `${Math.max(160, tl.height - cTop - 10)}px`;
+    scrubCard.classList.toggle('flip', flip);
+    scrubKnob.setAttribute('aria-valuenow', String(Math.floor(SC.t / DAY)));
+    scrubKnob.setAttribute('aria-valuemax', String(Math.floor(scrubClamp(Infinity) / DAY)));
+    scrubKnob.setAttribute('aria-valuetext', SC.live);
+  }
+
+  function openScrub(t, { focus = false } = {}) {
+    if (!S.layout || T.on) return;
+    if (!SC.open) {
+      SC.seed = (Math.random() * 1e9) | 0;
+      SC.shift = 0;
+      SC.opener = document.activeElement;
+    }
+    SC.open = true;
+    SC.t = scrubClamp(t);
+    SC.html = '';
+    scrubEl.hidden = false;
+    hideTooltip();
+    placeScrub();
+    if (focus) scrubKnob.focus({ preventScroll: true });
+  }
+  function closeScrub({ restoreFocus = true } = {}) {
+    if (!SC.open) return;
+    SC.open = false;
+    SC.drag = null;
+    cancelAnimationFrame(SC.raf);
+    document.body.classList.remove('scrubbing');
+    scrubEl.hidden = true;
+    scrubCard.innerHTML = '';
+    SC.html = '';
+    const back = SC.opener;
+    SC.opener = null;
+    if (restoreFocus && (scrubEl.contains(document.activeElement) || document.activeElement === document.body) && back && back.isConnected && back.focus) back.focus({ preventScroll: true });
+  }
+  // Moves the moment to t; the view follows when it would leave the screen.
+  function scrubTo(t) {
+    SC.t = scrubClamp(t);
+    const span = S.view.end - S.view.start;
+    const pad = span * 0.04;
+    if (SC.t < S.view.start + pad) setView(SC.t - pad, SC.t - pad + span);
+    else if (SC.t > S.view.end - pad) setView(SC.t + pad - span, SC.t + pad);
+    placeScrub();
+    if (scrubLive.textContent !== SC.live) scrubLive.textContent = SC.live;
+  }
+  function scrubAtClient(cx) {
+    const L = S.layout;
+    const x = clamp(cx - timelineEl.getBoundingClientRect().left, L.g, L.width);
+    return tAtX(x);
+  }
+  // Pressing on the ruler (or the knob) starts a scrub; the card stays where you let go.
+  function startScrub(e) {
+    if (!S.layout) return;
+    e.preventDefault();
+    stopAnim();
+    hideTooltip();
+    S.cursorX = null;
+    updateCursor();
+    openScrub(scrubAtClient(e.clientX));
+    SC.drag = { cx: e.clientX };
+    document.body.classList.add('scrubbing');
+    cancelAnimationFrame(SC.raf);
+    SC.raf = requestAnimationFrame(scrubTick);
+  }
+  // Near either end of the timeline, it keeps travelling while you hold the line there.
+  function scrubTick() {
+    if (!SC.drag) return;
+    SC.raf = requestAnimationFrame(scrubTick);
+    const L = S.layout;
+    const x = SC.drag.cx - timelineEl.getBoundingClientRect().left;
+    const Z = 28;
+    let v = 0;
+    if (x < L.g + Z) v = -Math.min(1, (L.g + Z - x) / Z);
+    else if (x > L.width - Z) v = Math.min(1, (x - (L.width - Z)) / Z);
+    if (v) {
+      const span = S.view.end - S.view.start;
+      setView(S.view.start + v * Math.abs(v) * span * 0.012, S.view.end + v * Math.abs(v) * span * 0.012);
+    }
+    const t = scrubClamp(scrubAtClient(SC.drag.cx));
+    if (t !== SC.t) {
+      SC.t = t;
+      placeScrub();
+    }
+  }
+  function endScrubDrag() {
+    if (!SC.drag) return;
+    SC.drag = null;
+    cancelAnimationFrame(SC.raf);
+    document.body.classList.remove('scrubbing');
+    if (scrubLive.textContent !== SC.live) scrubLive.textContent = SC.live;
+  }
+  scrubKnob.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    startScrub(e);
+  });
+  // The knob is a slider: ← → a month (a day when zoomed in to days), Shift a year.
+  scrubKnob.addEventListener('keydown', (e) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const d = new Date(SC.t);
+    const y = d.getUTCFullYear();
+    const m = d.getUTCMonth();
+    const dd = d.getUTCDate();
+    let t = null;
+    const step = (dir) => {
+      if (e.shiftKey) return Date.UTC(y + dir, m, Math.min(dd, 28));
+      if (clickPrecision() === 'd') return SC.t + dir * DAY;
+      return Date.UTC(y, m + dir, Math.min(dd, 28));
+    };
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') t = step(-1);
+    else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') t = step(1);
+    else if (e.key === 'PageUp') t = Date.UTC(y - 1, m, Math.min(dd, 28));
+    else if (e.key === 'PageDown') t = Date.UTC(y + 1, m, Math.min(dd, 28));
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+    scrubTo(t);
+  });
+  scrubCard.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.hasAttribute('data-scrub-close')) {
+      closeScrub();
+      return;
+    }
+    if (b.hasAttribute('data-scrub-next')) {
+      SC.shift++;
+      placeScrub();
+      scrubLive.textContent = SC.live;
+      return;
+    }
+    if (b.hasAttribute('data-scrub-open') && SC.pick) {
+      const item = SC.pick.item;
+      closeScrub({ restoreFocus: false });
+      if (item.own) focusEvent(item.ev.id);
+      else openDaySheet(item.ev.id);
+    }
+  });
+  // ⋯ → Scrub through your life: opens at the middle of the view, with the keyboard on the knob.
+  function openScrubFromMenu() {
+    const mid = (S.view.start + S.view.end) / 2;
+    openScrub(SC.open && scrubX(SC.t) != null ? SC.t : mid, { focus: true });
+    scrubLive.textContent = SC.live;
+  }
+
+  window.__lifelineScrub = {
+    open: (date) => openScrub(dStart(date)),
+    to: (date) => scrubTo(dStart(date)),
+    close: () => closeScrub(),
+    next: () => $('[data-scrub-next]', scrubCard) && $('[data-scrub-next]', scrubCard).click(),
+    state: () => ({
+      open: SC.open,
+      date: SC.open ? msToD(SC.t, 'd') : '',
+      x: SC.open ? scrubX(SC.t) : null,
+      pick: SC.pick ? { id: SC.pick.item.ev.id, post: SC.pick.item.post ? SC.pick.item.post.id : null, own: !!SC.pick.item.own, n: SC.pick.n, near: SC.pick.near } : null,
+      text: SC.open ? scrubCard.innerText : '',
+    }),
+  };
+
   // ═══════════════════════════════════════════════════════════ chapters
   function zoomToChapter(c) {
     const { a, b } = chapterExtent(c);
@@ -10210,6 +10571,7 @@
       </ul>
       <h3 class="help-h">Move around</h3>
       <ul class="help-tips">
+        <li><b>Drag along the years</b> at the top to scrub through your life: a card follows the line with your age, the country you lived in and a post from that month, picked at random. Let go to keep it there; Esc closes it.</li>
         <li><b>Scroll</b> to travel through time (or drag an empty spot). Hold <b>Alt</b> while scrolling to zoom. Scroll over the layer names, or hold <b>Shift</b>, to move between layers. The arrow by a layer’s name folds it into a thin strip.</li>
         <li><b>Search</b> for words, people and places, or for a time: “2011”, “1990s”, “June 2011”, “age 15”, or a chapter’s name.</li>
       </ul>
@@ -10820,6 +11182,11 @@
   function onDragStart(e) {
     if (!S.layout || e.button !== 0 || e.target.closest('button')) return;
     stopAnim();
+    // Pressing on the ruler's dates scrubs through your life (its own "Layers +" and birthday link still click).
+    if (e.currentTarget === axisWrap && e.clientX - axisWrap.getBoundingClientRect().left >= S.layout.g && !e.target.closest('[data-act], [data-layer-add]')) {
+      startScrub(e);
+      return;
+    }
     const rz = e.target.closest('[data-resize]');
     if (rz) {
       const lane = S.layout.lanes.find((l) => l.layer.id === rz.dataset.resize);
@@ -11111,7 +11478,11 @@
   window.addEventListener('pointermove', (e) => {
     // The mouse button was let go where LifeLine couldn't see it (another window took focus):
     // stop, as if the drag had been cancelled, rather than keep following the pointer.
-    if ((drag || resize || ovDrag) && e.pointerType === 'mouse' && !(e.buttons & 1)) return cancelPointer();
+    if ((drag || resize || ovDrag || SC.drag) && e.pointerType === 'mouse' && !(e.buttons & 1)) return cancelPointer();
+    if (SC.drag) {
+      SC.drag.cx = e.clientX;
+      return;
+    }
     if (resize) {
       const size = clamp(Math.round((resize.size + (e.clientY - resize.y) / resize.rows) / 2) * 2, resize.min || SIZE_MIN, SIZE_MAX);
       if (size !== resize.layer.size) {
@@ -11167,6 +11538,10 @@
   });
 
   window.addEventListener('pointerup', (e) => {
+    if (SC.drag) {
+      endScrubDrag();
+      return;
+    }
     if (resize) {
       const rl = resize.layer;
       resize = null;
@@ -11209,6 +11584,7 @@
       hideTooltip();
     }
     if (drag && drag.mode) endEvDrag(true);
+    endScrubDrag();
     drag = null;
     ovDrag = null;
     resize = null;
@@ -11217,7 +11593,7 @@
   }
   window.addEventListener('pointercancel', cancelPointer);
   window.addEventListener('blur', () => {
-    if (drag || resize || ovDrag) cancelPointer();
+    if (drag || resize || ovDrag || SC.drag) cancelPointer();
   });
 
   let lastEvClick = {};
@@ -11318,7 +11694,7 @@
   }, true);
 
   lanesWrap.addEventListener('pointermove', (e) => {
-    if (drag || ovDrag || resize || e.pointerType === 'touch') return;
+    if (drag || ovDrag || resize || SC.drag || e.pointerType === 'touch') return;
     S.cursorX = localX(e);
     S.cursorY = e.clientY - lanesSvg.getBoundingClientRect().top;
     const evEl = e.target.closest && e.target.closest('[data-ev]');
@@ -11444,6 +11820,10 @@
       // A search goes first (even with the box closed and unfocused), then the picked memories, then a filter.
       if (document.activeElement === searchIn || !searchResults.hidden || S.search.trim()) {
         clearSearch();
+        return;
+      }
+      if (SC.open) {
+        closeScrub();
         return;
       }
       if (O.open) {
@@ -11590,6 +11970,7 @@
     else if (act === 'stats') openStats();
     else if (act === 'music') openMusicLibrary();
     else if (act === 'otd') openOnThisDay();
+    else if (act === 'scrub') openScrubFromMenu();
     else if (act === 'map') openMap({});
   });
   $('#photoImportFile').addEventListener('change', (e) => {
@@ -11752,6 +12133,7 @@
     if (!pop.hidden) closePopover(); // saves an open form
     if (S.sheet) closeDaySheet(); // the tour's card goes where these sit (and ends On this day waiting behind it)
     closeOnThisDay({ restoreFocus: false });
+    closeScrub({ restoreFocus: false });
     if (!T.raf) T.raf = requestAnimationFrame(tourFrame);
     tourGo('add');
   }
