@@ -62,7 +62,9 @@ It was made by a TV producer who spends his days on edit timelines and wanted on
 - **Take a picture of your whole life.** Snapshot makes one image you can print, frame or send to someone.
 - **Bring in your Facebook, Instagram and X years.** ⋯ → Import from social media adds your posts, photos, videos and stories from a Facebook, Instagram or X (Twitter) backup, and each day reads like a diary page.
 - **Look back on this day.** On this day shows what happened on today's date in earlier years, right beside your timeline.
-- **Add the soundtrack.** Find the songs that go with a memory as you type, and see them all in Your music.
+- **Add the soundtrack.** Find the songs that go with a memory as you type, and see them all in Your library.
+- **Keep what you watched and played.** Add movies, series, songs and games with their poster and story, rate them out of five stars, and drag them from Your library onto a memory.
+- **Scrub through the years.** Drag along the dates at the top to see your age, the country you lived in and a post from that time.
 - **Watch it back.** Play turns your life, a chapter or a friendship into a slideshow.
 - **Never lose a thing.** Every change saves instantly, undo goes back step by step (even after you close LifeLine), and a daily backup is kept automatically.
 
@@ -107,7 +109,7 @@ The full list of everything you can do, with shortcuts, is in the **[user guide]
 
 ## Your memories are yours
 
-- **Nothing leaves your computer.** No account, no cloud and no tracking. LifeLine only goes online to check for a new version, and when you look up a song: then only the words you type go to Apple, and the song's name, artist and length to MusicBrainz.
+- **Nothing leaves your computer.** No account, no cloud and no tracking. LifeLine only goes online to check for a new version, and when you look something up: for a song, only the words you type go to Apple, and the song's name, artist and length to MusicBrainz; for a movie, series or game, only the words you type go to TMDB or RAWG, with your own free key.
 - **Plain files you own, where you want them.** Your timeline is one JSON file with your photos in a folder next to it. **⋯ → Settings** shows where, and **Change folder…** moves everything to a folder you choose, such as OneDrive or a USB drive.
 - **Backups built in.** A copy is kept for each of the last 30 days you used LifeLine. **Settings → Back up now** makes one `.zip` with all your memories and photos.
 
