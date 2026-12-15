@@ -394,6 +394,16 @@ async function sheet() {
     await b.key('z', { ctrl: true });
     await sleep(300);
     expect(await b.ev(`__lifelineUndo.data().events.some((e) => e.id === 'd09')`), 'Undo did not bring back the day whose only post was deleted');
+    // …but not when you gave the day a movie: the day stays, and so does the movie's record.
+    await b.ev(`__lifelineUndo.change((d) => { d.titles.push({ id: 'tt1', kind: 'movie', title: 'Up', year: '2009', ids: {} }); d.events.find((e) => e.id === 'd09').titles = ['tt1']; }, 'Add a movie'); 1`);
+    await b.click('#lanes [data-ev="d09"] .shape');
+    await tap('#daySheet [data-ds-post-del="p1"]');
+    await sleep(300);
+    const movie = await b.ev(`(() => { const d = __lifelineUndo.data(); const ev = d.events.find((e) => e.id === 'd09'); return [!!ev, ev && !ev.posts, ev && (ev.titles || []).join(), d.titles.some((t) => t.id === 'tt1')]; })()`);
+    expect(movie.join() === 'true,true,tt1,true', `a day holding a movie should stay when its last post goes: ${JSON.stringify(movie)}`);
+    await b.ev('__lifelineUndo.undo(); __lifelineUndo.undo(); 1');
+    await sleep(300);
+    expect(await b.ev(`(() => { const ev = __lifelineUndo.data().events.find((e) => e.id === 'd09'); return ev.posts.length === 1 && !ev.titles; })()`), 'Undo did not bring back 9 December as it was');
 
     // Saved and read back: the post's details are still there.
     await sleep(800);

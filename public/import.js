@@ -33,7 +33,7 @@
   };
   // Names a platform's layer had in older versions: still read as that layer's default name.
   const OLD_NAMES = { instagram: { media: ['Instagram stories'] } };
-  const oldNames = (kind, part) => (OLD_NAMES[kind] && OLD_NAMES[kind][part]) || [];
+  const oldNames = (kind, part) => (Object.hasOwn(OLD_NAMES, kind) && OLD_NAMES[kind][part]) || [];
   // The settings' socialLayers (options.shared): 'own' (each platform its two layers), 'shared' (every
   // platform's posts on one layer and pictures on another) or 'one' (everything on one layer, added in
   // 1.15.0). These are the shared layers' names; 'all' is the one layer's. Each day stays its own memory
@@ -46,8 +46,11 @@
   // still read (the style tile's imported layer). X's: a slate, its own black softened so the
   // layer's beads still read on the dark theme. Shared layers take Facebook's.
   const LAYER_COLORS = { facebook: { posts: '#5468c4', media: '#1d7f97' }, instagram: { posts: '#b5386e', media: '#a35a0c' }, x: { posts: '#4a5a6e', media: '#5b6b3a' } };
-  const platform = (kind) => PLATFORMS[kind] || PLATFORMS.facebook;
-  const kindOf = (kind) => (PLATFORMS[kind] ? kind : 'facebook');
+  // A platform LifeLine knows: its own key only, so a hand-made file's kind "constructor" or
+  // "toString" is no platform.
+  const isPlatform = (kind) => typeof kind === 'string' && Object.hasOwn(PLATFORMS, kind);
+  const platform = (kind) => (isPlatform(kind) ? PLATFORMS[kind] : PLATFORMS.facebook);
+  const kindOf = (kind) => (isPlatform(kind) ? kind : 'facebook');
   const categories = (kind) => {
     const r = platform(kind).reader();
     return r && Array.isArray(r.CATEGORIES) ? r.CATEGORIES : null;
@@ -72,6 +75,11 @@
   const dayNum = (d) => {
     const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(String(d || ''));
     return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 864e5 : NaN;
+  };
+  // The day before, the day itself and the day after ("2020-01-05" → 4, 5 and 6 January).
+  const nearDays = (d) => {
+    const n = dayNum(d);
+    return Number.isFinite(n) ? [-1, 0, 1].map((k) => new Date((n + k) * 864e5).toISOString().slice(0, 10)) : [d];
   };
 
   // ───────────────────────────────────────────── sources (section 2.1 of the spec)
@@ -741,7 +749,7 @@
       if (!ev) continue;
       all.set(ev.layerId, (all.get(ev.layerId) || 0) + 1);
       const src = ev.source;
-      if (!src || !PLATFORMS[src.kind] || (part !== 'all' && partOf(src) !== part)) continue;
+      if (!src || !isPlatform(src.kind) || (part !== 'all' && partOf(src) !== part)) continue;
       if (!out.has(ev.layerId)) out.set(ev.layerId, {});
       const c = out.get(ev.layerId);
       c[src.kind] = (c[src.kind] || 0) + 1;
@@ -869,7 +877,7 @@
     const want = new Map();
     for (const ev of data.events) {
       const src = ev && ev.source;
-      if (!src || !PLATFORMS[src.kind] || !homes.has(byId.get(ev.layerId))) continue;
+      if (!src || !isPlatform(src.kind) || !homes.has(byId.get(ev.layerId))) continue;
       const to = markOf(src.kind, partOf(src), mode);
       if (!want.has(to)) want.set(to, []);
       want.get(to).push(ev);
@@ -938,30 +946,58 @@
     if (md.cover && !(md.photos || []).some((x) => x.id === md.cover)) md.cover = null;
   }
   // A day left with nothing but what the import wrote (before: its words and title before the change;
-  // own: notes you wrote): no posts or pictures, and no title, tags or details of yours.
-  function leftEmpty(ev, before, own) {
+  // own: notes you wrote): no posts or pictures, and no title, tags or details of yours (songs, movies,
+  // series and games, a degree). linked: ids of memories another memory or post links to; such a day
+  // stays too, so the link keeps somewhere to point.
+  function leftEmpty(ev, before, own, linked) {
     if ((ev.posts || []).length || (ev.photos || []).length || (ev.videos || []).length) return false;
+    if (linked && linked.has(ev.id)) return false;
     const title = ev.title && ev.title !== 'Untitled' && ev.title !== before.title && ev.title !== autoTitle(ev);
     const tags = (ev.tags || []).length > 1;
-    return !(own || title || tags || (ev.links || []).length || (ev.people || []).length || (ev.songs || []).length || (ev.related || []).length || ev.place || ev.colorId || ev.hex);
+    return !(own || title || tags || (ev.links || []).length || (ev.people || []).length || (ev.songs || []).length || (ev.titles || []).length || ev.degree || (ev.related || []).length || ev.place || ev.colorId || ev.hex);
+  }
+  // The ids of memories something links to (a memory's related, or one of its posts').
+  function linkedIds(events) {
+    const out = new Set();
+    for (const ev of events) {
+      if (!ev) continue;
+      for (const id of Array.isArray(ev.related) ? ev.related : []) out.add(id);
+      for (const p of Array.isArray(ev.posts) ? ev.posts : []) for (const id of (p && Array.isArray(p.related) && p.related) || []) out.add(id);
+    }
+    return out;
   }
   // Posts with a picture or a video go on the photos layer (from 1.15.0): moves those still on a posts
   // day (imported before, or one that gained its pictures later) to the same platform's day of posts
   // with pictures on that date, made on its photos layer when there is none, with their pictures. A
   // picture the same platform's photos day also holds (Facebook keeps a post's pictures in an album
-  // too) then stays only with its post. A posts day or photos day left with nothing of yours goes.
+  // too) then stays only with its post (that date's photos day, or the day before or after: a post
+  // matches within a day, as in plan). A posts day or photos day left with nothing of yours goes.
+  // Only posts days on imported layers (as regroup's homes: marked, or with a platform's or shared
+  // name) move: a day you put on a layer of yours (Family, say) stays there with its posts. A post
+  // whose day of posts with pictures is full (MAX_DAY_POSTS) stays where it is too.
   // shared: the mode (as regroup). evs: only these memories (default: all). ctx: { uid(), now() }.
-  // Returns { posts, made, removed, layers }: posts moved, days made, days removed, layers made.
+  // Returns { posts, made, removed, layers }: posts moved, days made, days removed, layers made; and,
+  // not enumerable, days: the memories it changed or made that are still there.
   function sortPhotoPosts(data, shared, ctx, evs) {
     const mode = modeOf(shared);
     const res = { posts: 0, made: 0, removed: 0, layers: 0 };
     const homes = new Map();
     for (const ev of data.events) {
       const src = ev && ev.source;
-      if (!src || !PLATFORMS[src.kind]) continue;
+      if (!src || !isPlatform(src.kind)) continue;
       const k = `${src.kind}|${homeSlot(src)}|${src.day}`;
       if (!homes.has(k)) homes.set(k, ev);
     }
+    const layers = Array.isArray(data.layers) ? data.layers : [];
+    const imported = new Set(layers.filter((l) => l && (l.from || isDefaultName(l.name))).map((l) => l.id));
+    // A file from before layers were marked (1.10.0): also the posts layer findLayer picks (as regroup).
+    if (!layers.some((l) => l && l.from)) for (const k of Object.keys(PLATFORMS)) {
+      const l = findLayer(data, k, 'posts', mode);
+      if (l) imported.add(l.id);
+    }
+    const alive = new Set(data.events);
+    const dropped = new Set(); // days left empty: taken out once, at the end
+    const linked = linkedIds(data.events);
     const layerOf = new Map();
     const changed = new Map(); // memory → its words and title before
     const peek = (ev) => {
@@ -971,7 +1007,7 @@
     const ids = (list) => new Set((list || []).map((x) => x.id));
     for (const ev of [...(evs || data.events)]) {
       const src = ev && ev.source;
-      if (!src || !PLATFORMS[src.kind] || homeSlot(src) !== 'posts' || !Array.isArray(ev.posts) || !data.events.includes(ev)) continue;
+      if (!src || !isPlatform(src.kind) || homeSlot(src) !== 'posts' || !Array.isArray(ev.posts) || !alive.has(ev) || !imported.has(ev.layerId)) continue;
       const going = ev.posts.filter(hasPics);
       if (!going.length) continue;
       peek(ev);
@@ -1004,7 +1040,8 @@
       const have = { photos: ids(to.photos), videos: ids(to.videos) };
       const movedPosts = new Set();
       for (const p of going) {
-        // A post whose videos would take the day past its limit stays where it is.
+        // A post that would take the day past its limits (posts, videos) stays where it is.
+        if (to.posts.length >= MAX_DAY_POSTS) continue;
         const newVideos = (p.videos || []).filter((id) => !have.videos.has(id)).length;
         if (newVideos && (to.videos || []).length + newVideos > MAX_DAY_VIDEOS) continue;
         for (const list of ['photos', 'videos']) {
@@ -1030,9 +1067,11 @@
       const moved = { photos: new Set(gone.flatMap((p) => p.photos || [])), videos: new Set(gone.flatMap((p) => p.videos || [])) };
       for (const list of ['photos', 'videos']) if (Array.isArray(ev[list])) ev[list] = ev[list].filter((x) => kept[list].has(x.id) || !moved[list].has(x.id));
       if (ev.cover && !ids(ev.photos).has(ev.cover)) ev.cover = null;
-      // The same picture on the platform's photos day of that date stays only with its post.
-      const md = homes.get(`${src.kind}|media|${src.day}`);
-      if (md && dupesOf(to, md)) dropDupes(to, peek(md));
+      // The same picture on the platform's photos day of that date (or the next or last) stays only with its post.
+      for (const d of nearDays(src.day)) {
+        const md = homes.get(`${src.kind}|media|${d}`);
+        if (md && dupesOf(to, md)) dropDupes(to, peek(md));
+      }
     }
     const now = changed.size ? ctx.now() : '';
     for (const [ev, before] of changed) {
@@ -1042,11 +1081,13 @@
       if (!ev.title || ev.title === before.title) ev.title = autoTitle(ev);
       ev.updatedAt = now;
       // Nothing left but what the import wrote: the day goes.
-      if (leftEmpty(ev, before, own)) {
-        data.events = data.events.filter((x) => x !== ev);
+      if (leftEmpty(ev, before, own, linked)) {
+        dropped.add(ev);
         res.removed++;
       }
     }
+    if (dropped.size) data.events = data.events.filter((x) => !dropped.has(x)); // once: one filter per day took seconds on a large timeline
+    Object.defineProperty(res, 'days', { value: [...changed.keys()].filter((ev) => !dropped.has(ev)) });
     return res;
   }
 
@@ -1173,26 +1214,34 @@
     }
 
     // A picture an earlier import put on the photos day (its album, imported without the post) now
-    // stays only with its post.
-    for (const ev of touched.keys()) {
+    // stays only with its post: that date's photos day, or the day before or after (a post matches
+    // within a day, see plan).
+    const linked = linkedIds(data.events);
+    for (const ev of [...touched.keys()]) {
       if (!ev.source || homeSlot(ev.source) !== 'pics') continue;
-      const md = ex.homes.get(`media|${ev.source.day}`);
-      if (!md || !dupesOf(ev, md)) continue;
-      const was = { notes: mirror(md), title: autoTitle(md) };
-      dropDupes(ev, peek(md));
-      touch(md);
-      if (leftEmpty(md, was, md.notes && md.notes !== was.notes)) {
-        data.events = data.events.filter((x) => x !== md);
-        touched.delete(md);
+      for (const d of nearDays(ev.source.day)) {
+        const md = ex.homes.get(`media|${d}`);
+        if (!md || !dupesOf(ev, md)) continue;
+        const was = { notes: mirror(md), title: autoTitle(md) };
+        dropDupes(ev, peek(md));
+        touch(md);
+        if (leftEmpty(md, was, md.notes && md.notes !== was.notes, linked)) {
+          data.events = data.events.filter((x) => x !== md);
+          touched.delete(md);
+        }
       }
     }
-    // A post already in that gained its first picture goes to the photos layer too.
+    // A post already in that gained its first picture goes to the photos layer too. The days that
+    // move changes or makes count as this import's (res.days): a top-up whose only change is that
+    // move is still saved, with its Undo step.
     const grown = [...touched.keys()].filter((ev) => ev.source && homeSlot(ev.source) === 'posts' && (ev.posts || []).some(hasPics));
     if (grown.length) {
-      const before = new Set(data.events);
+      const had = new Set(data.events);
       const moved = sortPhotoPosts(data, o.shared, ctx, grown);
-      for (const ev of data.events) if (!before.has(ev)) (res.made.mediaDays++, res.eventIds.push(ev.id));
-      for (const ev of grown) if (!data.events.includes(ev)) touched.delete(ev);
+      for (const ev of data.events) if (!had.has(ev)) (res.made.mediaDays++, res.eventIds.push(ev.id));
+      const still = new Set(data.events);
+      for (const ev of grown) if (!still.has(ev)) touched.delete(ev);
+      for (const ev of moved.days) if (!touched.has(ev)) touched.set(ev, { notes: mirror(ev), title: autoTitle(ev) });
       if (moved.posts && !res.layerIds.media) res.layerIds.media = findLayer(data, o.kind, 'media', o.shared)?.id || null;
     }
     // Words and titles follow the posts only while the person hasn't written their own.

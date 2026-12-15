@@ -475,6 +475,83 @@ async function photoPosts(browser) {
     expect(/^Family:1\|/.test(edge.one) && edge.one.split('|').length === 2, `"One layer" took or removed a layer of yours: ${edge.one}`);
     expect(edge.albumDays === 1 && edge.after === 'pics:al1', `a picture already on the photos day should end up only with its post: ${JSON.stringify(edge)}`);
 
+    // (b3) What the move must leave alone, and what it must still do.
+    const keep = await b.ev(`(() => {
+      let k = 0;
+      const ctx = { uid: () => 'z' + ++k, now: () => '2026-01-01T00:00:00.000Z' };
+      const photo = (id, key) => ({ id, file: id + '.jpg', thumb: id + '.thumb.jpg', w: 4, h: 3, key });
+      const day = (id, layerId, part, d, extra) => ({ id, layerId, title: '', start: d, notes: '', photos: [], tags: ['Facebook'], links: [], people: [], related: [], source: { kind: 'facebook', part, day: d }, ...extra });
+      const post = (id, key, d, pics) => ({ id, key, time: d + 'T10:00', cat: 'photos', text: 'Post ' + key, ...(pics ? { photos: pics } : {}) });
+      const marked = () => [{ id: 'lp', name: 'Facebook posts', from: 'facebook:posts' }, { id: 'lm', name: 'Facebook photos', from: 'facebook:media' }];
+      const out = {};
+      // A day holding a movie, or a degree, or that another memory or post links to, stays when its only post moves.
+      const a = { layers: marked(), events: [
+        day('mv', 'lp', 'posts', '2020-05-01', { titles: ['t1'], photos: [photo('a1')], posts: [post('p1', 'fbp-a1', '2020-05-01', ['a1'])] }),
+        day('dg', 'lp', 'posts', '2020-05-02', { degree: 'BA History', photos: [photo('a2')], posts: [post('p1', 'fbp-a2', '2020-05-02', ['a2'])] }),
+        day('ln', 'lp', 'posts', '2020-05-03', { photos: [photo('a3')], posts: [post('p1', 'fbp-a3', '2020-05-03', ['a3'])] }),
+        day('lq', 'lp', 'posts', '2020-05-04', { photos: [photo('a4')], posts: [post('p1', 'fbp-a4', '2020-05-04', ['a4'])] }),
+        { id: 'own', layerId: 'l1', title: 'Graduation', start: '2020-06-01', related: ['ln'] },
+        day('tx', 'lp', 'posts', '2020-06-02', { posts: [{ ...post('p1', 'fbp-tx', '2020-06-02'), related: ['lq'] }] }),
+      ] };
+      out.a = LLImport.sortPhotoPosts(a, 'own', ctx);
+      out.aKept = ['mv', 'dg', 'ln', 'lq'].filter((id) => a.events.some((e) => e.id === id)).join();
+      // A posts day you put on a layer of yours (Family) keeps its posts there.
+      const f = { layers: [...marked(), { id: 'fam', name: 'Family' }], events: [day('fm', 'fam', 'posts', '2020-05-05', { photos: [photo('f1')], posts: [post('p1', 'fbp-f1', '2020-05-05', ['f1'])] })] };
+      out.f = LLImport.sortPhotoPosts(f, 'own', ctx);
+      out.fDay = f.events.map((e) => e.id + ':' + e.layerId + ':' + (e.posts || []).length).join();
+      // A full day of posts with pictures (MAX_DAY_POSTS) takes no more.
+      const full = Array.from({ length: LLImport.MAX_DAY_POSTS }, (_, i) => post('p' + i, 'fbp-full-' + i, '2020-05-06', ['b' + i]));
+      const m = { layers: marked(), events: [
+        day('fl', 'lm', 'posts', '2020-05-06', { photos: full.map((p) => photo(p.photos[0])), posts: full }),
+        day('fp', 'lp', 'posts', '2020-05-06', { photos: [photo('c1')], posts: [post('p1', 'fbp-c1', '2020-05-06', ['c1'])] }),
+      ] };
+      m.events[0].source.pics = true;
+      out.m = LLImport.sortPhotoPosts(m, 'own', ctx);
+      out.mPosts = m.events.map((e) => e.id + ':' + e.posts.length).join();
+      // The same picture on the photos day of the day after (a post matches within a day) stays only with its post.
+      const n = { layers: marked(), events: [
+        day('np', 'lp', 'posts', '2020-05-07', { photos: [photo('n1', 'fbm-n1')], posts: [post('p1', 'fbp-n1', '2020-05-07', ['n1'])] }),
+        day('nm', 'lm', 'media', '2020-05-08', { photos: [photo('n1', 'fbm-n9')] }),
+      ] };
+      out.n = LLImport.sortPhotoPosts(n, 'own', ctx);
+      out.nDays = n.events.map((e) => LLImport.homeSlot(e.source) + ':' + e.photos.map((x) => [x.id, x.key, ...(x.keys || [])].join('/')).join()).join('|');
+      // A hand-made file's kind "constructor" is no platform: nothing breaks.
+      const c = { layers: marked(), events: [{ ...day('cx', 'lp', 'posts', '2020-05-09', { photos: [photo('x1')], posts: [post('p1', 'fbp-x1', '2020-05-09', ['x1'])] }), source: { kind: 'constructor', part: 'posts', day: '2020-05-09' } }] };
+      try {
+        out.c = [LLImport.sortPhotoPosts(c, 'own', ctx).posts, LLImport.regroup(c, 'shared', ctx, true).added, (LLImport.findLayer(c, 'constructor', 'posts', 'own') || {}).id, LLImport.platform('constructor').name, LLImport.kindOf('toString')].join();
+      } catch (err) {
+        out.c = 'threw: ' + err.message;
+      }
+      // A top-up whose only change is a text post gaining its first picture counts the day it moved to.
+      const recs = (withPic) => ({ posts: [{ key: 'fbp-tu', time: '2020-07-01T09:00', day: '2020-07-01', cat: 'photos', text: 'Lake day', media: ['fbm-tu'] }],
+        media: [{ key: 'fbm-tu', type: 'photo', path: withPic ? 'x/tu.jpg' : '', size: 9, time: '2020-07-01T09:00', day: '2020-07-01' }] });
+      const tu = { layers: [], events: [] };
+      LLImport.build(tu, LLImport.filter(recs(false), { categories: 'all' }), new Map(), { kind: 'facebook' }, ctx);
+      const t1 = tu.events.map((e) => LLImport.homeSlot(e.source)).join();
+      const r = LLImport.build(tu, LLImport.filter(recs(true), { categories: 'all' }), new Map([['fbm-tu', { kind: 'photo', rec: { id: 'tu1', file: 'tu1.jpg', thumb: 'tu1.thumb.jpg', w: 4, h: 3 } }]]), { kind: 'facebook' }, ctx);
+      out.tu = { t1, days: r.days, after: tu.events.map((e) => LLImport.homeSlot(e.source) + ':' + e.posts.length).join() };
+      // Speed: 12,000 posts days and 12,000 photos days holding the same pictures (all emptied; 1.15.0's
+      // first version took seconds).
+      const big = { layers: marked(), events: [] };
+      for (let i = 0; i < 12000; i++) {
+        const d = new Date(Date.UTC(1990, 0, 1) + i * 864e5).toISOString().slice(0, 10);
+        big.events.push(day('bp' + i, 'lp', 'posts', d, { photos: [photo('g' + i)], posts: [post('p1', 'fbp-g' + i, d, ['g' + i])] }));
+        big.events.push(day('bm' + i, 'lm', 'media', d, { photos: [photo('g' + i)] }));
+      }
+      const t0 = performance.now();
+      out.big = LLImport.sortPhotoPosts(big, 'own', ctx);
+      out.bigMs = Math.round(performance.now() - t0);
+      out.bigN = big.events.length;
+      return out;
+    })()`);
+    expect(keep.a.posts === 4 && keep.a.removed === 0 && keep.aKept === 'mv,dg,ln,lq', `a day with a movie, a degree, or a link to it should stay: ${JSON.stringify({ a: keep.a, kept: keep.aKept })}`);
+    expect(keep.f.posts === 0 && keep.fDay === 'fm:fam:1', `a posts day on a layer of yours should keep its posts: ${JSON.stringify({ f: keep.f, day: keep.fDay })}`);
+    expect(keep.m.posts === 0 && keep.mPosts === 'fl:1000,fp:1', `a full day of posts with pictures took another post: ${JSON.stringify({ m: keep.m, posts: keep.mPosts })}`);
+    expect(keep.n.posts === 1 && keep.n.removed === 2 && keep.nDays === 'pics:n1/fbm-n1/fbm-n9', `the same picture on the next day's photos day should stay only with its post: ${JSON.stringify({ n: keep.n, days: keep.nDays })}`);
+    expect(keep.c === '0,0,lp,Facebook,facebook', `a memory of kind "constructor" broke the import part: ${keep.c}`);
+    expect(keep.tu.t1 === 'posts' && keep.tu.days === 1 && keep.tu.after === 'pics:1', `a top-up that only moves a post should count its day: ${JSON.stringify(keep.tu)}`);
+    expect(keep.big.posts === 12000 && keep.big.removed === 24000 && keep.bigN === 12000 && keep.bigMs < 800, `moving 12,000 posts days took ${keep.bigMs} ms: ${JSON.stringify(keep.big)} (${keep.bigN} days left)`);
+
     // (c) What the app did at start-up with the same file.
     await b.waitFor(`__lifelineUndo.data().settings.photoPosts === true`, 6000).catch(() => { throw new Error('the start-up move did not set settings.photoPosts'); });
     const st = await b.ev(`(() => { const d = __lifelineUndo.data(); const pics = d.events.filter((e) => e.source && e.source.pics); return { pics: pics.map((e) => [e.source.day, e.layerId, e.posts.map((p) => p.key).join()].join(' ')), p5: (d.events.find((e) => e.id === 'p5') || {}).posts, gone: ['m5', 'p6'].filter((id) => !d.events.some((e) => e.id === id)), steps: __lifelineUndo.steps().past, toast: document.querySelector('#toast').textContent }; })()`);
@@ -488,6 +565,53 @@ async function photoPosts(browser) {
     await b.waitFor(`window.__lifelineUndo && __lifelineUndo.data() && document.querySelector('#lanes [data-ev="e1"]')`, 8000);
     const again = await b.ev(`({ pics: __lifelineUndo.data().events.filter((e) => e.source && e.source.pics).length, n: __lifelineUndo.data().events.length, toast: document.querySelector('#toast').hidden ? '' : document.querySelector('#toast').textContent })`);
     expect(again.pics === 2 && again.n === saved.events.length && !/now sit on the photos layers/.test(again.toast), `reopening moved posts again: ${JSON.stringify(again)}`);
+
+    // Undoing the move keeps settings.photoPosts: reopening doesn't move the posts again.
+    const undoSteps = await b.ev('__lifelineUndo.steps().past');
+    await b.ev('__lifelineUndo.undo(); 1');
+    const undone = await b.ev(`({ flag: __lifelineUndo.data().settings.photoPosts, pics: __lifelineUndo.data().events.filter((e) => e.source && e.source.pics).length })`);
+    expect(undoSteps === 1 && undone.flag === true && undone.pics === 0, `undoing the start-up move: ${JSON.stringify({ undoSteps, ...undone })}`);
+    await b.ev('__lifelineUndo.save()');
+    await b.reload();
+    await b.waitFor(`window.__lifelineUndo && __lifelineUndo.data() && document.querySelector('#lanes [data-ev="e1"]')`, 8000);
+    await new Promise((res) => setTimeout(res, 300));
+    const third = await b.ev(`({ pics: __lifelineUndo.data().events.filter((e) => e.source && e.source.pics).length, toast: document.querySelector('#toast').hidden ? '' : document.querySelector('#toast').textContent })`);
+    expect(third.pics === 0 && !/now sit on the photos layers/.test(third.toast), `the undone move ran again on reopening: ${JSON.stringify(third)}`);
+
+    // A file LifeLine 1.14 saved after 1.15 (it drops socialLayers 'one', the one layer's mark and
+    // source.pics, and keeps settings it doesn't know): the one layer, its mark and the pics days come back.
+    const pic = (id) => ({ id, file: `${PIC(9)}.jpg`, thumb: `${PIC(9)}.thumb.jpg`, w: 40, h: 30 });
+    const fbDay = (id, layerId, d, extra) => ({ id, layerId, title: '', start: d, notes: '', tags: ['Facebook'], photos: [], source: { kind: 'facebook', part: 'posts', day: d }, ...extra });
+    const reopen = async (file) => {
+      fs.writeFileSync(path.join(dir, 'lifeline.json'), JSON.stringify({ app: 'LifeLine', version: 3, ...file }));
+      fs.rmSync(path.join(dir, 'undo-history.json'), { force: true });
+      await b.reload();
+      await b.waitFor(`window.__lifelineUndo && __lifelineUndo.data() && document.querySelector('#lanes [data-ev="e1"]')`, 8000);
+      await new Promise((res) => setTimeout(res, 300));
+      return b.ev(`(() => { const d = __lifelineUndo.data(); return { settings: d.settings, layers: d.layers.map((l) => l.id + ':' + (l.from || '')).join(), days: d.events.filter((e) => e.source).map((e) => e.id + ':' + LLImport.homeSlot(e.source)).join(), steps: __lifelineUndo.steps().past }; })()`);
+    };
+    const one = await reopen({
+      updatedAt: 'from-1.14', settings: { name: 'Sample', tourDone: true, seenVersion: VERSION, photoPosts: true, oneLayer: true },
+      layers: [{ id: 'l1', name: 'Events', color: '#e2a614', kind: 'moment' }, { id: 'so', name: 'Social media', color: '#5468c4', kind: 'moment' }],
+      events: [
+        { id: 'e1', layerId: 'l1', title: 'Seed memory', start: '2019-01-05' },
+        fbDay('t7', 'so', '2020-01-07', { posts: [{ id: 'p1', key: 'fbp-t7', time: '2020-01-07T09:00:00', cat: 'status', title: '', text: 'Words' }] }),
+        fbDay('q7', 'so', '2020-01-07', { photos: [pic('y1')], posts: [{ id: 'p1', key: 'fbp-q7', time: '2020-01-07T10:00:00', cat: 'photos', title: '', text: 'A picture', photos: ['y1'] }] }),
+      ],
+    });
+    expect(one.settings.socialLayers === 'one' && one.settings.oneLayer === true && one.layers === 'l1:,so:shared:all' && one.days === 't7:posts,q7:pics' && one.steps === 0, `a 1.14 re-save of a one-layer timeline was not repaired: ${JSON.stringify(one)}`);
+    // Own layers: a posts day on the photos layer whose posts all have pictures is a pics day again; a
+    // hand-made day of kind "constructor" breaks nothing at start-up.
+    const own = await reopen({
+      updatedAt: 'from-1.14b', settings: { name: 'Sample', tourDone: true, seenVersion: VERSION },
+      layers: [{ id: 'l1', name: 'Events', color: '#e2a614', kind: 'moment' }, { id: 'lp', name: 'Facebook posts', color: '#5468c4', kind: 'moment', from: 'facebook:posts' }, { id: 'lm', name: 'Facebook photos', color: '#1d7f97', kind: 'moment', from: 'facebook:media' }],
+      events: [
+        { id: 'e1', layerId: 'l1', title: 'Seed memory', start: '2019-01-05' },
+        fbDay('q8', 'lm', '2020-01-08', { photos: [pic('y2')], posts: [{ id: 'p1', key: 'fbp-q8', time: '2020-01-08T10:00:00', cat: 'photos', title: '', text: 'A picture', photos: ['y2'] }] }),
+        { ...fbDay('c9', 'lp', '2020-01-09', { photos: [pic('y3')], posts: [{ id: 'p1', key: 'fbp-c9', time: '2020-01-09T10:00:00', cat: 'photos', title: '', text: 'Made by hand', photos: ['y3'] }] }), source: { kind: 'constructor', part: 'posts', day: '2020-01-09' } },
+      ],
+    });
+    expect(own.days === 'q8:pics,c9:posts' && own.steps === 0 && own.settings.socialLayers === undefined && own.settings.oneLayer === undefined, `a 1.14 re-save on own layers was not repaired, or "constructor" moved: ${JSON.stringify(own)}`);
     expect(!b.errors.length, `the page reported errors: ${b.errors.join(' | ')}`);
   } finally {
     await b.close();
@@ -621,6 +745,14 @@ async function part2(browser) {
     // Without its video the 14 April post was words only (posts layer); with it, it moves to the photos layer.
     const a14b = await b.ev(`__lifelineUndo.data().events.filter((e) => e.source && e.source.part === 'posts' && e.source.day === '2019-04-14').map((e) => ({ pics: !!e.source.pics, posts: e.posts }))`);
     expect(withVideos.posts.added === 0 && a14b.length === 1 && a14b[0].pics && a14b[0].posts.some((p) => (p.videos || []).length === 1), `the videos were not added to the posts already there (on the photos layer): ${JSON.stringify(a14b)}`);
+    // …and that is saved, as one Undo step that puts the post back on the posts layer without its video.
+    expect(withVideos.ok && withVideos.histStep, `the import with videos made no Undo step: ${JSON.stringify({ ok: withVideos.ok, reason: withVideos.reason })}`);
+    await b.ev('__lifelineUndo.save()');
+    const savedV = JSON.parse(fs.readFileSync(path.join(dir, 'lifeline.json'), 'utf8')).events.filter((e) => e.source && e.source.day === '2019-04-14' && e.source.part === 'posts');
+    expect(savedV.length === 1 && savedV[0].source.pics === true && (savedV[0].videos || []).length === 1, `the moved video post was not saved: ${JSON.stringify(savedV.map((e) => e.source))}`);
+    await b.ev('__lifelineUndo.undo(); 1');
+    const a14c = await b.ev(`__lifelineUndo.data().events.filter((e) => e.source && e.source.part === 'posts' && e.source.day === '2019-04-14').map((e) => ({ pics: !!e.source.pics, videos: (e.videos || []).length }))`);
+    expect(a14c.length === 1 && !a14c[0].pics && !a14c[0].videos, `Undo did not put the 14 April post back without its video: ${JSON.stringify(a14c)}`);
     await undoAll();
 
     // Only April.

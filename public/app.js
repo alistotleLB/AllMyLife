@@ -541,7 +541,7 @@
   // opening and saving a file never loses them. Known fields are always checked, never copied raw.
   const KNOWN = {
     top: ['app', 'version', 'settings', 'layers', 'colors', 'chapters', 'people', 'events', 'songs', 'titles', 'removedImports', 'createdAt', 'updatedAt'],
-    settings: ['name', 'birth', 'theme', 'startYear', 'endYear', 'tourDone', 'seenVersion', 'socialLayers', 'photoPosts'],
+    settings: ['name', 'birth', 'theme', 'startYear', 'endYear', 'tourDone', 'seenVersion', 'socialLayers', 'photoPosts', 'oneLayer'],
     event: ['id', 'layerId', 'title', 'start', 'end', 'ongoing', 'approx', 'locked', 'colorId', 'hex', 'notes', 'photos', 'cover', 'noCover', 'links', 'people', 'tags', 'related', 'place', 'createdAt', 'updatedAt', 'source', 'posts', 'videos', 'songs', 'degree', 'titles'],
     song: ['id', 'title', 'versionTitle', 'artist', 'album', 'year', 'length', 'kind', 'ids', 'cover', 'link', 'byHand', 'idsChecked'],
     title: ['id', 'kind', 'title', 'original', 'year', 'endYear', 'ongoing', 'by', 'length', 'seasons', 'platforms', 'ids', 'cover', 'link', 'byHand'],
@@ -578,6 +578,10 @@
     // Imported social media memories: on layers of their own ('own', also when missing), sharing two
     // layers ('shared'; added in 1.10.0) or all on one ('one'; added in 1.15.0).
     if (['own', 'shared', 'one'].includes(st.socialLayers)) out.settings.socialLayers = st.socialLayers;
+    // oneLayer: true while it is 'one' (added in 1.15.0). LifeLine 1.14 drops 'one' but keeps settings it
+    // doesn't know, so a file it saved gets the choice back from this copy.
+    if (out.settings.socialLayers === undefined && st.oneLayer === true) out.settings.socialLayers = 'one';
+    if (out.settings.socialLayers === 'one') out.settings.oneLayer = true;
     // true once imported posts with pictures were moved to the photos layers (1.15.0, movePhotoPosts).
     if (st.photoPosts === true) out.settings.photoPosts = true;
     keepUnknown(out.settings, st, KNOWN.settings);
@@ -712,6 +716,7 @@
         else delete p.related;
       }
     }
+    importedRepairs(out);
     const usedPeople = new Set(out.events.flatMap((e) => evPeopleIds(e)));
     const removed = removedImports(d.removedImports);
     if (removed) out.removedImports = removed;
@@ -720,6 +725,30 @@
     // Compared as text with the server's copy to spot a save from another window.
     if (d.updatedAt != null && d.updatedAt !== '') out.updatedAt = String(d.updatedAt);
     return keepUnknown(out, d, KNOWN.top);
+  }
+  // A file saved by LifeLine 1.14 after 1.15 lost what 1.14 doesn't know: the one layer's mark
+  // ('shared:all') and every day of posts with pictures its source.pics (settings.photoPosts stays, so
+  // those days are never sorted again). Both come back: with the one-layer choice (see oneLayer), the
+  // layer LLImport.findLayer picks for it is marked again; and a posts day whose posts all have a
+  // picture or video, on a photos layer (marked ':media') or the one layer, is a day of posts with
+  // pictures again (unless that platform already has one for that date).
+  function importedRepairs(out) {
+    if (out.settings.socialLayers === 'one' && window.LLImport && !out.layers.some((l) => l.from === 'shared:all')) {
+      const l = LLImport.findLayer(out, 'facebook', 'posts', 'one');
+      if (l && !l.from) l.from = 'shared:all';
+    }
+    const photosLayers = new Set(out.layers.filter((l) => /:media$|^shared:all$/.test(l.from || '')).map((l) => l.id));
+    if (!photosLayers.size) return;
+    const pics = new Set(out.events.filter((e) => e.source && e.source.pics).map((e) => `${e.source.kind}|${e.source.day}`));
+    const withPics = (p) => (p.photos || []).length + (p.videos || []).length > 0;
+    for (const e of out.events) {
+      const src = e.source;
+      if (!src || src.part !== 'posts' || src.pics || !photosLayers.has(e.layerId) || !(e.posts || []).length || !e.posts.every(withPics)) continue;
+      const k = `${src.kind}|${src.day}`;
+      if (pics.has(k)) continue;
+      src.pics = true;
+      pics.add(k);
+    }
   }
   // A memory's songs: ids of records in the top-level songs list, left out when there are none.
   function songRefs(list, songId) {
@@ -1463,6 +1492,7 @@
   function stepTo(e, back) {
     const tourDone = S.data.settings.tourDone; // Undo never brings the tour back
     const seenVersion = S.data.settings.seenVersion; // …or What's new
+    const photoPosts = S.data.settings.photoPosts; // …or the start-up move of posts with pictures (it'd run again)
     let data;
     let s;
     try {
@@ -1478,6 +1508,7 @@
     S.data = data;
     if (tourDone !== undefined) S.data.settings.tourDone = tourDone;
     if (seenVersion !== undefined) S.data.settings.seenVersion = seenVersion;
+    if (photoPosts === true) S.data.settings.photoPosts = true;
     if (S.filter && S.filter.type === 'color' && !colorById(S.filter.id)) S.filter = null;
     S.multi = new Set([...S.multi].filter((id) => eventById(id)));
     S.data.updatedAt = nowIso();
@@ -7834,7 +7865,7 @@
     const clock = clockText(post.time);
     const what = clock ? `the ${clock} post` : 'the post';
     // What you gave the day yourself keeps it (not its tags: every imported day has the import's own).
-    const yours = !!((ev.notes || '').trim() || ev.links.length || (ev.people || []).length || ev.colorId || ev.hex || ev.place || (ev.related || []).length);
+    const yours = !!((ev.notes || '').trim() || ev.links.length || (ev.people || []).length || ev.colorId || ev.hex || ev.place || (ev.related || []).length || (ev.songs || []).length || (ev.titles || []).length || ev.degree);
     if (!ev.posts.length && !ev.photos.length && !(ev.videos || []).length && !yours) {
       S.data.events = S.data.events.filter((e) => e !== ev);
       S.multi.delete(ev.id);
@@ -13492,6 +13523,9 @@
   function setSocialLayers(mode) {
     if (socialMode() === mode) return false;
     S.data.settings.socialLayers = mode;
+    // A copy LifeLine 1.14 keeps (it drops 'one'), so the choice survives a file it saved (normalize).
+    if (mode === 'one') S.data.settings.oneLayer = true;
+    else delete S.data.settings.oneLayer;
     if (window.LLImport) LLImport.regroup(S.data, mode, { uid });
     return true;
   }
@@ -13512,10 +13546,21 @@
 
   // Posts with pictures go on the photos layers (1.15.0): those imported before move there once, at
   // start-up, as their own Undo step (settings.photoPosts; until something moves, it looks again).
+  // Undoing it keeps settings.photoPosts (stepTo), so it doesn't run again at the next start.
   function movePhotoPosts() {
     if (!window.LLImport || S.data.settings.photoPosts === true) return;
+    // Nothing that could move: no copy of a large timeline taken at every start.
+    if (!S.data.events.some((e) => e.source && LLImport.homeSlot(e.source) === 'posts' && postsOf(e).some(LLImport.hasPics))) return;
+    const before = snap(S.data);
+    const stamp = S.data.updatedAt;
     const r = LLImport.sortPhotoPosts(S.data, socialMode(), { uid, now: nowIso });
-    if (!r.posts) return; // nothing to move: nothing changes (it looks again next time)
+    // Nothing moved (it looks again next time), or, as for an import, the file would no longer fit
+    // what the server takes: the timeline stays as it was.
+    if (!r.posts || dataBytes() > 0.9 * LLImport.MAX_JSON) {
+      S.data = unsnap(before);
+      S.data.updatedAt = stamp;
+      return;
+    }
     S.data.settings.photoPosts = true;
     commit('Move posts with pictures to the photos layers');
     toast(`Posts with photos or videos now sit on the photos layers: ${fpl(r.posts, 'post', 'posts')} moved`, { label: 'Undo', fn: undo });
