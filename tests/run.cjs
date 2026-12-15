@@ -1357,6 +1357,95 @@ async function addFormFitsAfterRender(b) {
   await b.key('Escape');
 }
 
+// An Education memory's degree (Ali's request, 15 Dec 2026): the Degree box shows on an Education layer
+// only, what's typed is saved, and the timeline shows it under the name (after it on a one-line layer).
+async function degreeCheck() {
+  const tweak = (d) => {
+    const ma = d.events.find((x) => x.id === 'e20');
+    ma.title = 'City';
+    ma.degree = '  MA Journalism  '; // the loader trims it
+  };
+  await withDemo('degree', async (b, dir) => {
+    const label = (id) => b.ev(`[...document.querySelectorAll('#lanes [data-ev="${id}"] text')].map((t) => t.textContent)`);
+    expect((await b.ev(`__lifelineUndo.data().events.find((x) => x.id === 'e20').degree`)) === 'MA Journalism', 'the loader did not keep (and trim) a degree');
+    const one = await label('e20');
+    expect(one.length === 1 && /^City · MA Journ/.test(one[0]), `on a one-line layer the degree is not after the name: ${JSON.stringify(one)}`);
+    const shot = async (f) => { if (SHOTS) await b.shot(path.join(SHOTS, `${f}.png`)); };
+    await shot('degree-1-one-line');
+    // A taller Education layer: the degree goes under the name, before the dates.
+    await b.ev(`__lifelineUndo.change((d) => { d.layers.find((l) => l.id === 'l_edu').size = 56; }, 'Taller'); 1`);
+    await b.waitFor(`document.querySelectorAll('#lanes [data-ev="e20"] text').length === 2`, 3000).catch(async () => { throw new Error(`a taller layer did not give the degree its own line: ${JSON.stringify(await label('e20'))}`); });
+    const two = await label('e20');
+    expect(two[0] === 'City' && /^MA Journalism · /.test(two[1]), `the degree is not under the name: ${JSON.stringify(two)}`);
+    await shot('degree-2-under-the-name');
+    // The form: the Degree box on an Education memory, typed and saved; its card shows it.
+    await b.ev(`document.querySelector('#lanes [data-ev="e19"] .shape').scrollIntoView({ block: 'center' }); 1`);
+    await b.click('#lanes [data-ev="e19"] .shape');
+    await b.waitFor(`document.querySelector('#popover [data-edit]')`, 3000).catch(() => { throw new Error('clicking an Education memory did not open its card'); });
+    await b.click('#popover [data-edit]');
+    await b.waitFor(`document.querySelector('#popover form.ev-form')`, 3000).catch(() => { throw new Error('Edit did not open the memory form'); });
+    expect(await b.ev(`!document.querySelector('.ev-form [data-degree]').hidden`), 'an Education memory\'s form has no Degree box');
+    await b.click('.ev-form [name="degree"]');
+    await b.type('BA English & Media');
+    await waitSavedFile(dir, (d) => (evIn(d, 'e19') || {}).degree === 'BA English & Media', 'the typed degree');
+    await shot('degree-3-form');
+    await b.key('Escape');
+    await b.waitFor(`!document.querySelector('#popover form.ev-form')`, 3000).catch(() => { throw new Error('Esc did not close the memory form'); });
+    await b.click('#lanes [data-ev="e19"] .shape');
+    await b.waitFor(`document.querySelector('#popover .card-degree')`, 3000).catch(() => { throw new Error('the card does not show the degree'); });
+    expect((await b.ev(`document.querySelector('#popover .card-degree').textContent`)) === 'BA English & Media', 'the card shows the wrong degree');
+    await new Promise((r) => setTimeout(r, 400));
+    await shot('degree-4-card');
+    await b.key('Escape');
+    // A Work memory's form has no Degree box.
+    const work = await b.ev(`(() => { const d = __lifelineUndo.data(); const e = d.events.find((x) => x.layerId === 'l_work' && x.end && document.querySelector('#lanes [data-ev="' + x.id + '"] .shape')); return e ? e.id : null; })()`);
+    expect(work, 'no Work memory on screen');
+    await b.ev(`document.querySelector('#lanes [data-ev="${work}"] .shape').scrollIntoView({ block: 'center' }); 1`);
+    await b.click(`#lanes [data-ev="${work}"] .shape`);
+    await b.waitFor(`document.querySelector('#popover [data-edit]')`, 3000);
+    await b.click('#popover [data-edit]');
+    await b.waitFor(`document.querySelector('#popover form.ev-form')`, 3000);
+    expect(await b.ev(`document.querySelector('.ev-form [data-degree]').hidden`), 'a Work memory\'s form shows the Degree box');
+    await b.key('Escape');
+  }, { tweak });
+}
+
+// Layer names fit their layer (Ali's request, 15 Dec 2026): one line, cut with "…", at the usual height;
+// more lines (up to 3) on a taller layer, all inside it.
+async function laneNamesCheck() {
+  const LONG = 'Hobbies, music and the long weekend walks by the river';
+  // A layer with one memory: one row high at the usual size.
+  const id = 'l_one';
+  const tweak = (d) => {
+    d.layers.unshift({ id, name: 'Pets', glyph: 'paw', color: '#2f8f6a', kind: 'period' });
+    d.events.push({ id: 'one1', layerId: id, title: 'Biscuit the cat', start: '2015-03', end: '2020-08' });
+  };
+  await withDemo('lanenames', async (b) => {
+    const lane = await b.ev(`__lifelineDayLayer.lanes().find((x) => x.id === '${id}')`);
+    expect(lane && lane.rows === 1 && lane.h < 58, `the one-memory layer is not one row high: ${JSON.stringify(lane)}`);
+    const name = () => b.ev(`(() => {
+      const g = document.querySelector('#lanes [data-layer-label="${id}"]');
+      const t = g.querySelector('.lane-name');
+      const lane = g.querySelector('rect').getBBox();
+      const box = t.getBBox();
+      return { lines: t.querySelectorAll('tspan').length + 1, text: t.textContent, inside: box.y >= lane.y && box.y + box.height <= lane.y + lane.height };
+    })()`);
+    await b.ev(`__lifelineUndo.change((d) => { d.layers.find((l) => l.id === '${id}').name = ${JSON.stringify(LONG)}; }, 'Long name'); 1`);
+    await b.waitFor(`document.querySelector('#lanes [data-layer-label="${id}"] .lane-name').textContent.startsWith('Hobbies')`, 3000);
+    const usual = await name();
+    expect(usual.lines === 1 && usual.text.endsWith('…') && usual.inside, `a long name at the usual height: ${JSON.stringify(usual)}`);
+    await b.ev(`__lifelineUndo.change((d) => { d.layers.find((l) => l.id === '${id}').size = 72; }, 'Taller'); 1`);
+    await b.waitFor(`document.querySelectorAll('#lanes [data-layer-label="${id}"] .lane-name tspan').length >= 1`, 3000).catch(async () => { throw new Error(`a taller layer did not wrap its name: ${JSON.stringify(await name())}`); });
+    const tall = await name();
+    if (SHOTS) await b.shot(path.join(SHOTS, 'lanenames-tall.png'));
+    expect(tall.lines >= 2 && tall.lines <= 3 && tall.inside, `a long name on a taller layer: ${JSON.stringify(tall)}`);
+    // A short name stays on one line on a tall layer.
+    await b.ev(`__lifelineUndo.change((d) => { d.layers.find((l) => l.id === '${id}').name = 'Walks'; }, 'Short name'); 1`);
+    await b.waitFor(`document.querySelector('#lanes [data-layer-label="${id}"] .lane-name').textContent === 'Walks'`, 3000).catch(() => { throw new Error('a short name on a tall layer is not one plain line'); });
+    expect((await name()).lines === 1, 'a short name was broken into lines');
+  }, { tweak });
+}
+
 // Every memory shows its own dates: in what the timeline says about each memory, and on its card.
 async function datesCheck() {
   await withDemo('dates', async (b) => {
@@ -2297,6 +2386,12 @@ async function onThisDayCheck() {
     expect(await b.ev(`document.querySelector('#otdPanel').contains(document.activeElement)`), 'T did not put the keyboard in the panel');
     const realToday = await b.ev(`(() => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })()`);
     expect((await st()).date === realToday, `T opened on ${(await st()).date}, not today (${realToday})`);
+    // A second T closes it again (Ali's request, 15 Dec 2026), and a third opens it.
+    await b.key('t');
+    await b.waitFor('!__lifelineOnThisDay.state().open', 3000).catch(() => { throw new Error('a second T did not close On this day'); });
+    expect(await b.ev(`document.querySelector('#otdPanel').hidden`), 'the panel stayed after the second T');
+    await b.key('t');
+    await b.waitFor('__lifelineOnThisDay.state().shown', 3000).catch(() => { throw new Error('a third T did not open On this day again'); });
     await b.key('Escape');
     await b.waitFor('!__lifelineOnThisDay.state().open', 3000).catch(() => { throw new Error('Esc did not close On this day'); });
     expect(await b.ev(`document.querySelector('#otdPanel').hidden && !document.querySelector('#otdPanel').contains(document.activeElement)`), 'the panel stayed, or kept the keyboard, after Esc');
@@ -2857,7 +2952,7 @@ async function backupCheck() {
 }
 
 (async () => {
-  const checks = { syntax, server, tidy: tidyCheck, storage: storageCheck, missing, safety, undo: undoCheck, tour, flags, add: addFlow, dates: datesCheck, card: cardCheck, drag: dragFlow, undokeys: undoKeys, unsaved: unsavedFlow, keyboard: keyboardFlow, view: viewCheck, focus: focusFlow, search: searchFlow, startover: startOverFlow, backup: backupCheck,
+  const checks = { syntax, server, tidy: tidyCheck, storage: storageCheck, missing, safety, undo: undoCheck, tour, flags, add: addFlow, dates: datesCheck, degree: degreeCheck, lanenames: laneNamesCheck, card: cardCheck, drag: dragFlow, undokeys: undoKeys, unsaved: unsavedFlow, keyboard: keyboardFlow, view: viewCheck, focus: focusFlow, search: searchFlow, startover: startOverFlow, backup: backupCheck,
     // The Facebook import: reader, video serving and the engine. Each module also runs alone.
     reader: () => require('./import-reader.cjs').check(), media: () => require('./server-media.cjs').check(), import: () => require('./import-flow.cjs').check(),
     // The day sheet for imported days, and the platform logos (Twitter → X on 24 July 2023).

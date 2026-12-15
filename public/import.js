@@ -68,10 +68,28 @@
   };
 
   // ───────────────────────────────────────────── sources (section 2.1 of the spec)
+  // A picked folder's File objects ask Windows for each size the first time (about 1 s per 15,000 files
+  // on a fresh folder), so the list is built in slices with a pause between them: the page keeps
+  // drawing (the moving bar, the count) instead of freezing. onProgress(done, total) after each slice.
+  // A pause long enough for the page to draw a frame (scheduler.yield() comes back before it does).
+  const LIST_SLICE_MS = 25;
+  const breathe = () => new Promise((r) => setTimeout(r, 0));
   function fromMap(name, map) {
     return {
       name,
-      list: async () => [...map].map(([path, b]) => ({ path, size: b.size })),
+      list: async (onProgress) => {
+        const out = [];
+        let until = performance.now() + LIST_SLICE_MS;
+        for (const [path, b] of map) {
+          out.push({ path, size: b.size });
+          if (out.length % 50 === 0 && performance.now() > until) {
+            if (typeof onProgress === 'function') onProgress(out.length, map.size);
+            await breathe();
+            until = performance.now() + LIST_SLICE_MS;
+          }
+        }
+        return out;
+      },
       file: async (p) => map.get(p) || null,
       text: async (p) => {
         const b = map.get(p);

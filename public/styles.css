@@ -995,6 +995,7 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .card-layer-sep { width: 1px; height: 20px; background: currentColor; opacity: 0.3; }
 .ev-card h3 { margin: 0; font-size: 28px; line-height: 1.15; font-weight: 750; letter-spacing: -0.01em; word-break: break-word; }
 .card-when { margin: 6px 0 0; font-size: 17px; font-weight: 650; }
+.card-degree { margin: 4px 0 0; font-size: 17px; font-weight: 500; word-break: break-word; }
 .card-span { display: block; width: min(210px, 75%); height: 14px; margin: 14px 0 4px; overflow: visible; }
 .card-facts { list-style: none; margin: 0 0 4px; padding: 4px 0 4px 22px; border-left: 1px solid var(--border); display: flex; flex-direction: column; gap: 12px; font-size: 16px; font-weight: 500; white-space: nowrap; }
 .card-facts li { display: flex; align-items: center; gap: 10px; }

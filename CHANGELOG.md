@@ -2,6 +2,14 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. A fix-only release raises the last number, new features raise the middle one, and a big change, such as a new saved-file layout that older versions can't open, raises the first. 1.0.0 is the first Windows app published on GitHub.
 
+## 1.15.0 (not released yet)
+
+- Degrees: give an Education memory its degree; it shows under the school's name on your timeline.
+- Layer names: long names use more lines when the layer has room, instead of being cut short.
+- On this day: T now closes it too.
+- Import: a big backup folder shows its files being counted, instead of a pause that looked stuck.
+- General performance and stability improvements.
+
 ## 1.14.0 (14 December 2026)
 
 - X import: bring in your X (Twitter) posts, replies, photos and videos, like Facebook and Instagram.

@@ -11,6 +11,7 @@
   const FONT = '"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif';
   const F = { lane: `600 13px ${FONT}`, small: `600 11px ${FONT}` };
   const LANE_PAD = 8;
+  const LANE_LH = 17; // the line height of a layer's name when it wraps
   const AXIS_H = 50;
   const OV_H = 58;
   const LABEL_MAX = 230;
@@ -114,6 +115,10 @@
   // A layer of countries (the Country layer): its memories are countries, added by clicking the layer.
   function isCountryLayer(l) {
     return !!l && l.places === 'country';
+  }
+  // An Education layer (its icon, or the name it was given): its memories can have a degree.
+  function isEducationLayer(l) {
+    return !!l && (l.glyph === 'school' || /^(education|schools?|studies|university)$/i.test(String(l.name || '').trim()));
   }
   const LANE_HINTS = {
     country: 'Which countries have you lived in? Click where each one starts.',
@@ -530,7 +535,7 @@
   const KNOWN = {
     top: ['app', 'version', 'settings', 'layers', 'colors', 'chapters', 'people', 'events', 'songs', 'removedImports', 'createdAt', 'updatedAt'],
     settings: ['name', 'birth', 'theme', 'startYear', 'endYear', 'tourDone', 'seenVersion', 'socialLayers'],
-    event: ['id', 'layerId', 'title', 'start', 'end', 'ongoing', 'approx', 'locked', 'colorId', 'hex', 'notes', 'photos', 'cover', 'noCover', 'links', 'people', 'tags', 'related', 'place', 'createdAt', 'updatedAt', 'source', 'posts', 'videos', 'songs'],
+    event: ['id', 'layerId', 'title', 'start', 'end', 'ongoing', 'approx', 'locked', 'colorId', 'hex', 'notes', 'photos', 'cover', 'noCover', 'links', 'people', 'tags', 'related', 'place', 'createdAt', 'updatedAt', 'source', 'posts', 'videos', 'songs', 'degree'],
     song: ['id', 'title', 'versionTitle', 'artist', 'album', 'year', 'length', 'kind', 'ids', 'cover', 'link', 'byHand', 'idsChecked'],
   };
   function keepUnknown(out, from, known) {
@@ -653,6 +658,7 @@
           id: eventId(e.id),
           layerId: layerId.ref(e.layerId) || out.layers[0].id,
           title: String(e.title || 'Untitled').slice(0, 200),
+          degree: String(e.degree || '').trim().slice(0, 120) || undefined, // an Education memory's degree (1.15.0); left out when empty
           start,
           end,
           ongoing: !!start && !!e.ongoing && !end,
@@ -857,7 +863,7 @@
     const posts = (ev.posts || []).map((p) => `${p.title} ${p.text} ${p.item || ''} ${p.with || ''} ${(p.links || []).map((l) => `${l.label} ${l.url}`).join(' ')}`).join('\n');
     const media = [...(ev.photos || []), ...(ev.videos || [])].map((x) => `${x.cap || ''} ${x.album || ''}`).join(' ');
     const songs = ev.songs ? songsOf(ev).map((x) => `${x.title} ${x.artist} ${x.album}`).join(' ') : '';
-    return `${ev.title}\n${ev.notes}\n${layer ? layer.name : ''}\n${code}\n${links}\n${who}\n${tags}\n${place}\n${posts}\n${media}\n${songs}`.toLowerCase().includes(q);
+    return `${ev.title}\n${ev.degree || ''}\n${ev.notes}\n${layer ? layer.name : ''}\n${code}\n${links}\n${who}\n${tags}\n${place}\n${posts}\n${media}\n${songs}`.toLowerCase().includes(q);
   }
 
   // Searching for a time: "2011", "1990s", "2009-2013", "june 2011", "age 15" (needs your birthday).
@@ -943,6 +949,35 @@
       else hi = mid - 1;
     }
     return lo ? `${ch.slice(0, lo).join('').trimEnd()}…` : '';
+  }
+  // Up to n lines of at most max px each, broken between words (a word too long for a line is
+  // broken inside it); what doesn't fit in the last line ends in "…".
+  function wrapLines(s, max, font, n) {
+    if (n <= 1 || textW(s, font) <= max) return [fit(s, max, font)].filter(Boolean);
+    const out = [];
+    let rest = s.trim();
+    while (rest && out.length < n - 1) {
+      const words = rest.split(/\s+/);
+      let line = '';
+      let used = 0;
+      for (const w of words) {
+        const next = line ? `${line} ${w}` : w;
+        if (textW(next, font) > max) break;
+        line = next;
+        used++;
+      }
+      if (!used) {
+        // One word wider than the line: as much of it as fits, the rest on the next line.
+        const ch = Array.from(words[0]);
+        let k = 1;
+        while (k < ch.length && textW(ch.slice(0, k + 1).join(''), font) <= max) k++;
+        line = ch.slice(0, k).join('');
+        rest = rest.slice(line.length).trimStart();
+      } else rest = words.slice(used).join(' ');
+      out.push(line);
+    }
+    if (rest) out.push(fit(rest, max, font));
+    return out.filter(Boolean);
   }
   function inkFor(hex) {
     const n = parseInt(hex.slice(1), 16);
@@ -1742,12 +1777,15 @@
     const code = evCode(ev);
     const dim = dimOk && isDimmed(ev);
     const cover = coverOf(ev);
-    const sub = M.two ? whenText(ev) : '';
+    // A degree goes under the name, before the dates; a layer with room for one line shows it after the name.
+    const deg = ev.degree || '';
+    const sub = M.two ? [deg, whenText(ev)].filter(Boolean).join(' · ') : '';
+    const named = deg && !M.two ? `${ev.title} · ${deg}` : ev.title;
     if (ex.period) {
       const x0 = xOf(ex.a);
       const x1 = Math.max(xOf(ex.b), x0 + 4);
       const w = x1 - x0;
-      const label = ev.title + (ev.ongoing ? '  →' : '');
+      const label = named + (ev.ongoing ? '  →' : '');
       const lw = Math.max(textW(label, M.fT), sub ? textW(sub, M.fW) : 0);
       const flag = M.folded ? '' : flagCc(ev);
       const th = cover && !flag ? M.thumb : 0; // a flag bar shows the flag, not the photo
@@ -1762,10 +1800,10 @@
       return { ev, color, code, dim, cover, sub, period: true, x0, x1, x1v, label, th, tIn, inside, flag, o0: x0, o1: inside ? x1 : x1v + 8 + Math.min(lw, LABEL_MAX) };
     }
     const x = xOf(ex.mid);
-    const lw = Math.max(textW(ev.title, M.fP), sub ? textW(sub, M.fW) : 0);
+    const lw = Math.max(textW(named, M.fP), sub ? textW(sub, M.fW) : 0);
     const s = cover ? M.pThumb : 0;
     const half = s ? s / 2 + 2.5 : M.dotR;
-    return { ev, color, code, dim, cover, sub, period: false, x, label: ev.title, s, half, o0: x - half - 3, o1: x + half + 7 + Math.min(lw, LABEL_MAX) };
+    return { ev, color, code, dim, cover, sub, period: false, x, label: named, s, half, o0: x - half - 3, o1: x + half + 7 + Math.min(lw, LABEL_MAX) };
   }
 
   // ═══════════════════════════════════════════════════════════ the crowded day layer
@@ -2805,12 +2843,19 @@
       const gs = ln.folded ? 13 : 16; // icon size
       const nx = gl ? 16 + gs + 7 : 16;
       if (gl) p.push(`<path d="${gl.d}" transform="translate(16 ${r1(cy - gs / 2)}) scale(${r1(gs / 24 * 1000) / 1000})" fill="none" stroke="${l.color}" stroke-width="${ln.folded ? 2.2 : 2}" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>`);
-      const name = fit(`${!gl && l.icon ? `${l.icon} ` : ''}${l.name}`, g - (wide ? 52 : 22) - (fold ? 18 : 0) - (nx - 16) - (l.locked ? 16 : 0), nf);
-      p.push(`<text class="lane-name" x="${nx}" y="${cy + (ln.folded ? 4 : 4.5)}" font-size="${ln.folded ? 12 : 13}" font-weight="600" fill="${ln.folded ? t.muted : t.text}">${esc(name)}</text>`);
+      // A taller layer gives a long name more lines (up to 3), centred on the first row and kept
+      // clear of the layer's edges and its resize grip.
+      const nameMax = g - (wide ? 52 : 22) - (fold ? 18 : 0) - (nx - 16) - (l.locked ? 16 : 0);
+      const roomLines = ln.folded ? 1 : clamp(Math.floor((ln.h - 24) / LANE_LH), 1, 3);
+      const lines = wrapLines(`${!gl && l.icon ? `${l.icon} ` : ''}${l.name}`, nameMax, nf, roomLines);
+      const name = lines[lines.length - 1] || '';
+      const ny0 = lines.length > 1 ? clamp(cy - ((lines.length - 1) * LANE_LH) / 2, ln.y + 4 + LANE_LH / 2, ln.y + ln.h - 10 - LANE_LH / 2 - (lines.length - 1) * LANE_LH) : cy;
+      const nyLast = ny0 + (lines.length - 1) * LANE_LH;
+      p.push(`<text class="lane-name" x="${nx}" y="${r1(ny0 + (ln.folded ? 4 : 4.5))}" font-size="${ln.folded ? 12 : 13}" font-weight="600" fill="${ln.folded ? t.muted : t.text}">${lines.map((x, i) => (i ? `<tspan x="${nx}" dy="${LANE_LH}">${esc(x)}</tspan>` : esc(x))).join('')}</text>`);
       if (l.locked && name) {
         // A small padlock after the name: this layer's memories are locked in place.
         const lx = nx + textW(name, nf) + 6;
-        p.push(`<g pointer-events="none" transform="translate(${r1(lx)} ${r1(cy - 6)})"><title>Locked in place</title><rect x="1" y="5" width="9" height="7" rx="1.6" fill="${t.muted}"/><path d="M3 5V3.6a2.5 2.5 0 0 1 5 0V5" fill="none" stroke="${t.muted}" stroke-width="1.5"/></g>`);
+        p.push(`<g pointer-events="none" transform="translate(${r1(lx)} ${r1(nyLast - 6)})"><title>Locked in place</title><rect x="1" y="5" width="9" height="7" rx="1.6" fill="${t.muted}"/><path d="M3 5V3.6a2.5 2.5 0 0 1 5 0V5" fill="none" stroke="${t.muted}" stroke-width="1.5"/></g>`);
       }
       if (wide && ln.count) p.push(`<text class="lane-count" x="${g - (fold ? 32 : 14)}" y="${cy + 4.5}" font-size="11" font-weight="600" text-anchor="end" fill="${t.faint}">${ln.count}</text>`);
       if (fold && wide) {
@@ -5167,6 +5212,7 @@
         ? `<input type="hidden" name="title" value="${esc(ev ? ev.title : '')}"><input type="hidden" name="layer" value="${layerId}">
       <div class="field country-field"><span>Country</span><div class="place-field" data-country-field></div></div>`
         : `<input class="title-in" name="title" type="text" maxlength="200" placeholder="What do you remember?" value="${esc(ev ? ev.title : '')}" aria-label="Title">
+      <label class="field" data-degree${isEducationLayer(layer) || (ev && ev.degree) ? '' : ' hidden'}><span>Degree <em>— shows under the name</em></span><input name="degree" type="text" maxlength="120" placeholder="e.g. BA in Media Studies" value="${esc((ev && ev.degree) || '')}"></label>
       <div class="field"><span>Layer</span><input type="hidden" name="layer" value="${layerId}"><div class="layer-pick" role="radiogroup" aria-label="Layer">${S.data.layers
         .filter((l) => l.id === layerId || !isCountryLayer(l))
         .map((l) => `<button type="button" role="radio" data-layer-pick="${l.id}" aria-checked="${l.id === layerId}" tabindex="${l.id === layerId ? 0 : -1}" title="${esc(l.name)}" style="--lp-fill:${l.color};--lp-ink:${inkOn(l.color)}">${layerMark(l, 'lmark sm')}<span>${esc(l.name)}</span></button>`)
@@ -5362,6 +5408,7 @@
         rec: {
           layerId: field('layer').value,
           title,
+          degree: (field('degree') && !field('degree').closest('[data-degree]').hidden && field('degree').value.trim()) || undefined, // left out when empty
           start: s.s,
           end: endS,
           ongoing: isOngoing,
@@ -5382,7 +5429,7 @@
       };
     }
 
-    const KEYS = ['layerId', 'title', 'start', 'end', 'ongoing', 'approx', 'colorId', 'hex', 'notes', 'photos', 'cover', 'noCover', 'links', 'people', 'tags', 'related', 'place', 'songs'];
+    const KEYS = ['layerId', 'title', 'degree', 'start', 'end', 'ongoing', 'approx', 'colorId', 'hex', 'notes', 'photos', 'cover', 'noCover', 'links', 'people', 'tags', 'related', 'place', 'songs'];
     const same = (a, b) => KEYS.every((k) => JSON.stringify(a[k] ?? null) === JSON.stringify(b[k] ?? null));
     // Links that the other memory already holds stay there; links you removed are removed on both sides.
     function settleLinks(rec) {
@@ -5564,6 +5611,9 @@
       if (!l) return;
       markLayer(l.id);
       $('[data-layer-dot]', form).style.background = l.color;
+      // The Degree box shows on an Education layer (and stays while it holds one).
+      const degRow = $('[data-degree]', form);
+      if (degRow) degRow.hidden = !isEducationLayer(l) && !field('degree').value.trim();
       // A new memory takes the new layer's usual kind until she picks one herself.
       if (isNew && !kindTouched) {
         setKind(l.kind === 'period' ? 'period' : 'moment');
@@ -7065,7 +7115,7 @@
       if ($$('.peek-row, .peek-count', peekEl).some((el) => shown(el) && el.scrollWidth > el.clientWidth + 1)) return false;
       const tools = $$('.card-x, .hero-tools .hero-btn', card).map((b) => b.getBoundingClientRect());
       const words = [
-        ...$$('.card-layer, h3, .card-when', heroText).flatMap(textRects),
+        ...$$('.card-layer, h3, .card-degree, .card-when', heroText).flatMap(textRects),
         ...$$('.card-facts li', heroText).map((li) => li.getBoundingClientRect()),
         ...$$('.peek-thumb, .peek-count, .peek-more', peekEl).filter(shown).map((el) => el.getBoundingClientRect()),
         ...(note ? textRects(note) : []),
@@ -7166,6 +7216,7 @@
           <div class="hero-main">
             ${layer ? `<p class="card-layer">${layerMark(layer, 'lmark card-mark')}<i class="card-layer-sep"></i><span>${esc(layer.name)}</span></p>` : ''}
             <h3>${esc(ev.title)}</h3>
+            ${ev.degree ? `<p class="card-degree">${esc(ev.degree)}</p>` : ''}
             <p class="card-when">${esc(whenText(ev))}</p>
             ${span}
           </div>
@@ -11323,7 +11374,8 @@
       case 'T':
         e.preventDefault();
         if (T.on) break; // not during the tour
-        if (O.open && !otdEl.hidden) $('.otd-page', otdEl).focus({ preventScroll: true });
+        // T opens and closes it; from a day sheet opened in it, T goes back to it.
+        if (O.open && !otdEl.hidden) closeOnThisDay();
         else openOnThisDay();
         break;
       case '+':
@@ -12314,7 +12366,9 @@
         : 'Looking through its files. A big backup can take a moment.'
       : FB.read.total
         ? `${fnum(FB.read.done)} of ${fpl(FB.read.total, 'page', 'pages')}`
-        : 'Finding the pages in your backup…';
+        : FB.listed && FB.listed.done < FB.listed.total
+          ? `Looking through its files… ${fnum(FB.listed.done)} of ${fnum(FB.listed.total)}`
+          : 'Finding the pages in your backup…';
   // No total yet: the bar moves on its own, so it never sits empty looking stuck.
   const fbiBusy = () => FB.state === 'opening' || !FB.read.total;
   function fbiReadProgress() {
@@ -12364,7 +12418,15 @@
   }
   async function fbiRead(files) {
     const src = LLImport.folderSource(files);
-    Object.assign(FB, { source: src, name: src.name, path: src.name, state: 'reading', read: { done: 0, total: 0 }, sum: null, records: null });
+    Object.assign(FB, { source: src, name: src.name, path: src.name, state: 'reading', read: { done: 0, total: 0 }, listed: null, sum: null, records: null });
+    // Listing a big folder takes a moment the first time: the screen counts the files as it goes.
+    const list = src.list;
+    src.list = () =>
+      list((done, total) => {
+        if (FB.source !== src || FB.state !== 'reading') return;
+        FB.listed = { done, total };
+        fbiReadProgress();
+      });
     const ctl = new AbortController();
     FB.ctl = ctl;
     fbiDraw();
@@ -12381,6 +12443,10 @@
           fbiReadProgress();
         },
       });
+    // Reading runs at full speed even with the window covered (the shell turns Chromium's slowing off
+    // while it hears of an import): listing a big folder pauses between slices, which a covered window
+    // would stretch to a second each.
+    reportImport({ phase: 'read', done: 0, total: 0 });
     try {
       // Not picked yet: read as Facebook first.
       const first = FB.kind || FBI_KINDS[0];
@@ -12399,6 +12465,8 @@
       if (FB.ctl === ctl && rec && rec.problem !== 'no-backup') FB.kind = got;
     } catch (err) {
       rec = err && err.aborted ? null : { ok: false, problem: 'unreadable' };
+    } finally {
+      reportImport(null, 'read');
     }
     if (FB.ctl !== ctl || !FB.open) return; // closed, or cancelled and something else started
     FB.ctl = null;
