@@ -1336,6 +1336,20 @@ async function writeKeys(keys) {
   await writeAtomic(KEYS_FILE, Buffer.from(JSON.stringify(keys)));
   keysCache = keys;
 }
+// Changes one service's key (an empty key removes it) in the keys as they are now, one change at a
+// time: a save that waited on its service never puts back what another save changed meanwhile.
+let keysQueue = Promise.resolve();
+function changeKey(service, key) {
+  const run = keysQueue.then(async () => {
+    const next = { ...(await readKeys()) };
+    if (key) next[service] = key;
+    else delete next[service];
+    await writeKeys(next);
+    return next;
+  });
+  keysQueue = run.catch(() => {});
+  return run;
+}
 // TMDB takes either its short API key (in the address) or its long read access token (a header).
 function tmdbAsk(key, pathAndQuery) {
   const bearer = key.length > 60;
@@ -1396,18 +1410,22 @@ async function handleTitleSearch(req, res, query) {
   // `only` asks one service (the form's Movies, Series or Games tab), so a slow other one never holds it up.
   const want = TITLE_SERVICES.includes(query.get('only')) ? [query.get('only')] : TITLE_SERVICES;
   const asks = want.filter((s) => keys[s]);
+  // `kind` with only=tmdb (the Movies or Series tab): TMDB's movie or TV search, so people and the
+  // other kind never take the places; All asks its search of everything.
+  const tmdbKind = want.length === 1 && want[0] === 'tmdb' && ['movie', 'tv'].includes(query.get('kind')) ? query.get('kind') : '';
   if (!asks.length) return sendJson(res, 200, { movies: [], series: [], games: [], missing: want, failed: {} });
   const wait = titleRoom(asks.length);
   if (wait) return sendJson(res, 429, { error: 'slow', retryIn: wait });
   const [tm, rg] = await Promise.all([
-    asks.includes('tmdb') ? titleCall(() => tmdbAsk(keys.tmdb, `/search/multi?query=${encodeURIComponent(term)}&include_adult=false&page=1&language=${tmdbLang(query.get('lang'))}`)) : null,
+    asks.includes('tmdb') ? titleCall(() => tmdbAsk(keys.tmdb, `/search/${tmdbKind || 'multi'}?query=${encodeURIComponent(term)}&include_adult=false&page=1&language=${tmdbLang(query.get('lang'))}`)) : null,
     asks.includes('rawg') ? titleCall(() => rawgAsk(keys.rawg, '/games', `&page_size=6&search=${encodeURIComponent(term)}`)) : null,
   ]);
   const failed = {};
   const out = { movies: [], series: [], games: [] };
   if (tm && tm.fail) failed.tmdb = tm.fail;
   else if (tm) {
-    const list = (Array.isArray(tm.data && tm.data.results) ? tm.data.results : []).map(tmdbResult).filter(Boolean);
+    // The movie and TV searches don't say what each result is: it is the kind that was asked for.
+    const list = (Array.isArray(tm.data && tm.data.results) ? tm.data.results : []).map((t) => tmdbResult(tmdbKind && t && typeof t === 'object' ? { ...t, media_type: tmdbKind } : t)).filter(Boolean);
     out.movies = list.filter((x) => x.kind === 'movie').slice(0, 6);
     out.series = list.filter((x) => x.kind === 'series').slice(0, 6);
   }
@@ -1462,18 +1480,16 @@ async function handleTitleKeys(req, res) {
   const service = body && body.service;
   const key = String((body && body.key) || '').trim();
   if (!TITLE_SERVICES.includes(service)) return sendJson(res, 400, { error: 'bad' });
-  const next = { ...keys };
-  if (!key) delete next[service];
-  else {
+  if (key) {
     if (!KEY_OK.test(key)) return sendJson(res, 400, { error: 'key' });
     if (titleRoom(1)) return sendJson(res, 429, { error: 'slow', retryIn: 60000 });
     const r = await titleCall(() => (service === 'tmdb' ? tmdbAsk(key, '/configuration') : rawgAsk(key, '/platforms/lists/parents', '&page_size=1')));
     if (r.fail === 'key') return sendJson(res, 400, { error: 'key' });
     if (r.fail) return sendJson(res, r.fail === 'busy' ? 503 : 502, { error: r.fail });
-    next[service] = key;
   }
+  let next;
   try {
-    await writeKeys(next);
+    next = await changeKey(service, key);
   } catch {
     return sendJson(res, 500, { error: 'save' });
   }

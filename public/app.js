@@ -544,7 +544,7 @@
     settings: ['name', 'birth', 'theme', 'startYear', 'endYear', 'tourDone', 'seenVersion', 'socialLayers', 'photoPosts', 'oneLayer'],
     event: ['id', 'layerId', 'title', 'start', 'end', 'ongoing', 'approx', 'locked', 'colorId', 'hex', 'notes', 'photos', 'cover', 'noCover', 'links', 'people', 'tags', 'related', 'place', 'createdAt', 'updatedAt', 'source', 'posts', 'videos', 'songs', 'degree', 'titles'],
     song: ['id', 'title', 'versionTitle', 'artist', 'album', 'year', 'length', 'kind', 'ids', 'cover', 'link', 'byHand', 'idsChecked'],
-    title: ['id', 'kind', 'title', 'original', 'year', 'endYear', 'ongoing', 'by', 'length', 'seasons', 'platforms', 'ids', 'cover', 'link', 'byHand'],
+    title: ['id', 'kind', 'title', 'original', 'year', 'endYear', 'ongoing', 'by', 'length', 'seasons', 'platforms', 'ids', 'cover', 'link', 'byHand', 'needsDetails'],
   };
   function keepUnknown(out, from, known) {
     if (!from || typeof from !== 'object') return out;
@@ -1517,6 +1517,7 @@
     s.settings = JSON.stringify(S.data.settings || {});
     Hist.cur = s;
     songIdsAfterStep((e.diff.lists && e.diff.lists.songs && e.diff.lists.songs.ch) || []);
+    titleDetailsAfterStep();
     Store.schedule();
     applyTheme();
     renderAll();
@@ -6555,7 +6556,7 @@
       };
       titleOpts = {
         titles: () => titleIds.map(formTitle).filter(Boolean),
-        // Returns false, after saying why, when it can't go in.
+        // Returns the record, or false, after saying why, when it can't go in.
         add: (rec) => {
           if (titleIds.length >= EV_TITLES) return toast(`A memory holds at most ${EV_TITLES} movies, series and games.`), false;
           const have = findTitle(rec) || [...pendingTitles.values()].find((x) => LLTitles.sameTitle(x, rec));
@@ -6563,11 +6564,11 @@
           flushTyping();
           const t = have || { id: uid(), ...rec };
           if (!have) pendingTitles.set(t.id, t);
-          if (titleIds.includes(t.id)) return true;
+          if (titleIds.includes(t.id)) return t;
           titleIds.push(t.id);
           titlesUi.draw();
           titleStep(`Add “${shortName(t.title)}” to “${memName()}”`);
-          return true;
+          return t; // the record (not yet on the timeline while the memory can't be saved)
         },
         remove: (i) => {
           const t = formTitle(titleIds[i]);
@@ -6856,6 +6857,84 @@
     if (gone.size) S.data.titles = (S.data.titles || []).filter((t) => !gone.has(t.id));
   }
 
+  // ---- TMDB's details, filled in quietly ----
+  // A movie or series goes into a memory at once, marked `needsDetails`; its director, length or seasons
+  // follow (like a song's ISRC). One at a time; a busy TMDB or LifeLine's own limit only means "later":
+  // again after 5, 15, 30 and 60 s, then at the next start. Not an Undo step.
+  // `found` keeps what TMDB said this session, so an Undo or Redo that brings back an older record gets it again.
+  // `form`: records still only in an open form (its memory can't be saved yet), and what to redraw there.
+  const TitleDetails = { queue: [], working: false, tries: new Map(), found: new Map(), form: new Map(), LATER: [5000, 15000, 30000, 60000] };
+  const titleNeedsDetails = (t) => !!t && t.needsDetails === true && (t.kind === 'movie' || t.kind === 'series') && !!(t.ids && t.ids.tmdb);
+  function lookUpTitleDetails(ids, form = {}) {
+    if (!titlesOn() || Store.mode !== 'server' || Store.blocked) return;
+    for (const [id, f] of Object.entries(form)) TitleDetails.form.set(id, f);
+    for (const id of ids) if (!TitleDetails.queue.includes(id)) TitleDetails.queue.push(id);
+    titleDetailsWork();
+  }
+  async function titleDetailsWork() {
+    if (TitleDetails.working) return;
+    TitleDetails.working = true;
+    try {
+      while (TitleDetails.queue.length) {
+        const id = TitleDetails.queue.shift();
+        const f = TitleDetails.form.get(id);
+        const t = titleById(id) || (f && f.rec);
+        if (!titleNeedsDetails(t)) {
+          TitleDetails.form.delete(id);
+          continue;
+        }
+        const d = await LLTitles.details(t.kind, t.ids.tmdb);
+        if (!d) {
+          const n = (TitleDetails.tries.get(id) || 0) + 1;
+          TitleDetails.tries.set(id, n);
+          if (n <= TitleDetails.LATER.length) setTimeout(() => lookUpTitleDetails([id]), TitleDetails.LATER[n - 1]);
+          else TitleDetails.form.delete(id);
+          continue;
+        }
+        TitleDetails.found.set(id, { tmdb: t.ids.tmdb, d });
+        TitleDetails.form.delete(id);
+        const cur = titleById(id); // the timeline may have changed (Undo, another window) meanwhile
+        if (!cur && f) putTitleDetails(f.rec); // still only in the form: it goes on the timeline with them
+        if (cur && !Store.blocked && !S.evDrag && putTitleDetails(cur)) {
+          // A memory being dragged is saved once it is let go (titleDetailsAfterDrag), as for songs.
+          S.data.updatedAt = nowIso();
+          histSync(); // not an Undo step
+          Store.schedule();
+          refreshLibrary();
+        }
+        if (f && f.then) f.then();
+      }
+    } finally {
+      TitleDetails.working = false;
+    }
+  }
+  // What TMDB said this session goes (back) on a record that still needs it. True when it changed.
+  function putTitleDetails(t) {
+    const f = TitleDetails.found.get(t.id);
+    if (!f || f.tmdb !== t.ids.tmdb || !titleNeedsDetails(t)) return false;
+    const next = LLTitles.withDetails(t, f.d);
+    for (const k of Object.keys(t)) if (!(k in next)) delete t[k];
+    Object.assign(t, next);
+    return true;
+  }
+  const putFoundTitleDetails = () => (S.data.titles || []).reduce((put, t) => putTitleDetails(t) || put, false);
+  // After Undo or Redo (not a step of its own): what TMDB said goes back on, and records still without
+  // details (from before a restart) are asked again.
+  function titleDetailsAfterStep() {
+    if (putFoundTitleDetails()) histSync();
+    lookUpTitleDetails((S.data.titles || []).filter((t) => titleNeedsDetails(t) && (TitleDetails.tries.get(t.id) || 0) <= TitleDetails.LATER.length).map((t) => t.id));
+  }
+  function titleDetailsAfterDrag() {
+    if (S.evDrag || Store.blocked || !putFoundTitleDetails()) return;
+    S.data.updatedAt = nowIso();
+    histSync(); // not an Undo step
+    Store.schedule();
+    refreshLibrary();
+  }
+  // At most TITLE_DETAILS_START records a start (LifeLine allows 40 TMDB and RAWG calls a minute).
+  const TITLE_DETAILS_START = 20;
+  const titleDetailsAtStart = () => lookUpTitleDetails((S.data.titles || []).filter(titleNeedsDetails).slice(0, TITLE_DETAILS_START).map((t) => t.id));
+
   // One line icon per kind (a film frame, a screen, a game controller), used where there's no cover.
   const KIND_ICON = {
     movie: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3.5" width="16" height="17" rx="2"/><path d="M8 3.5v17M16 3.5v17M4 8h4M4 12h4M4 16h4M16 8h4M16 12h4M16 16h4"/></svg>',
@@ -7039,18 +7118,20 @@
     }
     let tab = tabs[0][0];
     let timer = 0;
-    let busyAdd = false;
-    let addSeq = 0;
     let note = ''; // "Added …" after an add, until the next search
     const open = new Set(); // songs showing their other versions
     // Each service: the words it answered (or is answering), its state and what it found.
-    const blank = () => ({ text: '', st: 'idle', data: null, err: null, wait: '', ctrl: null, seq: 0, tick: 0 });
+    // `scope` (TMDB only): what it was asked, 'movie' or 'tv' from the Movies or Series tab, '' for everything.
+    const blank = () => ({ text: '', scope: '', st: 'idle', data: null, err: null, wait: '', ctrl: null, seq: 0, tick: 0 });
     // Apple for songs, TMDB for movies and series, RAWG for games: each asked on its own.
     const sides = { songs: blank(), tmdb: blank(), rawg: blank() };
     const sideOf = (kind) => (kind === 'songs' ? 'songs' : kind === 'games' ? 'rawg' : 'tmdb');
     const sidesFor = (t) => (t === 'all' ? [so && 'songs', (avail('movies') || avail('series')) && 'tmdb', avail('games') && 'rawg'] : [sideOf(t)]).filter(Boolean);
     const text = () => q.value.trim();
-    const current = (k) => sides[k].text === text() && text().length >= 2;
+    const scopeOf = (t) => (t === 'movies' ? 'movie' : t === 'series' ? 'tv' : '');
+    const scopeFor = (k) => (k === 'tmdb' ? scopeOf(tab) : '');
+    // A side answered (or is answering) the words in the box, asked the way the open tab asks.
+    const current = (k) => sides[k].text === text() && text().length >= 2 && sides[k].scope === scopeFor(k);
 
     // ---- What each kind found, for the words now in the box ----
     function found(kind) {
@@ -7058,6 +7139,7 @@
       const sd = sides[k];
       if (!current(k) || sd.st !== 'done') return null;
       if (kind === 'songs') return sd.data;
+      if (sd.scope && sd.scope !== scopeOf(kind)) return null; // the Movies tab's search found no series
       return sd.data.missing.includes(k) || sd.data.failed[k] ? null : sd.data[kind]; // no key, or it failed: not "0 found"
     }
 
@@ -7180,8 +7262,10 @@
       const busy = ks.some((k) => sides[k].st === 'busy');
       if (n) return setStatus(`${plural(n, 'result', 'results')}${busy ? ' so far' : ''}. Press Enter to add the first, or ↓ to choose.`, false, true);
       if (busy) return setStatus('<span class="spin" aria-hidden="true"></span>Searching…');
-      const answered = ks.some((k) => sides[k].st === 'done' && !(k !== 'songs' && sides[k].data.missing.includes(k)));
-      if (!answered) return setStatus('');
+      // "Nothing found" only after a search that worked: a service that failed, or has no key, says so itself.
+      const failed = (k) => sides[k].st === 'fail' || (k !== 'songs' && sides[k].st === 'done' && !!sides[k].data.failed[k]);
+      const answered = ks.some((k) => sides[k].st === 'done' && !(k !== 'songs' && (sides[k].data.missing.includes(k) || sides[k].data.failed[k])));
+      if (!answered || ks.some(failed)) return setStatus('');
       setStatus(`Nothing found for “${esc(t)}”. <button type="button" class="link-btn" data-media-hand-open>Add it by hand</button>`);
     }
     function draw() {
@@ -7222,11 +7306,12 @@
     }
     async function ask(k, t) {
       const sd = sides[k];
-      if (sd.text === t && (sd.st === 'busy' || sd.st === 'done')) return;
+      const scope = scopeFor(k);
+      if (sd.text === t && sd.scope === scope && (sd.st === 'busy' || sd.st === 'done')) return;
       stopSide(sd);
       const my = ++sd.seq;
       const ctrl = new AbortController();
-      Object.assign(sd, { text: t, st: 'busy', data: null, err: null, ctrl });
+      Object.assign(sd, { text: t, scope, st: 'busy', data: null, err: null, ctrl });
       draw();
       try {
         let data;
@@ -7237,7 +7322,7 @@
           if (my !== sd.seq) return;
           if (known && !known[k]) data = { movies: [], series: [], games: [], missing: [k], failed: {} }; // no key: nobody is asked
           else {
-            data = await LLTitles.search(t, { only: k, signal: ctrl.signal, onStatus: (st) => { if (my === sd.seq) countdown(sd, st.retryIn, (left) => LLTitles.waitText(left)); } });
+            data = await LLTitles.search(t, { only: k, kind: scope, signal: ctrl.signal, onStatus: (st) => { if (my === sd.seq) countdown(sd, st.retryIn, (left) => LLTitles.waitText(left)); } });
             if (data.missing.includes(k) && TK.known) TK.known = { ...TK.known, [k]: false };
           }
         }
@@ -7269,8 +7354,6 @@
     }
     function reset(msg) {
       stopAll();
-      addSeq++;
-      busyAdd = false;
       q.value = '';
       open.clear();
       note = msg || '';
@@ -7285,9 +7368,9 @@
     }
 
     // ---- Adding ----
-    // A movie or series gets TMDB's details first (director, length, seasons): a moment, then it's added.
-    async function pick(id) {
-      if (busyAdd) return;
+    // A movie or series goes in at once; TMDB's details (director, length, seasons) follow when they come
+    // (lookUpTitleDetails), so Done straight after a pick never loses it.
+    function pick(id) {
       const [k, a, b] = id.split(':');
       if (k === 's') {
         const g = (found('songs') || [])[Number(a)];
@@ -7300,19 +7383,12 @@
       }
       const r = (found(a) || [])[Number(b)];
       if (!r || titleAdded(LLTitles.record(r))) return;
-      const my = ++addSeq;
-      let d = {};
-      if (r.kind !== 'game') {
-        busyAdd = true;
-        setStatus('<span class="spin" aria-hidden="true"></span>Adding…');
-        d = await LLTitles.details(r.kind, r.id);
-        if (my === addSeq) busyAdd = false; // a newer add, or new words, already took over
-      }
-      if (!host.isConnected || my !== addSeq) return;
-      const rec = LLTitles.record(r, d);
-      if (!to.add(rec)) return drawStatus();
+      const rec = LLTitles.record(r, r.kind === 'game' ? {} : null);
+      const t = to.add(rec);
+      if (!t) return drawStatus();
       reset(`Added “${esc(rec.title)}”.`);
       q.focus();
+      if (t.needsDetails) lookUpTitleDetails([t.id], { [t.id]: { rec: t, then: () => host.isConnected && drawList() } });
     }
     // By hand: the kind picks its second field (a song's artist, the others' year).
     function byHand() {
@@ -7378,8 +7454,6 @@
     q.addEventListener('input', () => {
       clearTimeout(timer);
       if (handEl.firstChild) closeHand(false);
-      addSeq++;
-      busyAdd = false;
       note = '';
       for (const sd of Object.values(sides)) {
         if (sd.st === 'busy' && sd.text !== text()) { // e.g. Apple waiting to retry words no longer in the box
@@ -7531,15 +7605,34 @@
   const libEl = $('#libPanel');
   const LB = { open: false, kind: 'all', q: '', sel: null, prevFilter: null, opener: null };
   const LIB_KINDS = [['all', 'All'], ['movie', 'Movies'], ['series', 'Series'], ['game', 'Games'], ['music', 'Music']];
+  // Which memories hold each movie, series, game and song, from one pass over the memories, kept until
+  // the timeline changes (a step, Undo, a save from elsewhere): typing in the find box or picking a row
+  // never goes through every memory once per item again.
+  let libUseIdx = null;
+  function libUse() {
+    const evs = S.data.events;
+    const k = libUseIdx;
+    if (k && k.evs === evs && k.n === evs.length && k.at === S.data.updatedAt && k.seq === Hist.seq) return k;
+    const titles = new Map();
+    const songs = new Map();
+    const add = (map, id, e) => (map.get(id) || map.set(id, []).get(id)).push(e);
+    for (const e of evs) {
+      if (Array.isArray(e.titles)) for (const id of new Set(e.titles)) add(titles, id, e);
+      if (Array.isArray(e.songs)) for (const id of new Set(e.songs)) add(songs, id, e);
+    }
+    libUseIdx = { evs, n: evs.length, at: S.data.updatedAt, seq: Hist.seq, titles, songs };
+    return libUseIdx;
+  }
   function libItems() {
     const byStart = (a, b) => (a.start ? extent(a).a : Infinity) - (b.start ? extent(b).a : Infinity);
+    const use = libUse();
     const items = [];
     for (const t of S.data.titles || []) {
-      const evs = titleMemories(t.id).sort(byStart);
+      const evs = [...(use.titles.get(t.id) || [])].sort(byStart);
       if (evs.length) items.push({ key: `t:${t.id}`, kind: t.kind, t, evs, find: `${t.title} ${t.original || ''} ${t.by || ''} ${(t.platforms || []).join(' ')}`.toLowerCase() });
     }
     for (const s of S.data.songs || []) {
-      const evs = songMemories(s.id).sort(byStart);
+      const evs = [...(use.songs.get(s.id) || [])].sort(byStart);
       if (evs.length) items.push({ key: `s:${s.id}`, kind: 'music', s, evs, find: `${s.title} ${s.artist} ${s.album}`.toLowerCase() });
     }
     const at = (it) => (it.evs[0].start ? extent(it.evs[0]).a : Infinity);
@@ -8661,6 +8754,12 @@
     if (O.open) {
       O.prevFilter = null;
       if (!S.filter) S.filter = otdFilter();
+    }
+    // With Your library open, the same: its picked row lets go, and closing it keeps the highlight you picked.
+    if (LB.open) {
+      LB.sel = null;
+      LB.prevFilter = S.filter && S.filter.type !== 'lib' ? S.filter : null;
+      renderLibrary();
     }
     closePopover();
     renderLensBar();
@@ -12437,6 +12536,7 @@
     document.body.classList.remove('moving', 'edging');
     S.evDrag = null;
     setTimeout(songIdsAfterDrag, 0); // once the move below is saved (or put back)
+    setTimeout(titleDetailsAfterDrag, 0);
     hideTooltip();
     const ev = eventById(d.ev);
     const o = d.orig;
@@ -12872,7 +12972,9 @@
       stepDaySheet(e.key === 'ArrowLeft' ? -1 : 1);
       return;
     }
-    if ((e.key === 'Delete' || e.key === 'Backspace') && S.multi.size && pop.hidden && !otdEl.contains(e.target)) {
+    // Not from a side panel (On this day, Your library) or the scrubber: Delete there never removes memories.
+    const aside = otdEl.contains(e.target) || libEl.contains(e.target) || scrubEl.contains(e.target);
+    if ((e.key === 'Delete' || e.key === 'Backspace') && S.multi.size && pop.hidden && !aside) {
       e.preventDefault();
       deleteMany(selectedEvents());
       return;
@@ -12880,7 +12982,7 @@
     // Delete removes the memory that's selected (or open in its card) straight away; Undo brings it back.
     // In the day sheet, that is the open day, whatever else was picked on the timeline.
     const delId = S.sheet && sheetEl.contains(e.target) ? S.sheet : S.sel;
-    if (e.key === 'Delete' && delId && eventById(delId) && (pop.hidden || $('.ev-card', pop)) && !T.on && !otdEl.contains(e.target)) {
+    if (e.key === 'Delete' && delId && eventById(delId) && (pop.hidden || $('.ev-card', pop)) && !T.on && !aside) {
       e.preventDefault();
       deleteEvent(delId);
       return;
@@ -15011,6 +15113,7 @@
       } else {
         placeCountries();
         setTimeout(songIdsAtStart, 4000); // ISRCs that MusicBrainz was too busy to give last time
+        setTimeout(titleDetailsAtStart, 5000); // movie and series details TMDB couldn't give last time
         if (S.data.settings.tourDone === false) tourStartSoon(); // she closed LifeLine mid-tour
         else maybeShowWhatsNew(false);
         movePhotoPosts();

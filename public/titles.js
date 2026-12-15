@@ -43,15 +43,17 @@
   // One search asks both services. A service without a key is in `missing`; one that failed is in
   // `failed` (key, busy, network, server) while the other's results still show.
   const cache = new Map();
-  // `only`: 'tmdb' or 'rawg' asks that service alone.
-  async function search(text, { signal, onStatus, only } = {}) {
+  // `only`: 'tmdb' or 'rawg' asks that service alone. `kind`, with only 'tmdb': 'movie' or 'tv' asks
+  // TMDB for movies or series alone (the form's Movies and Series tabs), not for everything at once.
+  async function search(text, { signal, onStatus, only, kind } = {}) {
     const q = String(text || '').trim().replace(/\s+/g, ' ');
     const one = only === 'tmdb' || only === 'rawg' ? only : '';
-    const key = `${one}|${q.toLowerCase()}`;
+    const of = one === 'tmdb' && (kind === 'movie' || kind === 'tv') ? kind : '';
+    const key = `${one}|${of}|${q.toLowerCase()}`;
     if (cache.has(key)) return cache.get(key);
     let slow = 0;
     for (;;) {
-      const { res, data } = await getJson(`/api/titles/search?lang=${lang()}${one ? `&only=${one}` : ''}&term=${encodeURIComponent(q)}`, { signal });
+      const { res, data } = await getJson(`/api/titles/search?lang=${lang()}${one ? `&only=${one}` : ''}${of ? `&kind=${of}` : ''}&term=${encodeURIComponent(q)}`, { signal });
       if (res.status === 429) {
         if (slow >= 2) throw fail('slow');
         const ms = Math.min(61000, Math.max(500, Number(data && data.retryIn) || 5000));
@@ -70,13 +72,21 @@
       return out;
     }
   }
-  // A movie's or series' details from TMDB (director, length, seasons); {} when they can't be had.
+  // A movie's or series' details from TMDB (director, length, seasons); null when they can't be had now
+  // (the memory then keeps the title, marked `needsDetails`, and app.js asks again later). LifeLine's own
+  // limit (429) or a busy TMDB (503) is waited out once, as a search does.
   async function details(kind, id) {
-    try {
-      const { res, data } = await getJson(`/api/titles/details?kind=${kind}&id=${encodeURIComponent(id)}`);
-      return res.ok && data && typeof data === 'object' ? data : {};
-    } catch {
-      return {};
+    for (let tries = 0; ; tries++) {
+      let res;
+      let data;
+      try {
+        ({ res, data } = await getJson(`/api/titles/details?kind=${kind}&id=${encodeURIComponent(id)}`));
+      } catch {
+        return null;
+      }
+      if (res.ok) return data && typeof data === 'object' && !Array.isArray(data) && !data.missing ? data : null;
+      if ((res.status !== 429 && res.status !== 503) || tries >= 1) return null;
+      await wait(Math.min(61000, Math.max(500, Number(data && data.retryIn) || 3000)));
     }
   }
   async function keys() {
@@ -104,8 +114,9 @@
   const linkFor = (kind, id, slug) => (kind === 'movie' ? `https://www.themoviedb.org/movie/${id}` : kind === 'series' ? `https://www.themoviedb.org/tv/${id}` : slug ? `https://rawg.io/games/${slug}` : '');
   const siteName = (t) => (t && t.kind === 'game' ? 'RAWG' : 'TMDB');
 
-  // A search result (plus TMDB's details, when they came) as saved facts.
-  function record(r, d = {}) {
+  // A search result (plus TMDB's details, when they came) as saved facts. A movie or series without its
+  // details yet (`d` left out, or null) is marked `needsDetails`, so they are looked up later.
+  function record(r, d) {
     const out = { kind: r.kind, title: textOf(r.title, 200), year: /^\d{4}$/.test(str(r.year)) ? str(r.year) : '', ids: {} };
     if (r.original) out.original = textOf(r.original, 200);
     if (r.kind === 'game') {
@@ -113,6 +124,10 @@
       if (Array.isArray(r.platforms) && r.platforms.length) out.platforms = r.platforms.map((p) => textOf(p, 40)).filter(Boolean).slice(0, 12);
     } else {
       out.ids.tmdb = str(r.id);
+      if (!d || typeof d !== 'object') {
+        out.needsDetails = true;
+        d = {};
+      }
       if (d.by) out.by = textOf(d.by, 200);
       if (r.kind === 'movie' && d.length) out.length = d.length;
       if (r.kind === 'series') {
@@ -173,6 +188,16 @@
     if (coverOf(t.cover)) out.cover = str(t.cover);
     if (linkOf(t.link)) out.link = str(t.link);
     if (t.byHand === true) out.byHand = true;
+    if (t.needsDetails === true && out.kind !== 'game' && outIds.tmdb && !out.byHand) out.needsDetails = true;
+    return out;
+  }
+  // TMDB's details on a record saved without them (see record): the record with them, and unmarked.
+  function withDetails(t, d) {
+    const r = record({ kind: t.kind, id: t.ids.tmdb, title: t.title, year: t.year }, d);
+    const out = { ...t, ids: { ...t.ids } };
+    delete out.needsDetails;
+    for (const f of ['by', 'length', 'seasons', 'endYear', 'ongoing']) if (r[f] !== undefined) out[f] = r[f];
+    if (r.ids.imdb) out.ids.imdb = r.ids.imdb;
     return out;
   }
 
@@ -212,7 +237,7 @@
   }
   const waitText = (left) => `Searching a lot in a short time. Searching again in ${left} s…`;
 
-  const api = { search, details, keys, setKey, record, byHand, sameTitle, clean, coverOf, linkOf, siteName, metaParts, platformsText, fmtLength, yearsText, failText, waitText, KINDS, _cache: cache };
+  const api = { search, details, keys, setKey, record, withDetails, byHand, sameTitle, clean, coverOf, linkOf, siteName, metaParts, platformsText, fmtLength, yearsText, failText, waitText, KINDS, _cache: cache };
   if (typeof window !== 'undefined') window.LLTitles = api;
   if (typeof module === 'object' && module.exports) module.exports = api; // the tests read it in Node too
 })();
