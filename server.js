@@ -44,7 +44,7 @@ const CSP = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https://*.mzstatic.com", // song covers from Apple, shown while online, never copied
+  "img-src 'self' data: blob: https://*.mzstatic.com https://image.tmdb.org https://media.rawg.io", // covers from Apple, TMDB and RAWG, shown while online, never copied
   "font-src 'self' data:",
   "media-src 'self' blob:", // blob: for the still picture taken from a video before it is uploaded
   "connect-src 'self'",
@@ -1306,12 +1306,184 @@ async function handleSongIds(req, res, query) {
   }
 }
 
+// ---------- movies, series and games: TMDB and RAWG, passed through ----------
+// Each person's own free keys (docs/mockups/library/plan.md): kept in KEYS_FILE, which the desktop app
+// puts in its own settings folder, never in the memories folder, the timeline or a backup. The page
+// only learns whether a key is set. Only the typed words (and the key) leave the computer.
+// LIFELINE_TITLES_API points both services at a stub for the tests (`<base>/tmdb/3/…`, `<base>/rawg/api/…`).
+const TITLES_API = String(process.env.LIFELINE_TITLES_API || '').replace(/\/+$/, '');
+const TMDB_BASE = TITLES_API ? `${TITLES_API}/tmdb/3` : 'https://api.themoviedb.org/3';
+const RAWG_BASE = TITLES_API ? `${TITLES_API}/rawg/api` : 'https://api.rawg.io/api';
+const KEYS_FILE = process.env.LIFELINE_KEYS_FILE ? path.resolve(process.env.LIFELINE_KEYS_FILE) : path.join(DATA_DIR, 'search-keys.json');
+const TITLES_PER_MINUTE = Number(process.env.LIFELINE_TITLES_PER_MINUTE) || 40;
+const TITLE_SERVICES = ['tmdb', 'rawg'];
+const KEY_OK = /^[A-Za-z0-9._-]{16,1200}$/;
+const titleStamps = [];
+let keysCache = null;
+async function readKeys() {
+  if (keysCache) return keysCache;
+  let k = {};
+  try {
+    k = JSON.parse(await fsp.readFile(KEYS_FILE, 'utf8'));
+  } catch {
+    /* none yet, or unreadable: no keys */
+  }
+  keysCache = Object.fromEntries(TITLE_SERVICES.filter((s) => k && typeof k[s] === 'string' && KEY_OK.test(k[s])).map((s) => [s, k[s]]));
+  return keysCache;
+}
+async function writeKeys(keys) {
+  await fsp.mkdir(path.dirname(KEYS_FILE), { recursive: true });
+  await writeAtomic(KEYS_FILE, Buffer.from(JSON.stringify(keys)));
+  keysCache = keys;
+}
+// TMDB takes either its short API key (in the address) or its long read access token (a header).
+function tmdbAsk(key, pathAndQuery) {
+  const bearer = key.length > 60;
+  const url = `${TMDB_BASE}${pathAndQuery}${bearer ? '' : `${pathAndQuery.includes('?') ? '&' : '?'}api_key=${encodeURIComponent(key)}`}`;
+  return songFetch(url, 8000, bearer ? { Authorization: `Bearer ${key}` } : {});
+}
+const rawgAsk = (key, p, q = '') => songFetch(`${RAWG_BASE}${p}?key=${encodeURIComponent(key)}${q}`, 8000);
+// A service's answer: its parsed JSON, or a failure kind (key refused, busy, unreachable, other).
+async function titleCall(fn) {
+  let r;
+  try {
+    r = await fn();
+  } catch {
+    return { fail: 'network' };
+  }
+  if (r.status === 401 || r.status === 403) return { fail: 'key' };
+  if (r.status === 429 || r.status === 503) return { fail: 'busy' };
+  if (!r.ok) return { fail: 'server' };
+  try {
+    return { data: JSON.parse(r.text) };
+  } catch {
+    return { fail: 'server' };
+  }
+}
+const yearOf = (d) => (/^\d{4}/.test(String(d || '')) ? String(d).slice(0, 4) : '');
+const textField = (v, n = 200) => (typeof v === 'string' ? v.slice(0, n) : '');
+const tmdbPoster = (p) => (typeof p === 'string' && /^\/[A-Za-z0-9_-]+\.(?:jpe?g|png)$/.test(p) ? `https://image.tmdb.org/t/p/w185${p}` : '');
+const rawgPicture = (u) => (typeof u === 'string' && /^https:\/\/media\.rawg\.io\/media\/[^\s"'<>]+$/.test(u) ? u.replace('/media/games/', '/media/crop/600/400/games/').replace('/media/screenshots/', '/media/crop/600/400/screenshots/') : '');
+function tmdbResult(t) {
+  if (!t || (t.media_type !== 'movie' && t.media_type !== 'tv') || !Number.isInteger(t.id)) return null;
+  const movie = t.media_type === 'movie';
+  const title = textField(movie ? t.title : t.name);
+  if (!title) return null;
+  const original = textField(movie ? t.original_title : t.original_name);
+  return { kind: movie ? 'movie' : 'series', id: String(t.id), title, ...(original && original !== title ? { original } : {}), year: yearOf(movie ? t.release_date : t.first_air_date), cover: tmdbPoster(t.poster_path) };
+}
+function rawgResult(g) {
+  if (!g || !Number.isInteger(g.id) || !textField(g.name)) return null;
+  const platforms = (Array.isArray(g.platforms) ? g.platforms : []).map((p) => p && p.platform && textField(p.platform.name, 40)).filter(Boolean).slice(0, 12);
+  return { kind: 'game', id: String(g.id), slug: /^[a-z0-9-]{1,120}$/.test(g.slug || '') ? g.slug : '', title: textField(g.name), year: yearOf(g.released), platforms, cover: rawgPicture(g.background_image) };
+}
+// Room under LifeLine's own limit for `n` more calls this minute (a search asks both services).
+function titleRoom(n) {
+  const now = Date.now();
+  while (titleStamps.length && now - titleStamps[0] > 60000) titleStamps.shift();
+  if (titleStamps.length + n > TITLES_PER_MINUTE) return 60000 - (now - titleStamps[0]) + 50;
+  for (let i = 0; i < n; i++) titleStamps.push(now);
+  return 0;
+}
+const tmdbLang = (l) => (/^[a-z]{2}(-[A-Z]{2})?$/.test(l || '') ? l : 'en-US');
+
+async function handleTitleSearch(req, res, query) {
+  if (!songCaller(req)) return send(res, 403, 'Forbidden');
+  if (req.method !== 'GET') return send(res, 405, 'Method not allowed');
+  const term = String(query.get('term') || '').trim().replace(/\s+/g, ' ').slice(0, 200);
+  if (term.length < 2) return sendJson(res, 400, { error: 'short' });
+  const keys = await readKeys();
+  const asks = TITLE_SERVICES.filter((s) => keys[s]);
+  if (!asks.length) return sendJson(res, 200, { movies: [], series: [], games: [], missing: TITLE_SERVICES, failed: {} });
+  const wait = titleRoom(asks.length);
+  if (wait) return sendJson(res, 429, { error: 'slow', retryIn: wait });
+  const [tm, rg] = await Promise.all([
+    keys.tmdb ? titleCall(() => tmdbAsk(keys.tmdb, `/search/multi?query=${encodeURIComponent(term)}&include_adult=false&page=1&language=${tmdbLang(query.get('lang'))}`)) : null,
+    keys.rawg ? titleCall(() => rawgAsk(keys.rawg, '/games', `&page_size=6&search=${encodeURIComponent(term)}`)) : null,
+  ]);
+  const failed = {};
+  const out = { movies: [], series: [], games: [] };
+  if (tm && tm.fail) failed.tmdb = tm.fail;
+  else if (tm) {
+    const list = (Array.isArray(tm.data && tm.data.results) ? tm.data.results : []).map(tmdbResult).filter(Boolean);
+    out.movies = list.filter((x) => x.kind === 'movie').slice(0, 6);
+    out.series = list.filter((x) => x.kind === 'series').slice(0, 6);
+  }
+  if (rg && rg.fail) failed.rawg = rg.fail;
+  else if (rg) out.games = (Array.isArray(rg.data && rg.data.results) ? rg.data.results : []).map(rawgResult).filter(Boolean).slice(0, 6);
+  return sendJson(res, 200, { ...out, missing: TITLE_SERVICES.filter((s) => !keys[s]), failed });
+}
+
+// A movie's or series' details once it is picked: director or creators, length or seasons, last year.
+async function handleTitleDetails(req, res, query) {
+  if (!songCaller(req)) return send(res, 403, 'Forbidden');
+  if (req.method !== 'GET') return send(res, 405, 'Method not allowed');
+  const kind = query.get('kind');
+  const id = String(query.get('id') || '');
+  if ((kind !== 'movie' && kind !== 'series') || !/^\d{1,12}$/.test(id)) return sendJson(res, 400, { error: 'short' });
+  const keys = await readKeys();
+  if (!keys.tmdb) return sendJson(res, 200, { missing: ['tmdb'] });
+  if (titleRoom(1)) return sendJson(res, 429, { error: 'slow', retryIn: 60000 });
+  const r = await titleCall(() => tmdbAsk(keys.tmdb, kind === 'movie' ? `/movie/${id}?append_to_response=credits` : `/tv/${id}`));
+  if (r.fail) return sendJson(res, r.fail === 'busy' ? 503 : 502, { error: r.fail });
+  const d = r.data || {};
+  const names = (list, n) => (Array.isArray(list) ? list : []).map((p) => p && textField(p.name, 80)).filter(Boolean).slice(0, n);
+  if (kind === 'movie') {
+    const crew = d.credits && Array.isArray(d.credits.crew) ? d.credits.crew : [];
+    return sendJson(res, 200, {
+      by: names(crew.filter((c) => c && c.job === 'Director'), 2).join(', '),
+      length: Number.isInteger(d.runtime) && d.runtime > 0 && d.runtime < 2000 ? d.runtime : 0,
+      imdb: /^tt\d{1,12}$/.test(d.imdb_id || '') ? d.imdb_id : '',
+    });
+  }
+  return sendJson(res, 200, {
+    by: names(d.created_by, 2).join(', '),
+    seasons: Number.isInteger(d.number_of_seasons) && d.number_of_seasons > 0 && d.number_of_seasons < 1000 ? d.number_of_seasons : 0,
+    endYear: d.in_production === false ? yearOf(d.last_air_date) : '',
+    ongoing: d.in_production === true,
+  });
+}
+
+// GET: which keys are set (never the keys). PUT { service, key }: a key is tried once before it is
+// kept (refused: 400 'key'; can't tell: 502 with the reason); an empty key removes it.
+async function handleTitleKeys(req, res) {
+  if (!songCaller(req)) return send(res, 403, 'Forbidden');
+  const keys = await readKeys();
+  if (req.method === 'GET') return sendJson(res, 200, Object.fromEntries(TITLE_SERVICES.map((s) => [s, !!keys[s]])));
+  if (req.method !== 'PUT') return send(res, 405, 'Method not allowed');
+  let body;
+  try {
+    body = JSON.parse((await readBody(req, 8192)).toString('utf8'));
+  } catch {
+    return sendJson(res, 400, { error: 'bad' });
+  }
+  const service = body && body.service;
+  const key = String((body && body.key) || '').trim();
+  if (!TITLE_SERVICES.includes(service)) return sendJson(res, 400, { error: 'bad' });
+  const next = { ...keys };
+  if (!key) delete next[service];
+  else {
+    if (!KEY_OK.test(key)) return sendJson(res, 400, { error: 'key' });
+    if (titleRoom(1)) return sendJson(res, 429, { error: 'slow', retryIn: 60000 });
+    const r = await titleCall(() => (service === 'tmdb' ? tmdbAsk(key, '/configuration') : rawgAsk(key, '/platforms/lists/parents', '&page_size=1')));
+    if (r.fail === 'key') return sendJson(res, 400, { error: 'key' });
+    if (r.fail) return sendJson(res, r.fail === 'busy' ? 503 : 502, { error: r.fail });
+    next[service] = key;
+  }
+  try {
+    await writeKeys(next);
+  } catch {
+    return sendJson(res, 500, { error: 'save' });
+  }
+  return sendJson(res, 200, Object.fromEntries(TITLE_SERVICES.map((s) => [s, !!next[s]])));
+}
+
 let active = 0; // requests still being answered (the desktop app waits for these before quitting)
 const server = http.createServer(async (req, res) => {
   // Photo and video requests only read, and a paused video keeps its request open for as long as
   // it stays paused, so they don't count: quitting and moving the folder never wait for them.
-  // Song searches wait on the internet, so they don't count either.
-  const counted = !((req.method === 'GET' || req.method === 'HEAD') && (req.url.startsWith('/photos/') || req.url.startsWith('/api/songs/')));
+  // Song, movie and game searches wait on the internet, so they don't count either.
+  const counted = !((req.method === 'GET' || req.method === 'HEAD') && (req.url.startsWith('/photos/') || req.url.startsWith('/api/songs/') || req.url.startsWith('/api/titles/')));
   if (counted) active++;
   try {
     const { pathname, searchParams } = new URL(req.url, 'http://localhost');
@@ -1322,6 +1494,9 @@ const server = http.createServer(async (req, res) => {
     else if (pathname === '/api/history') await handleHistory(req, res);
     else if (pathname === '/api/songs/search') await handleSongSearch(req, res, searchParams);
     else if (pathname === '/api/songs/ids') await handleSongIds(req, res, searchParams);
+    else if (pathname === '/api/titles/search') await handleTitleSearch(req, res, searchParams);
+    else if (pathname === '/api/titles/details') await handleTitleDetails(req, res, searchParams);
+    else if (pathname === '/api/titles/keys') await handleTitleKeys(req, res);
     else if (pathname === '/api/backup.zip') await handleBackup(req, res, searchParams);
     else if (pathname.startsWith('/api/restore/')) await handleRestoreFile(req, res, pathname.slice(13));
     else if (pathname.startsWith('/api/photos/')) await handlePhotoUpload(req, res, pathname.slice(12));

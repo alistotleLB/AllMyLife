@@ -34,6 +34,8 @@ if (folder.custom && !folderMissing && !folder.hasTimeline && storage.timelineIn
   } catch {}
 }
 process.env.LIFELINE_DATA_DIR = folder.dataDir;
+// The movie and game search keys stay with this computer's LifeLine, never in the memories folder.
+process.env.LIFELINE_KEYS_FILE = path.join(USER_DATA, 'search-keys.json');
 const server = require('../server.js');
 
 let win = null;

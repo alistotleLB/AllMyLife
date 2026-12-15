@@ -5,8 +5,8 @@ Version numbers follow MAJOR.MINOR.PATCH. A fix-only release raises the last num
 ## 1.15.0 (not released yet)
 
 - Scrub through your life: drag along the years at the top to see your age, the country you lived in and a post from then.
-- Photo posts: posts with photos or videos now sit on the photos layer; text posts stay on the posts layer.
-- One layer: Settings can put all your social media on a single layer, and a day with posts from several platforms is now one mark.
+- Movies, series and games: add what you watched and played to a memory, and see it all in Your library, chapter by chapter.
+- Social media: posts with photos sit on the photos layer, Settings can put everything on one layer, and a day with posts from several platforms is one mark.
 - Degrees: give an Education memory its degree; it shows under the school's name on your timeline.
 - Layer names: long names use more lines when the layer has room, instead of being cut short.
 - General performance and stability improvements.

@@ -1,0 +1,439 @@
+#!/usr/bin/env node
+/*
+ * Movies, series and games in memories, and Your library: each person's own search keys, the search
+ * through LifeLine's server (TMDB and RAWG), the Watched and played box in the memory form, Undo, saving
+ * and reopening, the card, and the Your library panel. Never goes online: a local stub stands in for TMDB
+ * and RAWG (LIFELINE_TITLES_API), and their pictures are blocked in the test browser.
+ *
+ *   node tests/titles.cjs                 or   npm test -- --only titles
+ *   node tests/titles.cjs --shots <dir>   also save pictures of the form, the keys, the card and Your library
+ *
+ * Exports check({ shots }), which resolves, or throws an Error with a plain-English message.
+ */
+'use strict';
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const http = require('http');
+const { spawn } = require('child_process');
+
+const ROOT = path.join(__dirname, '..');
+const VERSION = require('../package.json').version;
+function expect(cond, msg) {
+  if (!cond) throw new Error(msg);
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ── Made-up keys and answers, in TMDB's and RAWG's shapes ────────────────
+const TMDB_KEY = 'aaaabbbbccccdddd0000111122223333'; // TMDB's short key (sent in the address)
+const TMDB_TOKEN = `eyJ${'x'.repeat(120)}.yyyy.zzzz`; // its long read access token (sent as a header)
+const RAWG_KEY = '0123456789abcdef0123456789abcdef';
+const MOVIES = [
+  { media_type: 'movie', id: 116149, title: 'Paddington', original_title: 'Paddington', release_date: '2014-11-24', poster_path: '/padd1.jpg' },
+  { media_type: 'person', id: 5, name: 'Paddy Considine' }, // not a movie or series
+  { media_type: 'movie', id: 346648, title: 'Paddington 2', original_title: 'Paddington 2', release_date: '2017-11-09', poster_path: '/padd2.jpg' },
+  { media_type: 'tv', id: 90001, name: 'The Adventures of Paddington', original_name: 'The Adventures of Paddington', first_air_date: '2019-12-20', poster_path: '/paddtv.jpg' },
+  { media_type: 'movie', id: 516486, title: 'Paddington in Peru', original_title: 'Paddington in Peru', release_date: '2024-11-08', poster_path: 'javascript:alert(1)' }, // a bad poster address goes
+];
+const GAMES = [{ id: 58175, slug: 'paddington-adventures-in-london', name: 'Paddington: Adventures in London', released: '2023-11-03', background_image: 'https://media.rawg.io/media/games/abc/def.jpg', platforms: [{ platform: { name: 'PC' } }, { platform: { name: 'Nintendo Switch' } }, { platform: { name: 'PlayStation 4' } }, { platform: { name: 'Xbox One' } }] }];
+
+function stub() {
+  const state = { tmdbBusy: 0, rawgBusy: 0, calls: [] };
+  const srv = http.createServer((req, res) => {
+    const u = new URL(req.url, 'http://x');
+    const json = (status, obj) => {
+      res.writeHead(status, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(obj));
+    };
+    state.calls.push({ path: u.pathname, q: Object.fromEntries(u.searchParams), auth: req.headers.authorization || '' });
+    if (u.pathname.startsWith('/tmdb/3/')) {
+      const ok = u.searchParams.get('api_key') === TMDB_KEY || req.headers.authorization === `Bearer ${TMDB_TOKEN}`;
+      if (!ok) return json(401, { status_message: 'Invalid API key' });
+      const p = u.pathname.slice(7);
+      if (p === '/configuration') return json(200, { images: {} });
+      if (p === '/search/multi') {
+        if (state.tmdbBusy > 0) return (state.tmdbBusy--, json(429, {}));
+        return json(200, { results: /padd/i.test(u.searchParams.get('query') || '') ? MOVIES : [] });
+      }
+      if (p === '/movie/116149') return json(200, { id: 116149, runtime: 95, imdb_id: 'tt1109624', credits: { crew: [{ job: 'Producer', name: 'David Heyman' }, { job: 'Director', name: 'Paul King' }] } });
+      if (p === '/tv/90001') return json(200, { id: 90001, number_of_seasons: 3, in_production: true, last_air_date: '2024-02-01', created_by: [{ name: 'Jon Foster' }] });
+      return json(404, {});
+    }
+    if (u.pathname.startsWith('/rawg/api/')) {
+      if (u.searchParams.get('key') !== RAWG_KEY) return json(401, { error: 'The key parameter is not provided' });
+      const p = u.pathname.slice(9);
+      if (p === '/platforms/lists/parents') return json(200, { results: [] });
+      if (p === '/games') {
+        if (state.rawgBusy > 0) return (state.rawgBusy--, json(503, {}));
+        return json(200, { results: /padd/i.test(u.searchParams.get('search') || '') ? GAMES : [] });
+      }
+      return json(404, {});
+    }
+    json(404, {});
+  });
+  return new Promise((resolve) => srv.listen(0, '127.0.0.1', () => resolve({ state, url: `http://127.0.0.1:${srv.address().port}`, close: () => new Promise((r) => srv.close(r)) })));
+}
+
+// ── Part 1, in Node: what a pick saves, and checking saved records ──────
+function logic() {
+  const L = require('../public/titles.js');
+  const movie = L.record({ kind: 'movie', id: '116149', title: 'Paddington', year: '2014', cover: 'https://image.tmdb.org/t/p/w185/padd1.jpg' }, { by: 'Paul King', length: 95, imdb: 'tt1109624' });
+  expect(movie.kind === 'movie' && movie.ids.tmdb === '116149' && movie.ids.imdb === 'tt1109624' && movie.by === 'Paul King' && movie.length === 95 && movie.link === 'https://www.themoviedb.org/movie/116149' && /image\.tmdb\.org/.test(movie.cover), `a picked movie saves ${JSON.stringify(movie)}`);
+  expect(L.metaParts(movie).join(' · ') === 'Movie · 2014 · Paul King · 1h 35m', `a movie reads ${L.metaParts(movie).join(' · ')}`);
+  const series = L.record({ kind: 'series', id: '90001', title: 'The Adventures of Paddington', year: '2019' }, { by: 'Jon Foster', seasons: 3, ongoing: true });
+  expect(L.metaParts(series).join(' · ') === 'Series · 2019– · Jon Foster · 3 seasons' && series.link === 'https://www.themoviedb.org/tv/90001', `a series reads ${L.metaParts(series).join(' · ')}`);
+  const game = L.record({ kind: 'game', id: '58175', slug: 'paddington-adventures-in-london', title: 'Paddington: Adventures in London', year: '2023', platforms: ['PC', 'Nintendo Switch', 'PlayStation 4', 'Xbox One'], cover: 'https://media.rawg.io/media/crop/600/400/games/abc/def.jpg' });
+  expect(L.metaParts(game).join(' · ') === 'Game · 2023 · PC, Switch, PS4 +1' && game.ids.rawg === '58175' && game.link === 'https://rawg.io/games/paddington-adventures-in-london', `a game reads ${L.metaParts(game).join(' · ')} ${JSON.stringify(game)}`);
+  expect(L.sameTitle(movie, { ...movie, title: 'Other' }) && !L.sameTitle(movie, series) && !L.sameTitle(movie, { kind: 'movie', ids: { tmdb: '1' } }) && L.sameTitle(L.byHand('Quiz Night', 'series', '1995'), L.byHand('quiz night', 'series', '1995')) && !L.sameTitle(L.byHand('Quiz Night', 'series', '1995'), L.byHand('Quiz Night', 'movie', '1995')), 'the same movie, series or game is not recognised');
+  // A damaged record: bad values go, IDs for later services stay, addresses that aren't TMDB's, RAWG's or their pages go.
+  const c = L.clean({ kind: 'book', title: 'x'.repeat(300), year: '20x4', endYear: 'soon', by: 7, length: -3, seasons: 1e9, platforms: ['PC', 5, ''], ids: { tmdb: 'abc', rawg: '42', imdb: 'nope', letterboxd: 'paddington', __proto__: { evil: 1 }, Bad: 'x' }, cover: 'https://evil.example/a.jpg', link: 'javascript:alert(1)', byHand: 'yes' });
+  expect(c.kind === 'movie' && c.title.length === 200 && c.year === '' && c.endYear === undefined && c.by === undefined && !c.length && !c.seasons && c.platforms.join() === 'PC' && c.ids.rawg === '42' && !c.ids.tmdb && !c.ids.imdb && c.ids.letterboxd === 'paddington' && !('Bad' in c.ids) && !('evil' in c.ids) && !c.cover && !c.link && !c.byHand, `a damaged record was checked as ${JSON.stringify(c)}`);
+  const odd = JSON.parse('{"toString":1,"valueOf":1}');
+  let hostile = null;
+  try { hostile = L.clean({ title: odd, year: odd, kind: odd, by: odd, cover: odd, link: odd, platforms: odd, ids: { tmdb: odd } }); } catch (e) { hostile = String(e); }
+  expect(hostile && hostile.title === 'Untitled' && hostile.kind === 'movie' && hostile.year === '', `a record with values that can't become text was checked as ${JSON.stringify(hostile)}`);
+}
+
+// ── Part 2, the server: keys, search, details, limits, who may ask ──────
+async function serverPart(api) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lifeline-test-titles-srv-'));
+  const keysFile = path.join(dir, 'elsewhere', 'search-keys.json');
+  const port = 4798;
+  const child = spawn(process.execPath, [path.join(ROOT, 'server.js')], { env: { ...process.env, LIFELINE_PORT: String(port), LIFELINE_DATA_DIR: dir, LIFELINE_KEYS_FILE: keysFile, LIFELINE_TITLES_API: api.url, LIFELINE_TITLES_PER_MINUTE: '12' }, stdio: 'pipe', windowsHide: true });
+  try {
+    await new Promise((resolve, reject) => {
+      child.stdout.on('data', (d) => String(d).includes('LifeLine is running') && resolve());
+      child.on('exit', () => reject(new Error('the titles test server stopped')));
+      setTimeout(() => reject(new Error('the titles test server did not start')), 8000);
+    });
+    const ask = (method, url, body, headers = {}) => new Promise((resolve, reject) => {
+      const req = http.request({ host: '127.0.0.1', port, method, path: url, headers: { Host: `localhost:${port}`, 'Sec-Fetch-Site': 'same-origin', ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers } }, (res) => {
+        let b = '';
+        res.on('data', (c) => (b += c));
+        res.on('end', () => resolve({ status: res.statusCode, body: b, json: (() => { try { return JSON.parse(b); } catch { return null; } })() }));
+      });
+      req.on('error', reject);
+      req.end(body ? JSON.stringify(body) : undefined);
+    });
+    let r = await ask('GET', '/api/titles/keys');
+    expect(r.status === 200 && r.json.tmdb === false && r.json.rawg === false, `with no keys, the keys answer ${r.body}`);
+    r = await ask('GET', '/api/titles/search?term=paddington');
+    expect(r.status === 200 && r.json.missing.join() === 'tmdb,rawg' && !api.state.calls.length, `a search with no keys answered ${r.body} and asked the services ${api.state.calls.length} times`);
+    // A key is checked before it is kept; a refused one is never saved.
+    r = await ask('PUT', '/api/titles/keys', { service: 'tmdb', key: 'wrongwrongwrongwrongwrong' });
+    expect(r.status === 400 && r.json.error === 'key' && !fs.existsSync(keysFile), `a refused TMDB key answered ${r.status} ${r.body}`);
+    r = await ask('PUT', '/api/titles/keys', { service: 'tmdb', key: '<script>' });
+    expect(r.status === 400 && r.json.error === 'key', `a key with odd characters answered ${r.status}`);
+    r = await ask('PUT', '/api/titles/keys', { service: 'tmdb', key: TMDB_KEY }, { 'Sec-Fetch-Site': 'cross-site' });
+    expect(r.status === 403, `another site could set a key (${r.status})`);
+    r = await ask('PUT', '/api/titles/keys', { service: 'tmdb', key: TMDB_KEY });
+    expect(r.status === 200 && r.json.tmdb === true && r.json.rawg === false, `a good TMDB key answered ${r.status} ${r.body}`);
+    r = await ask('PUT', '/api/titles/keys', { service: 'rawg', key: RAWG_KEY });
+    expect(r.status === 200 && r.json.rawg === true, `a good RAWG key answered ${r.status} ${r.body}`);
+    expect(JSON.parse(fs.readFileSync(keysFile, 'utf8')).rawg === RAWG_KEY && !fs.existsSync(path.join(dir, 'search-keys.json')), 'the keys were not kept in the keys file (or went into the memories folder)');
+    r = await ask('GET', '/api/titles/keys');
+    expect(!r.body.includes(TMDB_KEY) && !r.body.includes(RAWG_KEY), 'the page was sent a key back');
+    // One search asks both; only the fields the page needs come back.
+    api.state.calls.length = 0;
+    r = await ask('GET', '/api/titles/search?term=padd&lang=en-GB');
+    expect(r.status === 200 && r.json.movies.length === 3 && r.json.series.length === 1 && r.json.games.length === 1 && !r.json.missing.length, `a search through the server answered ${r.status} ${r.body.slice(0, 300)}`);
+    const [m1] = r.json.movies;
+    expect(m1.title === 'Paddington' && m1.year === '2014' && m1.cover === 'https://image.tmdb.org/t/p/w185/padd1.jpg' && !r.json.movies[2].cover, `the first movie came back as ${JSON.stringify(m1)} (and a bad poster as ${r.json.movies[2].cover})`);
+    expect(r.json.games[0].cover === 'https://media.rawg.io/media/crop/600/400/games/abc/def.jpg' && r.json.games[0].platforms.length === 4, `the game came back as ${JSON.stringify(r.json.games[0])}`);
+    const tm = api.state.calls.find((c) => c.path === '/tmdb/3/search/multi');
+    const rg = api.state.calls.find((c) => c.path === '/rawg/api/games');
+    expect(tm && tm.q.query === 'padd' && tm.q.api_key === TMDB_KEY && tm.q.language === 'en-GB' && rg && rg.q.search === 'padd', `the services were asked ${JSON.stringify(api.state.calls)}`);
+    // One service busy: the other's results still come.
+    api.state.rawgBusy = 1;
+    r = await ask('GET', '/api/titles/search?term=padd');
+    expect(r.status === 200 && r.json.failed.rawg === 'busy' && r.json.movies.length === 3 && !r.json.games.length, `RAWG busy answered ${r.body.slice(0, 200)}`);
+    // Details once picked.
+    r = await ask('GET', '/api/titles/details?kind=movie&id=116149');
+    expect(r.status === 200 && r.json.by === 'Paul King' && r.json.length === 95 && r.json.imdb === 'tt1109624', `a movie's details answered ${r.body}`);
+    r = await ask('GET', '/api/titles/details?kind=series&id=90001');
+    expect(r.status === 200 && r.json.seasons === 3 && r.json.ongoing === true && r.json.by === 'Jon Foster', `a series' details answered ${r.body}`);
+    r = await ask('GET', '/api/titles/details?kind=movie&id=../../x');
+    expect(r.status === 400, `a crafted id was passed on (${r.status})`);
+    // TMDB's long token goes as a header, never in the address.
+    r = await ask('PUT', '/api/titles/keys', { service: 'tmdb', key: TMDB_TOKEN });
+    expect(r.status === 200, `TMDB's read access token answered ${r.status} ${r.body}`);
+    const viaToken = api.state.calls.filter((c) => c.path === '/tmdb/3/configuration').pop();
+    expect(viaToken.auth === `Bearer ${TMDB_TOKEN}` && !viaToken.q.api_key, 'the long token was not sent as a header');
+    // Who may ask, and LifeLine's own limit (12 calls a minute; a search is 2).
+    r = await ask('GET', '/api/titles/search?term=padd', null, { Origin: 'https://evil.example' });
+    expect(r.status === 403, `a search from another site was answered (${r.status})`);
+    let last = null;
+    for (let i = 0; i < 6 && (!last || last.status === 200); i++) last = await ask('GET', `/api/titles/search?term=padd${i}`);
+    expect(last.status === 429 && last.json.error === 'slow' && last.json.retryIn > 0, `over LifeLine's limit a search answered ${last.status} ${last.body.slice(0, 100)}`);
+    // Removing a key.
+    r = await ask('PUT', '/api/titles/keys', { service: 'rawg', key: '' });
+    expect(r.status === 200 && r.json.rawg === false && !('rawg' in JSON.parse(fs.readFileSync(keysFile, 'utf8'))), `removing the RAWG key answered ${r.body}`);
+    // The page may show TMDB's posters and RAWG's pictures, and connect to nothing but LifeLine.
+    const page = await new Promise((resolve) => http.get({ host: '127.0.0.1', port, path: '/', headers: { Host: `localhost:${port}` } }, (res) => { res.resume(); resolve(res.headers['content-security-policy'] || ''); }));
+    expect(/img-src [^;]*https:\/\/image\.tmdb\.org https:\/\/media\.rawg\.io;/.test(page) && /connect-src 'self';/.test(page), `the page's security policy is ${page}`);
+  } finally {
+    child.kill();
+    await sleep(300);
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+}
+
+// ── Part 3, the app ─────────────────────────────────────────────────────
+async function app(api, shots) {
+  const browser = require('./browser.cjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lifeline-test-titles-'));
+  const demo = JSON.parse(fs.readFileSync(path.join(ROOT, 'demo/demo-timeline.json'), 'utf8'));
+  demo.settings = { ...demo.settings, tourDone: true, seenVersion: VERSION };
+  // A record a newer LifeLine wrote, with a field this one doesn't know: it must survive a save.
+  const kept = demo.events.find((e) => e.start && !e.end);
+  kept.titles = ['t_quiz'];
+  demo.titles = [{ id: 't_quiz', kind: 'series', title: 'Quiz Night', year: '1996', ids: {}, byHand: true, rating: 5 }];
+  fs.writeFileSync(path.join(dir, 'lifeline.json'), JSON.stringify(demo));
+  const saved = () => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'lifeline.json'), 'utf8')); } catch { return null; } };
+  async function waitSaved(test, what, ms = 8000) {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      const d = saved();
+      if (d && test(d)) return d;
+      await sleep(100);
+    }
+    throw new Error(`the saved file never showed: ${what}`);
+  }
+  const b = await browser.open({ dataDir: dir, width: 1400, height: 900, env: { LIFELINE_TITLES_API: api.url, LIFELINE_KEYS_FILE: path.join(dir, 'keys', 'search-keys.json') } });
+  try {
+    await b.cdp('Network.enable');
+    await b.cdp('Network.setBlockedURLs', { urls: ['*tmdb.org*', '*themoviedb.org*', '*rawg.io*'] }); // never online
+    await b.waitFor(`window.__lifelineUndo && window.LLTitles && document.querySelectorAll('#lanes [data-ev]').length > 5`, 10000).catch(() => { throw new Error('the timeline did not draw'); });
+    await sleep(300);
+    const target = await b.ev(`(() => { const w = document.querySelector('#lanesWrap').getBoundingClientRect(); const D = __lifelineUndo.data(); for (const e of D.events) { const lay = D.layers.find((l) => l.id === e.layerId); if (!e.end || e.ongoing || !lay || lay.places === 'country') continue; const el = document.querySelector('#lanes [data-ev="' + CSS.escape(e.id) + '"] .shape'); if (!el) continue; const r = el.getBoundingClientRect(); if (r.width > 60 && r.left > w.left + 200 && r.right < w.right - 200 && r.top > w.top + 4 && r.bottom < w.bottom - 4) return { id: e.id, title: e.title }; } return null; })()`);
+    expect(target, 'no memory bar on screen to add to');
+    const short = target.title.length > 40 ? `${target.title.slice(0, 39)}…` : target.title;
+    const openForm = async () => {
+      await b.ev(`(() => { const p = document.querySelector('#popover'); if (!p.hidden) document.querySelector('#popover [data-close]').click(); return 1; })()`);
+      await sleep(150);
+      await b.click(`#lanes [data-ev="${target.id}"] .shape`);
+      await b.waitFor(`document.querySelector('#popover [data-edit]')`, 4000).catch(() => { throw new Error('clicking the memory did not open its card'); });
+      await b.click('#popover [data-edit]');
+      await b.waitFor(`document.querySelector('#popover form.ev-form [data-title-q]')`, 4000).catch(() => { throw new Error('the memory form has no Watched and played box'); });
+    };
+    const tap = async (sel) => {
+      await b.ev(`(document.querySelector(${JSON.stringify(sel)}).scrollIntoView({ block: 'center' }), 1)`);
+      await sleep(80);
+      await b.click(sel);
+    };
+    const status = () => b.ev(`(document.querySelector('[data-title-status]') || {}).textContent || ''`);
+    const listed = () => b.ev(`[...document.querySelectorAll('[data-title-list] .song')].map((x) => x.querySelector('b').textContent + ' | ' + x.querySelector('.song-meta').textContent)`);
+    const search = async (text) => {
+      await b.ev(`(() => { const q = document.querySelector('[data-title-q]'); q.value = ''; q.scrollIntoView({ block: 'center' }); q.focus(); return 1; })()`);
+      await b.type(text);
+    };
+    const label = () => b.ev(`__lifelineUndo.labels().slice(-1)[0]`);
+
+    // 1. No keys yet: the box says how to get them, and asks nobody.
+    await openForm();
+    expect(await b.ev(`(() => { const f = [...document.querySelectorAll('.ev-form .field > span')].map((s) => s.textContent); return f.indexOf('Watched and played — movies, series and games') === f.indexOf('Songs') + 1; })()`), 'the Watched and played field is not right after Songs');
+    api.state.calls.length = 0;
+    await search('padd');
+    await b.waitFor(`/needs two free keys/.test(document.querySelector('[data-title-status]').textContent)`, 4000).catch(async () => { throw new Error(`with no keys the status reads "${await status()}"`); });
+    expect(!api.state.calls.length, 'a search with no keys reached the services');
+
+    // 2. Setting the keys up right in the form: a wrong one is refused, a good one is kept.
+    await tap('[data-title-status] [data-title-keys]');
+    await b.waitFor(`document.querySelector('.tk-inline [data-tk="tmdb"] [data-tk-key]')`, 3000).catch(() => { throw new Error('Set up search did not show the keys'); });
+    expect(await b.ev(`!!document.querySelector('#popover form.ev-form') && document.activeElement === document.querySelector('.tk-inline [data-tk="tmdb"] [data-tk-key]')`), 'setting up the keys closed the form or left the keyboard elsewhere');
+    if (shots) await b.shot(path.join(shots, 'titles-1-keys.png'));
+    const putKey = async (s, key) => {
+      await b.ev(`(() => { const i = document.querySelector('.tk-inline [data-tk="${s}"] [data-tk-key]'); i.value = ${JSON.stringify(key)}; i.focus(); return 1; })()`);
+      await b.key('Enter');
+    };
+    await putKey('tmdb', 'wrongwrongwrongwrongwrong');
+    await b.waitFor(`/didn’t accept this key/.test(document.querySelector('.tk-inline [data-tk="tmdb"] [data-tk-msg]').textContent)`, 4000).catch(() => { throw new Error('a refused key did not say so'); });
+    expect(await b.ev(`!!document.querySelector('#popover form.ev-form')`), 'Enter in the key box closed the form');
+    await putKey('tmdb', TMDB_KEY);
+    await b.waitFor(`/Saved\\. TMDB accepted/.test(document.querySelector('.tk-inline [data-tk="tmdb"] [data-tk-msg]').textContent)`, 4000).catch(() => { throw new Error('a good TMDB key was not saved'); });
+    await putKey('rawg', RAWG_KEY);
+    await b.waitFor(`/Saved\\. RAWG accepted/.test(document.querySelector('.tk-inline [data-tk="rawg"] [data-tk-msg]').textContent)`, 4000).catch(() => { throw new Error('a good RAWG key was not saved'); });
+    expect(!JSON.stringify(saved()).includes(TMDB_KEY) && !fs.existsSync(path.join(dir, 'search-keys.json')), 'a key went into the timeline or the memories folder');
+    await tap('[data-tk-done]');
+
+    // 3. Done searches the words still in the box: results grouped by kind.
+    await b.waitFor(`document.querySelectorAll('[data-title-results] .song-row').length === 5`, 4000).catch(async () => { throw new Error(`after setting the keys the search showed ${await b.ev(`document.querySelectorAll('[data-title-results] .song-row').length`)} results (status: ${await status()})`); });
+    const groups = await b.ev(`[...document.querySelectorAll('.title-group')].map((g) => g.querySelector('h4').textContent + ':' + g.querySelectorAll('.song-row').length).join(' ')`);
+    expect(groups === 'Movies:3 Series:1 Games:1', `the results are grouped as ${groups}`);
+    expect(/5 results\. Press Enter to add the first, or ↓ to choose\./.test(await status()), `the status reads "${await status()}"`);
+    expect(await b.ev(`/Game·2023·PC, Switch, PS4 \\+1/.test(document.querySelector('.title-group:last-child .song-meta').textContent)`), 'the game row does not show its platforms');
+    if (shots) await b.shot(path.join(shots, 'titles-2-results.png'));
+
+    // 4. Enter adds the top result (with TMDB's details), as its own Undo step.
+    await b.ev(`document.querySelector('[data-title-q]').focus()`);
+    await b.key('Enter');
+    await b.waitFor(`document.querySelectorAll('[data-title-list] .song').length === 1`, 4000).catch(() => { throw new Error('Enter did not add the first result'); });
+    expect(await b.ev(`!!document.querySelector('#popover form.ev-form')`), 'Enter in the box closed the form');
+    expect((await listed())[0] === 'Paddington | Movie·2014·Paul King·1h 35m', `the added movie reads ${JSON.stringify(await listed())}`);
+    expect(/^Added “Paddington”\.$/.test(await status()), `after adding, the status reads "${await status()}"`);
+    expect(await label() === `Add “Paddington” to “${short}”`, `the Undo step is called "${await label()}"`);
+    let d = await waitSaved((x) => (x.events.find((e) => e.id === target.id) || {}).titles, 'the movie on the memory');
+    let rec = d.titles.find((t) => t.id === d.events.find((e) => e.id === target.id).titles[0]);
+    expect(rec && rec.kind === 'movie' && rec.title === 'Paddington' && rec.year === '2014' && rec.by === 'Paul King' && rec.length === 95 && rec.ids.tmdb === '116149' && rec.ids.imdb === 'tt1109624' && rec.link === 'https://www.themoviedb.org/movie/116149', `the saved movie is ${JSON.stringify(rec)}`);
+    // ↓ into the results; the game is the 5th row; Enter there adds it.
+    await search('padd');
+    await b.waitFor(`document.querySelectorAll('[data-title-results] .song-row').length === 5`, 4000);
+    expect(await b.ev(`document.querySelector('[data-title-results] .song-row').getAttribute('aria-disabled') === 'true'`), 'a movie already in the memory still offers Add');
+    await b.key('ArrowDown');
+    for (let i = 0; i < 4; i++) await b.key('ArrowDown');
+    expect(await b.ev(`document.activeElement.matches('.song-row') && /Adventures in London/.test(document.activeElement.textContent)`), '↓ did not reach the game');
+    await b.key('Enter');
+    await b.waitFor(`document.querySelectorAll('[data-title-list] .song').length === 2`, 3000).catch(() => { throw new Error('Enter on the game did not add it'); });
+
+    // 5. One service busy: its group says so and offers Try again; the other's results stay.
+    api.state.rawgBusy = 1;
+    await search('paddington');
+    await b.waitFor(`/RAWG isn’t answering/.test(document.querySelector('[data-title-results]').textContent)`, 4000).catch(async () => { throw new Error(`a busy RAWG showed "${await b.ev(`document.querySelector('[data-title-results]').textContent`)}"`); });
+    expect(await b.ev(`document.querySelectorAll('[data-title-results] .song-row').length === 4`), 'a busy RAWG hid the movies and series');
+    await tap('[data-title-results] [data-title-retry]');
+    await b.waitFor(`document.querySelectorAll('[data-title-results] .song-row').length === 5`, 4000).catch(() => { throw new Error('Try again did not search again'); });
+    await b.key('Escape');
+
+    // 6. Add it by hand: a title, its kind and a year (a wrong year is refused).
+    await tap('[data-title-hand-open]');
+    await b.waitFor(`document.querySelector('[data-title-hand] [data-hand-title]')`, 2000);
+    await b.ev(`(() => { const h = document.querySelector('[data-title-hand]'); h.querySelector('[data-hand-title]').value = 'Grandma’s quiz show'; h.querySelector('[data-hand-kind]').value = 'series'; h.querySelector('[data-hand-year]').value = '95'; return 1; })()`);
+    await tap('[data-title-hand] [data-hand-add]');
+    expect(/4 numbers/.test(await b.ev(`document.querySelector('[data-title-hand] [data-hand-err]').textContent`)), 'a two-digit year was not refused');
+    await b.ev(`(document.querySelector('[data-title-hand] [data-hand-year]').value = '1995', 1)`);
+    await tap('[data-title-hand] [data-hand-add]');
+    await b.waitFor(`document.querySelectorAll('[data-title-list] .song').length === 3`, 3000).catch(() => { throw new Error('Add it by hand did not add it'); });
+    expect((await listed())[2] === 'Grandma’s quiz show | Series·1995·Added by hand', `the hand-added series reads ${(await listed())[2]}`);
+    if (shots) await b.shot(path.join(shots, 'titles-3-form.png'));
+
+    // 7. Remove, then the message's Undo: back in the form, which stays open.
+    await tap('[data-title-list] [data-title-remove="1"]');
+    await b.waitFor(`document.querySelectorAll('[data-title-list] .song').length === 2`, 3000);
+    expect(await label() === `Remove “Paddington: Adventures in London” from “${short}”`, `the removal's Undo step is "${await label()}"`);
+    await b.click('#toast button');
+    await b.waitFor(`document.querySelector('#popover form.ev-form') && document.querySelectorAll('[data-title-list] .song').length === 3`, 3000).catch(() => { throw new Error('Undo did not put the game back in the open form'); });
+    d = await waitSaved((x) => (x.events.find((e) => e.id === target.id).titles || []).length === 3 && x.titles.length === 4, 'three on the memory and four records');
+    expect(d.titles.find((t) => t.id === 't_quiz').rating === 5, 'a field this LifeLine does not know was lost on saving');
+    await b.ev(`document.querySelector('#popover [data-close]').click()`);
+    await sleep(200);
+
+    // 8. The card lists them; search finds the memory by a movie.
+    await b.click(`#lanes [data-ev="${target.id}"] .shape`);
+    await b.waitFor(`document.querySelector('#popover .card-titles')`, 3000).catch(() => { throw new Error('the card does not list the movies, series and games'); });
+    expect(await b.ev(`document.querySelectorAll('#popover .card-titles li').length === 3 && /Open on TMDB/.test(document.querySelector('#popover .card-titles').textContent) && /Open on RAWG/.test(document.querySelector('#popover .card-titles').textContent)`), 'the card lines are wrong');
+    if (shots) {
+      await b.ev(`(() => { const st = document.querySelector('#popover .card-stage'); st.scrollTop = st.scrollHeight; return 1; })()`);
+      await sleep(400);
+      await b.shot(path.join(shots, 'titles-4-card.png'));
+    }
+    await b.key('Escape');
+
+    // 9. Your library: ⋯ → Your library, grouped by chapter, rows light up their memories.
+    await b.click('#menuBtn');
+    await b.click('[data-act="library"]');
+    await b.waitFor(`!document.querySelector('#libPanel').hidden && document.querySelectorAll('#libPanel .lib-item').length > 3`, 3000).catch(() => { throw new Error('Your library did not open'); });
+    const counts = await b.ev(`[...document.querySelectorAll('#libPanel [data-lib-kind]')].map((x) => x.textContent).join('|')`);
+    expect(counts === 'All 4|Movies 1|Series 2|Games 1|Music', `the kinds read ${counts}`);
+    expect(await b.ev(`document.querySelectorAll('#libPanel .lib-group h3').length >= 1 && !!document.querySelector('#libPanel .lib-group h3 small')`), 'Your library is not grouped by chapter');
+    expect(await b.ev(`document.activeElement === document.querySelector('#libPanel [data-lib-q]')`), 'the keyboard is not in the find box');
+    const before = await b.ev(`__lifelineUndo.labels().length`);
+    await b.click(`#libPanel .lib-item [data-lib-item^="t:"]`);
+    expect(await b.ev(`!!document.querySelector('#libPanel .lib-item.on [data-lib-item][aria-pressed="true"]')`), 'clicking a row did not pick it');
+    // Its memories stay bright and the rest fade, on the next frame.
+    await b.waitFor(`(() => { const ids = [...document.querySelectorAll('#libPanel .lib-item.on .ml-mem')].map((m) => m.dataset.ev); const faded = document.querySelectorAll('#lanes [data-ev][opacity="0.16"]').length; const lit = ids.every((id) => { const g = document.querySelector('#lanes [data-ev="' + CSS.escape(id) + '"]'); return !g || !g.hasAttribute('opacity'); }); return faded > 3 && lit; })()`, 3000).catch(() => { throw new Error('picking a row did not light up its memories and fade the rest'); });
+    expect(await b.ev(`document.querySelector('#filterBar').hidden`), 'the library highlight showed the filter bar');
+    await b.click(`#libPanel .lib-item.on [data-lib-item]`);
+    await b.waitFor(`!document.querySelector('#libPanel .lib-item.on') && !document.querySelectorAll('#lanes [data-ev][opacity="0.16"]').length`, 3000).catch(() => { throw new Error('clicking the picked row again did not stop the highlight'); });
+    await b.click(`#libPanel .lib-item [data-lib-item^="t:"]`);
+    await b.click(`#libPanel [data-lib-kind="game"]`);
+    expect(await b.ev(`document.querySelectorAll('#libPanel .lib-item').length === 1 && /Adventures in London/.test(document.querySelector('#libPanel .lib-item').textContent)`), 'the Games choice does not show only the game');
+    await b.click(`#libPanel [data-lib-kind="all"]`);
+    await b.ev(`(() => { const i = document.querySelector('#libPanel [data-lib-q]'); i.value = 'quiz'; i.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+    expect(await b.ev(`document.querySelectorAll('#libPanel .lib-item').length === 2`), 'finding "quiz" does not show the two quiz shows');
+    await b.ev(`(() => { const i = document.querySelector('#libPanel [data-lib-q]'); i.value = 'zzzz'; i.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+    expect(/Nothing matches “zzzz”/.test(await b.ev(`document.querySelector('#libPanel .lib-page').textContent`)), 'finding nothing does not say so');
+    await b.ev(`(() => { const i = document.querySelector('#libPanel [data-lib-q]'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+    if (shots) await b.shot(path.join(shots, 'titles-5-library.png'));
+    expect(await b.ev(`__lifelineUndo.labels().length`) === before, 'Your library added an Undo step');
+    // A memory's pill brings it into view and closes nothing else; Esc closes the panel.
+    await b.click(`#libPanel .ml-mem[data-ev="${target.id}"]`);
+    await sleep(400);
+    expect(await b.ev(`!document.querySelector('#libPanel').hidden`), 'a memory pill closed Your library');
+    if (await b.ev(`!document.querySelector('#popover').hidden`)) await b.key('Escape'); // the memory's card, if it opened
+    await b.ev(`document.querySelector('#libPanel [data-lib-q]').focus()`);
+    await b.key('Escape');
+    await b.waitFor(`document.querySelector('#libPanel').hidden`, 2000).catch(() => { throw new Error('Esc did not close Your library'); });
+    await b.waitFor(`!document.querySelectorAll('#lanes [data-ev][opacity="0.16"]').length`, 2000).catch(() => { throw new Error('closing Your library left its highlight on'); });
+    // One slot on the right: opening On this day closes the library.
+    await b.click('#menuBtn');
+    await b.click('[data-act="library"]');
+    await b.waitFor(`!document.querySelector('#libPanel').hidden`, 2000);
+    await b.click('#menuBtn');
+    await b.click('[data-act="otd"]');
+    await b.waitFor(`document.querySelector('#libPanel').hidden && !document.querySelector('#otdPanel').hidden`, 2000).catch(() => { throw new Error('On this day and Your library were open together'); });
+    await b.key('Escape');
+
+    // 10. Undo and Redo with the keyboard; a deleted memory takes its records along.
+    const n0 = (saved().titles || []).length;
+    await b.ev(`__lifelineUndo.undo()`);
+    await sleep(200);
+    await b.ev(`__lifelineUndo.redo()`);
+    await waitSaved((x) => (x.titles || []).length === n0, 'the records back after Undo and Redo');
+    expect(!b.errors.length, `the page had errors: ${b.errors.join(' | ')}`);
+
+    // 11. Pictures only (--shots): the Settings dialog, dark, a small window, and the empty library.
+    if (shots) {
+      await b.click('#menuBtn');
+      await b.click('[data-act="settings"]');
+      await b.waitFor(`document.querySelector('[data-title-keys-open]')`, 3000);
+      await b.ev(`(document.querySelector('[data-title-keys-open]').scrollIntoView({ block: 'center' }), 1)`);
+      await b.click('[data-title-keys-open]');
+      await b.waitFor(`document.querySelector('.tk-modal [data-tk="rawg"]')`, 3000).catch(() => { throw new Error('Settings did not open the search keys'); });
+      await sleep(300);
+      await b.shot(path.join(shots, 'titles-6-settings-keys.png'));
+      await b.key('Escape');
+      await sleep(300);
+      if (await b.ev(`!document.querySelector('#modal').hidden`)) await b.key('Escape');
+      await b.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+      await b.click('#menuBtn');
+      await b.click('[data-act="library"]');
+      await b.waitFor(`!document.querySelector('#libPanel').hidden`, 2000);
+      await b.click(`#libPanel .lib-item [data-lib-item^="t:"]`);
+      await sleep(400);
+      await b.shot(path.join(shots, 'titles-7-library-dark.png'));
+      await b.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+      await b.setSize(900, 620);
+      await sleep(500);
+      await b.shot(path.join(shots, 'titles-8-library-small.png'));
+      await b.setSize(1400, 900);
+      await b.ev(`__lifelineUndo.change((d) => d.events.forEach((e) => { delete e.titles; }), 'Clear for the picture')`);
+      await sleep(400);
+      await b.shot(path.join(shots, 'titles-9-library-empty.png'));
+    }
+  } finally {
+    await b.close();
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+}
+
+async function check({ shots = null } = {}) {
+  logic();
+  const api = await stub();
+  try {
+    await serverPart(api);
+    await app(api, shots);
+  } finally {
+    await api.close();
+  }
+}
+
+module.exports = { check };
+if (require.main === module) {
+  const args = process.argv.slice(2);
+  const shots = args.includes('--shots') ? path.resolve(args[args.indexOf('--shots') + 1]) : null;
+  if (shots) fs.mkdirSync(shots, { recursive: true });
+  check({ shots }).then(() => console.log('  ✓ titles'), (err) => {
+    console.error(`  ✗ titles: ${err.message}`);
+    process.exit(1);
+  });
+}

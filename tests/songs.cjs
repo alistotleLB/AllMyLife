@@ -184,7 +184,7 @@ async function serverLimits(api) {
     expect(r.status === 200 && r.json.musicbrainz === MBID, `a song whose kind is "constructor" answered ${r.status} ${r.body}`);
     // The page may show Apple's covers and nothing else from outside.
     const page = await new Promise((resolve) => http.get({ host: '127.0.0.1', port, path: '/', headers: { Host: `localhost:${port}` } }, (res) => { res.resume(); resolve(res.headers['content-security-policy'] || ''); }));
-    expect(/img-src 'self' data: blob: https:\/\/\*\.mzstatic\.com;/.test(page) && /connect-src 'self';/.test(page), `the page's security policy is ${page}`);
+    expect(/img-src 'self' data: blob: https:\/\/\*\.mzstatic\.com[^;]*;/.test(page) && /connect-src 'self';/.test(page), `the page's security policy is ${page}`);
   } finally {
     child.kill();
     await sleep(300);

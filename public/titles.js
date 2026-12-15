@@ -1,0 +1,216 @@
+/* LifeLine: movies, series and games in memories (window.LLTitles).
+ * Searches TMDB (movies and series) and RAWG (games) through LifeLine's own server (/api/titles/search),
+ * with each person's own free keys, which the server keeps (/api/titles/keys) and the page never sees.
+ * Turns a picked result into what a memory saves: LifeLine's own facts (kind, title, year, who made it,
+ * length, seasons or platforms) and a list of IDs (`ids.tmdb`, `ids.rawg`, `ids.imdb`).
+ * Covers are TMDB's and RAWG's addresses, shown while online only, never copied.
+ * Nothing here touches the timeline; app.js does that. docs/mockups/library/plan.md has the choices. */
+(function () {
+  'use strict';
+
+  const fail = (kind) => Object.assign(new Error(kind), { kind });
+  function wait(ms, signal) {
+    return new Promise((resolve, reject) => {
+      if (signal && signal.aborted) return reject(new DOMException('Stopped', 'AbortError'));
+      const t = setTimeout(resolve, ms);
+      if (signal) signal.addEventListener('abort', () => { clearTimeout(t); reject(new DOMException('Stopped', 'AbortError')); }, { once: true });
+    });
+  }
+  const offline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
+  const lang = () => {
+    const l = (typeof navigator !== 'undefined' && navigator.language) || '';
+    return /^[a-z]{2}-[A-Z]{2}$/.test(l) ? l : /^[a-z]{2}$/.test(l) ? l : 'en-US';
+  };
+
+  async function getJson(url, opts = {}) {
+    let res;
+    try {
+      res = await fetch(url, opts);
+    } catch (e) {
+      if (e.name === 'AbortError') throw e;
+      throw fail(offline() ? 'offline' : 'network');
+    }
+    let data = null;
+    try {
+      data = await res.json();
+    } catch {
+      if (opts.signal && opts.signal.aborted) throw new DOMException('Stopped', 'AbortError');
+    }
+    return { res, data };
+  }
+
+  // ── Searching ──────────────────────────────────────────────────────────
+  // One search asks both services. A service without a key is in `missing`; one that failed is in
+  // `failed` (key, busy, network, server) while the other's results still show.
+  const cache = new Map();
+  async function search(text, { signal, onStatus } = {}) {
+    const q = String(text || '').trim().replace(/\s+/g, ' ');
+    const key = q.toLowerCase();
+    if (cache.has(key)) return cache.get(key);
+    let slow = 0;
+    for (;;) {
+      const { res, data } = await getJson(`/api/titles/search?lang=${lang()}&term=${encodeURIComponent(q)}`, { signal });
+      if (res.status === 429) {
+        if (slow >= 2) throw fail('slow');
+        const ms = Math.min(61000, Math.max(500, Number(data && data.retryIn) || 5000));
+        slow++;
+        if (onStatus) onStatus({ kind: 'slow', retryIn: ms });
+        await wait(ms, signal);
+        continue;
+      }
+      if (!res.ok || !data || !Array.isArray(data.movies) || !Array.isArray(data.series) || !Array.isArray(data.games)) throw fail('server');
+      const out = { movies: data.movies, series: data.series, games: data.games, missing: Array.isArray(data.missing) ? data.missing : [], failed: data.failed && typeof data.failed === 'object' ? data.failed : {} };
+      // Only a full answer is kept: a failed service is asked again next time.
+      if (!Object.keys(out.failed).length && !out.missing.length) {
+        cache.set(key, out);
+        if (cache.size > 60) cache.delete(cache.keys().next().value);
+      }
+      return out;
+    }
+  }
+  // A movie's or series' details from TMDB (director, length, seasons); {} when they can't be had.
+  async function details(kind, id) {
+    try {
+      const { res, data } = await getJson(`/api/titles/details?kind=${kind}&id=${encodeURIComponent(id)}`);
+      return res.ok && data && typeof data === 'object' ? data : {};
+    } catch {
+      return {};
+    }
+  }
+  async function keys() {
+    const { res, data } = await getJson('/api/titles/keys');
+    if (!res.ok || !data) throw fail('server');
+    return { tmdb: !!data.tmdb, rawg: !!data.rawg };
+  }
+  // Saves (or, with an empty key, removes) a key. Throws { kind: 'key' } when the service refuses it.
+  async function setKey(service, key) {
+    const { res, data } = await getJson('/api/titles/keys', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ service, key }) });
+    if (res.ok && data) {
+      cache.clear();
+      return { tmdb: !!data.tmdb, rawg: !!data.rawg };
+    }
+    const k = data && data.error;
+    throw fail(k === 'key' || k === 'busy' || k === 'network' || k === 'slow' ? k : 'server');
+  }
+
+  // ── What a memory saves ────────────────────────────────────────────────
+  const KINDS = { movie: 'Movie', series: 'Series', game: 'Game' };
+  const str = (v) => (typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : '');
+  const textOf = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
+  const coverOf = (u) => (/^https:\/\/image\.tmdb\.org\/t\/p\/w\d{2,4}\/[A-Za-z0-9_-]+\.(?:jpe?g|png)$/.test(str(u)) || /^https:\/\/media\.rawg\.io\/media\/[^\s"'<>]+$/.test(str(u)) ? str(u) : '');
+  const linkOf = (u) => (/^https:\/\/(?:www\.themoviedb\.org\/(?:movie|tv)\/\d{1,12}|rawg\.io\/games\/[a-z0-9-]{1,120})$/.test(str(u)) ? str(u) : '');
+  const linkFor = (kind, id, slug) => (kind === 'movie' ? `https://www.themoviedb.org/movie/${id}` : kind === 'series' ? `https://www.themoviedb.org/tv/${id}` : slug ? `https://rawg.io/games/${slug}` : '');
+  const siteName = (t) => (t && t.kind === 'game' ? 'RAWG' : 'TMDB');
+
+  // A search result (plus TMDB's details, when they came) as saved facts.
+  function record(r, d = {}) {
+    const out = { kind: r.kind, title: textOf(r.title, 200), year: /^\d{4}$/.test(str(r.year)) ? str(r.year) : '', ids: {} };
+    if (r.original) out.original = textOf(r.original, 200);
+    if (r.kind === 'game') {
+      out.ids.rawg = str(r.id);
+      if (Array.isArray(r.platforms) && r.platforms.length) out.platforms = r.platforms.map((p) => textOf(p, 40)).filter(Boolean).slice(0, 12);
+    } else {
+      out.ids.tmdb = str(r.id);
+      if (d.by) out.by = textOf(d.by, 200);
+      if (r.kind === 'movie' && d.length) out.length = d.length;
+      if (r.kind === 'series') {
+        if (d.seasons) out.seasons = d.seasons;
+        if (/^\d{4}$/.test(str(d.endYear)) && d.endYear !== out.year) out.endYear = d.endYear;
+        if (d.ongoing) out.ongoing = true;
+      }
+      if (/^tt\d{1,12}$/.test(str(d.imdb))) out.ids.imdb = d.imdb;
+    }
+    if (coverOf(r.cover)) out.cover = r.cover;
+    const link = linkFor(r.kind, r.id, r.slug);
+    if (linkOf(link)) out.link = link;
+    return out;
+  }
+  function byHand(title, kind, year) {
+    return { kind: KINDS[kind] ? kind : 'movie', title: String(title).trim().slice(0, 200), year: /^\d{4}$/.test(str(year)) ? str(year) : '', ids: {}, byHand: true };
+  }
+  const norm = (t) => String(t || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  // The same movie, series or game: the same service ID, or (added by hand) the same kind, title and year.
+  function sameTitle(a, b) {
+    if (!a || !b || a.kind !== b.kind) return false;
+    const ia = a.ids || {};
+    const ib = b.ids || {};
+    if (ia.tmdb || ib.tmdb) return !!ia.tmdb && ia.tmdb === ib.tmdb;
+    if (ia.rawg || ib.rawg) return !!ia.rawg && ia.rawg === ib.rawg;
+    return !!a.byHand && !!b.byHand && norm(a.title) === norm(b.title) && (a.year || '') === (b.year || '');
+  }
+  // Checks a saved record (from a file): known fields only, each the right shape; app.js keeps the rest.
+  function clean(t) {
+    const ids = t.ids && typeof t.ids === 'object' && !Array.isArray(t.ids) ? t.ids : {};
+    const outIds = {};
+    if (/^\d{1,12}$/.test(str(ids.tmdb))) outIds.tmdb = str(ids.tmdb);
+    if (/^\d{1,12}$/.test(str(ids.rawg))) outIds.rawg = str(ids.rawg);
+    if (/^tt\d{1,12}$/.test(str(ids.imdb))) outIds.imdb = str(ids.imdb);
+    for (const [k, v] of Object.entries(ids)) {
+      if (!(k in outIds) && !['tmdb', 'rawg', 'imdb'].includes(k) && /^[a-z][a-z0-9]{0,19}$/.test(k) && typeof v === 'string' && v.length <= 200) outIds[k] = v;
+    }
+    const out = {
+      kind: typeof t.kind === 'string' && Object.hasOwn(KINDS, t.kind) ? t.kind : 'movie',
+      title: textOf(t.title, 200).trim() || 'Untitled',
+      year: /^\d{4}$/.test(str(t.year)) ? str(t.year) : '',
+      ids: outIds,
+    };
+    const orig = textOf(t.original, 200);
+    if (orig && orig !== out.title) out.original = orig;
+    if (/^\d{4}$/.test(str(t.endYear))) out.endYear = str(t.endYear);
+    if (t.ongoing === true) out.ongoing = true;
+    if (textOf(t.by, 200)) out.by = textOf(t.by, 200);
+    const num = (v) => (typeof v === 'number' || typeof v === 'string' ? Number(v) || 0 : 0); // never an object (it can't become a number safely)
+    const len = Math.round(num(t.length));
+    if (len > 0 && len < 2000) out.length = len;
+    const seasons = Math.round(num(t.seasons));
+    if (seasons > 0 && seasons < 1000) out.seasons = seasons;
+    if (Array.isArray(t.platforms)) {
+      const p = t.platforms.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.slice(0, 40)).slice(0, 12);
+      if (p.length) out.platforms = p;
+    }
+    if (coverOf(t.cover)) out.cover = str(t.cover);
+    if (linkOf(t.link)) out.link = str(t.link);
+    if (t.byHand === true) out.byHand = true;
+    return out;
+  }
+
+  // ── Words ──────────────────────────────────────────────────────────────
+  const SHORT = { 'PlayStation 5': 'PS5', 'PlayStation 4': 'PS4', 'PlayStation 3': 'PS3', 'PlayStation 2': 'PS2', 'Nintendo Switch': 'Switch', 'Xbox Series S/X': 'Xbox Series', macOS: 'Mac', 'Classic Macintosh': 'Mac' };
+  function platformsText(list) {
+    const names = [...new Set((list || []).map((p) => SHORT[p] || p))];
+    return names.length > 3 ? `${names.slice(0, 3).join(', ')} +${names.length - 3}` : names.join(', ');
+  }
+  const fmtLength = (min) => (min ? (min >= 60 ? `${Math.floor(min / 60)}h${min % 60 ? ` ${min % 60}m` : ''}` : `${min}m`) : '');
+  function yearsText(t) {
+    if (t.kind !== 'series' || !t.year) return t.year || '';
+    if (t.ongoing) return `${t.year}–`;
+    return t.endYear && t.endYear !== t.year ? `${t.year}–${t.endYear}` : t.year;
+  }
+  // The detail line: Movie · 2014 · Paul King · 1h 35m / Series · 2016–2019 · 2 seasons / Game · 2016 · PC, Switch
+  function metaParts(t, { kind = true } = {}) {
+    return [
+      kind ? KINDS[t.kind] : '',
+      yearsText(t),
+      t.kind === 'game' ? platformsText(t.platforms) : t.by || '',
+      t.kind === 'movie' ? fmtLength(t.length) : t.kind === 'series' && t.seasons ? `${t.seasons} ${t.seasons === 1 ? 'season' : 'seasons'}` : '',
+      t.byHand ? 'Added by hand' : '',
+    ].filter(Boolean);
+  }
+  const SERVICE = { tmdb: 'TMDB', rawg: 'RAWG' };
+  function failText(kind, service) {
+    const who = service ? SERVICE[service] : 'The search';
+    return {
+      key: `${who} didn’t accept your key. Check it in your search keys.`,
+      busy: `${who} isn’t answering right now.`,
+      slow: 'That’s a lot of searches in a short time. Wait a minute, then try again.',
+      offline: 'You’re offline. Connect to the internet to search.',
+      network: `Couldn’t reach ${service ? SERVICE[service] : 'the search'}. Check your internet connection.`,
+      server: `${who} couldn’t run this search.`,
+    }[kind] || 'Couldn’t search.';
+  }
+  const waitText = (left) => `Searching a lot in a short time. Searching again in ${left} s…`;
+
+  const api = { search, details, keys, setKey, record, byHand, sameTitle, clean, coverOf, linkOf, siteName, metaParts, platformsText, fmtLength, yearsText, failText, waitText, KINDS, _cache: cache };
+  if (typeof window !== 'undefined') window.LLTitles = api;
+  if (typeof module === 'object' && module.exports) module.exports = api; // the tests read it in Node too
+})();

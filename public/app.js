@@ -527,6 +527,7 @@
       people: [],
       events: [],
       songs: [], // songs in memories (1.12.0): one record per song, memories point at them (ev.songs)
+      titles: [], // movies, series and games in memories (1.15.0): one record each, memories point at them (ev.titles)
       createdAt: nowIso(),
       updatedAt: nowIso(),
     };
@@ -535,10 +536,11 @@
   // Fields a newer LifeLine wrote that this one doesn't know are kept as they are (from 1.12.0), so
   // opening and saving a file never loses them. Known fields are always checked, never copied raw.
   const KNOWN = {
-    top: ['app', 'version', 'settings', 'layers', 'colors', 'chapters', 'people', 'events', 'songs', 'removedImports', 'createdAt', 'updatedAt'],
+    top: ['app', 'version', 'settings', 'layers', 'colors', 'chapters', 'people', 'events', 'songs', 'titles', 'removedImports', 'createdAt', 'updatedAt'],
     settings: ['name', 'birth', 'theme', 'startYear', 'endYear', 'tourDone', 'seenVersion', 'socialLayers', 'photoPosts'],
-    event: ['id', 'layerId', 'title', 'start', 'end', 'ongoing', 'approx', 'locked', 'colorId', 'hex', 'notes', 'photos', 'cover', 'noCover', 'links', 'people', 'tags', 'related', 'place', 'createdAt', 'updatedAt', 'source', 'posts', 'videos', 'songs', 'degree'],
+    event: ['id', 'layerId', 'title', 'start', 'end', 'ongoing', 'approx', 'locked', 'colorId', 'hex', 'notes', 'photos', 'cover', 'noCover', 'links', 'people', 'tags', 'related', 'place', 'createdAt', 'updatedAt', 'source', 'posts', 'videos', 'songs', 'degree', 'titles'],
     song: ['id', 'title', 'versionTitle', 'artist', 'album', 'year', 'length', 'kind', 'ids', 'cover', 'link', 'byHand', 'idsChecked'],
+    title: ['id', 'kind', 'title', 'original', 'year', 'endYear', 'ongoing', 'by', 'length', 'seasons', 'platforms', 'ids', 'cover', 'link', 'byHand'],
   };
   function keepUnknown(out, from, known) {
     if (!from || typeof from !== 'object') return out;
@@ -550,6 +552,8 @@
   }
   const SONGS_MAX = 20000; // songs in a timeline
   const EV_SONGS = 50; // songs in one memory
+  const TITLES_MAX = 20000; // movies, series and games in a timeline
+  const EV_TITLES = 50; // in one memory
 
   function normalize(d) {
     if (!d || typeof d !== 'object' || !Array.isArray(d.events)) throw new Error('this is not a LifeLine file');
@@ -579,6 +583,7 @@
     const personId = idFixer();
     const eventId = idFixer();
     const songId = idFixer();
+    const titleId = idFixer();
     // Songs (1.12.0): LifeLine's own record of each song, its facts and its IDs on each service.
     // Only songs a memory holds are kept, so the limit never pushes out a song in use.
     const heldSongs = new Set((Array.isArray(d.events) ? d.events : []).flatMap((e) => (e && Array.isArray(e.songs) ? e.songs.filter((x) => typeof x === 'string') : [])));
@@ -586,6 +591,12 @@
       .filter((x) => x && typeof x === 'object' && !Array.isArray(x) && typeof x.id === 'string' && heldSongs.has(x.id))
       .slice(0, SONGS_MAX)
       .map((x) => keepUnknown({ id: songId(x.id), ...(window.LLSongs ? LLSongs.clean(x) : { title: String(x.title || 'Untitled song').slice(0, 200), artist: String(x.artist || '').slice(0, 200), ids: {} }) }, x, KNOWN.song));
+    // Movies, series and games (1.15.0): the same way as songs.
+    const heldTitles = new Set((Array.isArray(d.events) ? d.events : []).flatMap((e) => (e && Array.isArray(e.titles) ? e.titles.filter((x) => typeof x === 'string') : [])));
+    out.titles = (Array.isArray(d.titles) ? d.titles : [])
+      .filter((x) => x && typeof x === 'object' && !Array.isArray(x) && typeof x.id === 'string' && heldTitles.has(x.id))
+      .slice(0, TITLES_MAX)
+      .map((x) => keepUnknown({ id: titleId(x.id), ...(window.LLTitles ? LLTitles.clean(x) : { kind: 'movie', title: String(x.title || 'Untitled').slice(0, 200), year: '', ids: {} }) }, x, KNOWN.title));
     if (Array.isArray(d.layers)) {
       out.layers = d.layers
         .filter((l) => l && typeof l === 'object')
@@ -684,6 +695,7 @@
           updatedAt: typeof e.updatedAt === 'string' ? e.updatedAt : nowIso(),
           ...importedParts(e, videos, photoId, videoId, { colorId, personId }),
           ...songRefs(e.songs, songId),
+          ...titleRefs(e.titles, titleId),
         }, e, KNOWN.event);
       });
     for (const e of out.events) {
@@ -709,6 +721,11 @@
   function songRefs(list, songId) {
     const ids = [...new Set((Array.isArray(list) ? list : []).map(songId.ref).filter(Boolean))].slice(0, EV_SONGS);
     return ids.length ? { songs: ids } : {};
+  }
+  // A memory's movies, series and games, the same way.
+  function titleRefs(list, titleId) {
+    const ids = [...new Set((Array.isArray(list) ? list : []).map(titleId.ref).filter(Boolean))].slice(0, EV_TITLES);
+    return ids.length ? { titles: ids } : {};
   }
 
   // ═══════════════════════════════════════════════════════════ events, ages, ranges
@@ -868,7 +885,8 @@
     const posts = (ev.posts || []).map((p) => `${p.title} ${p.text} ${p.item || ''} ${p.with || ''} ${(p.links || []).map((l) => `${l.label} ${l.url}`).join(' ')}`).join('\n');
     const media = [...(ev.photos || []), ...(ev.videos || [])].map((x) => `${x.cap || ''} ${x.album || ''}`).join(' ');
     const songs = ev.songs ? songsOf(ev).map((x) => `${x.title} ${x.artist} ${x.album}`).join(' ') : '';
-    return `${ev.title}\n${ev.degree || ''}\n${ev.notes}\n${layer ? layer.name : ''}\n${code}\n${links}\n${who}\n${tags}\n${place}\n${posts}\n${media}\n${songs}`.toLowerCase().includes(q);
+    const titles = ev.titles ? titlesOf(ev).map((x) => `${x.title} ${x.original || ''} ${x.by || ''}`).join(' ') : '';
+    return `${ev.title}\n${ev.degree || ''}\n${ev.notes}\n${layer ? layer.name : ''}\n${code}\n${links}\n${who}\n${tags}\n${place}\n${posts}\n${media}\n${songs}\n${titles}`.toLowerCase().includes(q);
   }
 
   // Searching for a time: "2011", "1990s", "2009-2013", "june 2011", "age 15" (needs your birthday).
@@ -925,6 +943,8 @@
       if (!f.ids) f.ids = (O.res && O.res.date === f.id ? O.res : otdFor(f.id, O.today || todayFileStamp())).ids;
       return f.ids.has(ev.id);
     }
+    // Your library: the picked row's memories.
+    if (f.type === 'lib') return !!f.ids && f.ids.has(ev.id);
     return true;
   }
 
@@ -1263,6 +1283,7 @@
   // (everything typed into one open form, say) are undone together as one step.
   function commit(label = 'Change', group = null) {
     dropLoneSongs();
+    dropLoneTitles();
     S.data.updatedAt = nowIso();
     histRecord(label, group);
     HistFile.changed(); // even with nothing to undo: the history must match the new version
@@ -1275,7 +1296,7 @@
   // was closed (HistFile). A step keeps only what it changed: each memory, layer, chapter, person
   // and color code is a record, kept as JSON text, and a step holds those records before and after.
   const HIST_MAX = 100;
-  const LISTS = ['layers', 'colors', 'chapters', 'people', 'events', 'songs'];
+  const LISTS = ['layers', 'colors', 'chapters', 'people', 'events', 'songs', 'titles'];
   // seq goes up with every new step or reset, so an Undo button on an older message can tell it's stale.
   const Hist = { past: [], future: [], cur: null, group: null, seq: 0 };
 
@@ -1381,6 +1402,7 @@
       if (!(e.videos || []).every((v) => v && ID_OK.test(String(v.id)) && VIDEO_NAME.test(v.file) && (v.poster === '' || v.poster == null || PHOTO_NAME.test(v.poster)))) return false;
       if (!(e.posts || []).every((p) => p && ID_OK.test(String(p.id)) && ok(p.colorId) && [...(p.photos || []), ...(p.videos || []), ...(p.people || []), ...(p.related || [])].every((id) => ID_OK.test(String(id))))) return false;
       if (!(e.songs || []).every((id) => ID_OK.test(String(id)))) return false;
+      if (!(e.titles || []).every((id) => ID_OK.test(String(id)))) return false;
     }
     return true;
   }
@@ -3185,6 +3207,7 @@
     if (!searchResults.hidden) renderSearchResults();
     refreshDaySheet();
     refreshOnThisDay();
+    refreshLibrary();
     fbiDataChanged();
     requestRender();
   }
@@ -5288,6 +5311,12 @@
     const pendingSongs = new Map();
     const formSong = (id) => songById(id) || pendingSongs.get(id) || null;
     let songsUi = null;
+    // Movies, series and games: the same way as songs.
+    const titlesHere = !dp && titlesOn();
+    const titleIds = titlesHere && src ? (src.titles || []).filter((id) => titleById(id)) : [];
+    const pendingTitles = new Map();
+    const formTitle = (id) => titleById(id) || pendingTitles.get(id) || null;
+    let titlesUi = null;
     let uploading = 0;
     let lastErr = '';
     let applyTimer = 0;
@@ -5327,6 +5356,7 @@
       <div class="field"><span>${detailsOnly ? 'Photos and videos' : 'Photos'}</span><div class="photo-grid" data-photos></div><p class="photo-hint" data-photo-hint hidden>★ marks the thumbnail shown on your timeline. Click a photo to see it large.</p>
         <input type="file" accept="${detailsOnly ? 'image/*,video/mp4,video/webm,.mp4,.m4v,.webm' : 'image/*'}" multiple hidden data-file></div>
       ${songsHere ? '<div class="field song-field" role="group" aria-label="Songs"><span>Songs</span><div data-songs></div></div>' : ''}
+      ${titlesHere ? '<div class="field song-field title-field" role="group" aria-label="Watched and played"><span>Watched and played <em>— movies, series and games</em></span><div data-titles></div></div>' : ''}
       ${detailsOnly ? '<div class="more-details details-only">' : `<details class="more-details"${hasMore ? ' open' : ''}><summary>More details <em>${countryMode ? 'people, tags, links' : 'color, place, people, tags, links'}</em></summary>`}
       <div class="field"${countryMode ? ' hidden' : ''}><span>Color code <em>— ${dp ? 'shows as a dot on the post and its day' : 'shows as a dot on the memory'}</em></span><input type="hidden" name="color" value="${sel}"><div class="chips">
         <button type="button" class="chip${sel === 'layer' ? ' on' : ''}" data-color="layer"><i data-layer-dot style="background:${layer.color}"></i>None</button>
@@ -5393,7 +5423,17 @@
         related: [...related],
         place: place ? { ...place } : null,
         songs: [...songIds],
+        titles: [...titleIds],
       };
+    }
+    // The same for movies, series and games.
+    function settleTitles(oldIds) {
+      for (const id of titleIds) {
+        const p = pendingTitles.get(id);
+        if (p && !titleById(id)) (S.data.titles = S.data.titles || []).push(p);
+        pendingTitles.delete(id);
+      }
+      pruneTitles(oldIds.filter((id) => !titleIds.includes(id)));
     }
     // Songs found for the first time join the timeline now (just before the commit that saves them),
     // and songs this memory no longer holds go when no other memory has them. Returns the new ones.
@@ -5455,6 +5495,10 @@
             if (r.songs.length) ev0.songs = r.songs;
             else delete ev0.songs;
           }
+          if (titlesHere) {
+            if (r.titles.length) ev0.titles = r.titles;
+            else delete ev0.titles;
+          }
           ev0.cover = r.cover;
           if (!ev0.photos.length) ev0.noCover = false;
           if (r.videos.length) ev0.videos = r.videos;
@@ -5469,6 +5513,7 @@
       }
       for (const id of unlink) unlinkFrom(eventById(id), ev0.id);
       const freshSongs = songsHere ? settleSongs(JSON.parse(was).songs || []) : [];
+      if (titlesHere) settleTitles(JSON.parse(was).titles || []);
       commit(opts.label || (dp ? `Edit a post from ${fmtD(ev0.start)}` : `Edit “${shortName(ev0.title)}”`), opts.alone ? null : histGroup);
       lookUpSongIds(freshSongs);
       return true;
@@ -5476,7 +5521,7 @@
 
     function read() {
       const title = field('title').value.trim();
-      const hasContent = !!(title || field('notes').value.trim() || photos.length || links.length || people.length || tags.length || songIds.length);
+      const hasContent = !!(title || field('notes').value.trim() || photos.length || links.length || people.length || tags.length || songIds.length || titleIds.length);
       if (!title) return { err: target ? (countryMode ? 'Pick a country.' : 'A memory needs a title.') : '', hasContent };
       const s = readDate(form, 's');
       if (s.err) return { err: s.err, hasContent };
@@ -5522,11 +5567,12 @@
           related: [...related],
           place: place ? { ...place } : null,
           songs: songIds.length ? [...songIds] : undefined, // left out when there are none
+          titles: titleIds.length ? [...titleIds] : undefined,
         },
       };
     }
 
-    const KEYS = ['layerId', 'title', 'degree', 'start', 'end', 'ongoing', 'approx', 'colorId', 'hex', 'notes', 'photos', 'cover', 'noCover', 'links', 'people', 'tags', 'related', 'place', 'songs'];
+    const KEYS = ['layerId', 'title', 'degree', 'start', 'end', 'ongoing', 'approx', 'colorId', 'hex', 'notes', 'photos', 'cover', 'noCover', 'links', 'people', 'tags', 'related', 'place', 'songs', 'titles'];
     const same = (a, b) => KEYS.every((k) => JSON.stringify(a[k] ?? null) === JSON.stringify(b[k] ?? null));
     // Links that the other memory already holds stay there; links you removed are removed on both sides.
     function settleLinks(rec) {
@@ -5554,6 +5600,7 @@
         if (!pop.hidden && pop.contains(form)) positionPopover();
       }
       let oldSongs = [];
+      let oldTitles = [];
       if (!target) {
         target = { id: uid(), createdAt: nowIso(), updatedAt: nowIso(), ...r.rec };
         S.data.events.push(target);
@@ -5563,12 +5610,15 @@
       } else {
         const before = [...target.photos, ...(target.videos || [])];
         oldSongs = target.songs || [];
+        oldTitles = target.titles || [];
         Object.assign(target, r.rec, { updatedAt: nowIso() });
         settleRemovedPictures(target, before);
         for (const id of unlink) unlinkFrom(eventById(id), target.id);
       }
       if (!target.songs) delete target.songs;
+      if (!target.titles) delete target.titles;
       const freshSongs = settleSongs(oldSongs);
+      settleTitles(oldTitles);
       const lay = layerById(target.layerId);
       if (lay && lay.hidden) lay.hidden = false;
       S.lastLayerId = target.layerId;
@@ -5584,12 +5634,14 @@
     function finalize(how) {
       clearTimeout(applyTimer);
       if (songsUi) songsUi.stop();
+      if (titlesUi) titlesUi.stop();
       if (how === 'discard') {
         if (target) {
           const gone = target;
           S.data.events = S.data.events.filter((e) => e !== gone);
           target = null;
           pruneSongs(gone.songs || []);
+          pruneTitles(gone.titles || []);
           commit('Discard a new memory', histGroup);
         }
         return;
@@ -6214,6 +6266,82 @@
         },
       });
     }
+    // Movies, series and games: adding or removing one is an Undo step of its own, as with songs.
+    const titleHost = $('[data-titles]', form);
+    if (titleHost) {
+      const memName = () => shortName(field('title').value.trim() || (target && target.title) || 'this memory');
+      const titleStep = (label) => {
+        const was = Hist.seq;
+        if (isNew) apply();
+        else {
+          histBreak();
+          apply({ label, alone: true });
+          histBreak();
+        }
+        return Hist.seq !== was;
+      };
+      const flushTyping = () => {
+        clearTimeout(applyTimer);
+        if (!isNew || target) apply();
+      };
+      const formOpen = () => !pop.hidden && pop.contains(form);
+      const reopen = (ev2) => openEventForm(ev2, detailsOnly ? { details: true } : {}, detailsOnly ? sheetFormAnchor() : anchor);
+      const putBack = (i, t) => {
+        if (formOpen()) {
+          if (titleIds.includes(t.id)) return;
+          if (!titleById(t.id)) pendingTitles.set(t.id, t);
+          titleIds.splice(Math.min(i, titleIds.length), 0, t.id);
+          titlesUi.draw();
+          titleStep(`Put back “${shortName(t.title)}”`);
+          return;
+        }
+        const ev2 = target && eventById(target.id);
+        if (!ev2 || !pop.hidden || (ev2.titles || []).includes(t.id)) return;
+        if (!titleById(t.id)) (S.data.titles = S.data.titles || []).push(t);
+        const list = [...(ev2.titles || [])];
+        list.splice(Math.min(i, list.length), 0, t.id);
+        ev2.titles = list;
+        ev2.updatedAt = nowIso();
+        commit(`Put back “${shortName(t.title)}”`);
+        reopen(ev2);
+      };
+      titlesUi = titleField(titleHost, {
+        titles: () => titleIds.map(formTitle).filter(Boolean),
+        done: () => done(),
+        // Returns false, after saying why, when it can't go in.
+        add: (rec) => {
+          if (titleIds.length >= EV_TITLES) return toast(`A memory holds at most ${EV_TITLES} movies, series and games.`), false;
+          const have = findTitle(rec) || [...pendingTitles.values()].find((x) => LLTitles.sameTitle(x, rec));
+          if (!have && (S.data.titles || []).length + pendingTitles.size >= TITLES_MAX) return toast(`A timeline holds at most ${fmtInt(TITLES_MAX)} movies, series and games.`), false;
+          flushTyping();
+          const t = have || { id: uid(), ...rec };
+          if (!have) pendingTitles.set(t.id, t);
+          if (titleIds.includes(t.id)) return true;
+          titleIds.push(t.id);
+          titlesUi.draw();
+          titleStep(`Add “${shortName(t.title)}” to “${memName()}”`);
+          return true;
+        },
+        remove: (i) => {
+          const t = formTitle(titleIds[i]);
+          if (!t) return;
+          flushTyping();
+          titleIds.splice(i, 1);
+          titlesUi.draw();
+          const id0 = target && target.id;
+          const stepped = titleStep(`Remove “${shortName(t.title)}” from “${memName()}”`);
+          const back = !isNew && stepped && id0
+            ? () => {
+              const open = formOpen() || (pop.hidden && S.popJustClosed);
+              undo();
+              const ev2 = eventById(id0);
+              if (open && ev2 && pop.hidden) reopen(ev2);
+            }
+            : () => putBack(i, t);
+          toast(`Removed “${t.title}”`, { label: 'Undo', fn: back });
+        },
+      });
+    }
     renderPhotos();
     renderLinks();
     // Place the form once more now that its photos and links are drawn; later fits keep this top edge.
@@ -6281,7 +6409,7 @@
   }
   document.addEventListener('error', (e) => {
     const img = e.target;
-    if (img instanceof HTMLImageElement && img.parentElement && img.parentElement.classList.contains('song-cover')) {
+    if (img instanceof HTMLImageElement && img.parentElement && (img.parentElement.classList.contains('song-cover') || img.parentElement.classList.contains('t-cover'))) {
       img.parentElement.classList.add('none');
       img.remove();
     }
@@ -6721,6 +6849,676 @@
       : `<p class="ml-empty">No songs match “${esc(ML.q)}”.</p>`;
   }
 
+  // ═══════════════════════════════════════════════════════════ movies, series and games
+  // In memories (1.15.0, docs/mockups/library/plan.md): like songs, a record in the top-level `titles`
+  // list (`kind`: movie, series or game, facts and `ids: { tmdb, rawg, imdb }`), and memories point
+  // at them (`ev.titles`). Searching goes to TMDB and RAWG through the server with each person's own
+  // keys (public/titles.js). Covers are their addresses, shown while online and never copied.
+  let titleIdx = null;
+  function titleById(id) {
+    const list = (S.data && S.data.titles) || [];
+    if (!titleIdx || titleIdx.list !== list || titleIdx.n !== list.length) titleIdx = { list, n: list.length, map: new Map(list.map((t) => [t.id, t])) };
+    const t = titleIdx.map.get(id);
+    return t && t.id === id ? t : list.find((x) => x.id === id) || null;
+  }
+  const titlesOf = (ev) => (ev && Array.isArray(ev.titles) ? ev.titles.map(titleById).filter(Boolean) : []);
+  const titlesOn = () => !!window.LLTitles;
+  const titleMemories = (id) => S.data.events.filter((e) => Array.isArray(e.titles) && e.titles.includes(id));
+  const findTitle = (rec) => (S.data.titles || []).find((t) => LLTitles.sameTitle(t, rec)) || null;
+  // Every record no memory holds any more goes, as part of the step that removed its last memory.
+  function dropLoneTitles() {
+    if (!Array.isArray(S.data.titles) || !S.data.titles.length) return;
+    const used = new Set(S.data.events.flatMap((e) => e.titles || []));
+    if (S.data.titles.some((t) => !used.has(t.id))) S.data.titles = S.data.titles.filter((t) => used.has(t.id));
+  }
+  function pruneTitles(ids) {
+    const used = new Set(S.data.events.flatMap((e) => e.titles || []));
+    const gone = new Set(ids.filter((id) => !used.has(id)));
+    if (gone.size) S.data.titles = (S.data.titles || []).filter((t) => !gone.has(t.id));
+  }
+
+  // One line icon per kind (a film frame, a screen, a game controller), used where there's no cover.
+  const KIND_ICON = {
+    movie: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3.5" width="16" height="17" rx="2"/><path d="M8 3.5v17M16 3.5v17M4 8h4M4 12h4M4 16h4M16 8h4M16 12h4M16 16h4"/></svg>',
+    series: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8.5 20.5h7M12 17v3.5"/></svg>',
+    game: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7h9a4.5 4.5 0 0 1 4.4 5.5l-.8 3.6a2.4 2.4 0 0 1-4.1 1.1L14 15h-4l-2 2.2a2.4 2.4 0 0 1-4.1-1.1l-.8-3.6A4.5 4.5 0 0 1 7.5 7Z"/><path d="M8 10v3M6.5 11.5h3"/><circle cx="15.5" cy="10.5" r=".6"/><circle cx="17" cy="12.5" r=".6"/></svg>',
+  };
+  // A poster (movies, series) or a picture from the game, while online; the kind's icon otherwise.
+  function titleCover(t, size = 'm') {
+    const src = window.LLTitles ? LLTitles.coverOf(t.cover) : '';
+    const img = src && navigator.onLine !== false ? `<img alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${esc(src)}">` : '';
+    return `<span class="t-cover ${size} k-${t.kind}${img ? '' : ' none'}">${KIND_ICON[t.kind] || KIND_ICON.movie}${img}</span>`;
+  }
+  // One saved movie, series or game: cover, title, kind · years · who made it · length, and a link to its page.
+  function titleLine(t, { remove = null, size = 's' } = {}) {
+    const link = LLTitles.linkOf(t.link);
+    const site = LLTitles.siteName(t);
+    return `<div class="song-main title-main">${titleCover(t, size)}
+      <span class="song-txt"><b dir="auto" title="${esc(t.original ? `${t.title} (${t.original})` : t.title)}">${esc(t.title)}</b><span class="song-meta" dir="auto">${songMeta(LLTitles.metaParts(t))}</span></span>
+      ${link ? `<a class="song-open" href="${esc(link)}" target="_blank" rel="noopener noreferrer" title="Open on ${site}">Open on ${site}</a>` : ''}
+      ${remove != null ? `<button type="button" class="x small" data-title-remove="${remove}" aria-label="Remove ${esc(t.title)}" title="Remove">×</button>` : ''}</div>`;
+  }
+  // The card's and day sheet's lines.
+  function titlesBlock(ev, cls) {
+    const list = titlesOf(ev);
+    return list.length ? `<ul class="song-lines ${cls}" aria-label="Watched and played">${list.map((t) => `<li>${titleLine(t)}</li>`).join('')}</ul>` : '';
+  }
+  const TITLE_CREDIT = 'Movies and series from <a href="https://www.themoviedb.org" target="_blank" rel="noopener noreferrer">TMDB</a>, games from <a href="https://rawg.io" target="_blank" rel="noopener noreferrer">RAWG</a>. This product uses the TMDB API but is not endorsed or certified by TMDB.';
+
+  // ---- Search keys: each person's own, kept by the server, never in the timeline or backups ----
+  const TK = { known: null }; // { tmdb, rawg }: which keys are set, once asked
+  async function titleKeys(fresh) {
+    if (TK.known && !fresh) return TK.known;
+    try {
+      TK.known = await LLTitles.keys();
+    } catch {
+      TK.known = TK.known || null;
+    }
+    return TK.known;
+  }
+  const KEY_STEPS = {
+    tmdb: { name: 'TMDB', what: 'movies and series', steps: ['Make a free account at <a href="https://www.themoviedb.org/signup" target="_blank" rel="noopener noreferrer">themoviedb.org</a>.', 'Open <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener noreferrer">Settings → API</a> and ask for a key (personal use).', 'Copy the <b>API Key</b> and paste it here.'] },
+    rawg: { name: 'RAWG', what: 'games', steps: ['Make a free account at <a href="https://rawg.io/signup" target="_blank" rel="noopener noreferrer">rawg.io</a>.', 'Open <a href="https://rawg.io/apidocs" target="_blank" rel="noopener noreferrer">rawg.io/apidocs</a> and choose <b>Get API key</b>.', 'Copy the key and paste it here.'] },
+  };
+  // Both keys' parts: how to get one, a box to paste it, Save, and Remove once it's set.
+  const tkPart = (s, known) => `<section class="tk-part" data-tk="${s}">
+      <h3>${KEY_STEPS[s].name} <span class="tk-what">for ${KEY_STEPS[s].what}</span> <span class="tk-state${known[s] ? ' on' : ''}">${known[s] ? 'Key saved' : 'No key yet'}</span></h3>
+      <ol>${KEY_STEPS[s].steps.map((x) => `<li>${x}</li>`).join('')}</ol>
+      <div class="tk-row"><input type="text" data-tk-key data-no-apply autocomplete="off" spellcheck="false" maxlength="1200" aria-label="${KEY_STEPS[s].name} key" placeholder="${known[s] ? 'Paste a new key to replace it' : `Paste your ${KEY_STEPS[s].name} key`}">
+        <button type="button" class="btn small primary" data-tk-save>Save</button>${known[s] ? '<button type="button" class="btn small ghost" data-tk-remove>Remove</button>' : ''}</div>
+      <p class="tk-msg" data-tk-msg role="status" aria-live="polite"></p>
+    </section>`;
+  const TK_PRIVATE = 'Your keys stay on this computer. They’re never saved in your timeline or your backups. Only the words you type are sent with them.';
+  // Makes the parts inside `root` work: a key is checked with its service before it is kept.
+  function mountTitleKeys(root) {
+    const say = (sec, text, bad) => {
+      const m = $('[data-tk-msg]', sec);
+      m.textContent = text;
+      m.classList.toggle('bad', !!bad);
+    };
+    const save = async (sec, key) => {
+      const s = sec.dataset.tk;
+      const btns = $$('button', sec);
+      btns.forEach((b) => (b.disabled = true));
+      say(sec, key ? `Checking the key with ${KEY_STEPS[s].name}…` : 'Removing…');
+      try {
+        TK.known = await LLTitles.setKey(s, key);
+        if (!sec.isConnected) return;
+        const fresh = document.createElement('div');
+        fresh.innerHTML = tkPart(s, TK.known);
+        const now = fresh.firstElementChild;
+        sec.replaceWith(now);
+        say(now, key ? `Saved. ${KEY_STEPS[s].name} accepted your key.` : 'Key removed.');
+        $('[data-tk-key]', now).focus();
+      } catch (e) {
+        if (!sec.isConnected) return;
+        btns.forEach((b) => (b.disabled = false));
+        const name = KEY_STEPS[s].name;
+        say(sec, e.kind === 'key' ? `${name} didn’t accept this key. Check that you copied all of it.` : e.kind === 'slow' ? 'That’s a lot of checks in a short time. Wait a minute, then try again.' : e.kind === 'busy' ? `${name} isn’t answering right now. Try again in a moment.` : e.kind === 'network' || e.kind === 'offline' ? `Couldn’t reach ${name} to check the key. Check your internet connection.` : 'Couldn’t save the key.', true);
+      }
+    };
+    root.addEventListener('click', (e) => {
+      const sec = e.target.closest('[data-tk]');
+      if (!sec) return;
+      if (e.target.closest('[data-tk-save]')) {
+        const key = $('[data-tk-key]', sec).value.trim();
+        if (!key) return say(sec, 'Paste the key first.', true);
+        save(sec, key);
+      } else if (e.target.closest('[data-tk-remove]')) save(sec, '');
+    });
+    root.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target.matches('[data-tk-key]')) {
+        e.preventDefault();
+        e.stopPropagation();
+        $('[data-tk-save]', e.target.closest('[data-tk]')).click();
+      }
+    });
+  }
+  // From Settings: a dialog with both keys.
+  async function openTitleKeys(then) {
+    const known = (await titleKeys(true)) || { tmdb: false, rawg: false };
+    openModal(`<div class="tk">
+        <div class="ml-head"><h2>Search keys</h2><button type="button" class="x" data-close aria-label="Close">×</button></div>
+        <p class="ml-sub">To find movies, series and games for your memories, LifeLine asks TMDB and RAWG. Each needs a free key of your own.</p>
+        ${tkPart('tmdb', known)}${tkPart('rawg', known)}
+        <p class="song-credit"><span>${TK_PRIVATE}</span></p>
+        <div class="tk-btns"><button type="button" class="btn primary" data-close>Done</button></div>
+      </div>`, { cls: 'music-modal tk-modal', onClose: then });
+    const root = $('.tk', modalCard);
+    mountTitleKeys(root);
+    setTimeout(() => { const i = $('[data-tk-key]', root); if (i) i.focus(); }, 0);
+  }
+
+  // ---- The "Watched and played" box in the memory form (mockup B, "one box") ----
+  // Searches movies, series and games at once, 450 ms after typing stops, from 2 letters; the results
+  // come grouped by kind. Enter adds the top result, ↓ moves into the list, a key typed there goes back
+  // to the box. Without keys it says how to get them. `o.add(rec)` and `o.remove(i)` change the form.
+  const TITLE_GROUPS = [['movies', 'Movies'], ['series', 'Series'], ['games', 'Games']];
+  function titleField(host, o) {
+    const PAUSE = 450;
+    host.innerHTML = `<ul class="song-list" data-title-list></ul>
+      <div class="song-search">
+        <div class="song-box"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="m13 13 4 4"/></svg>
+          <input type="search" data-title-q data-no-apply maxlength="200" placeholder="Add a movie, series or game" aria-label="Add a movie, series or game" autocomplete="off" spellcheck="false"></div>
+        <div class="song-status" data-title-status role="status" aria-live="polite"></div>
+        <div class="title-results" data-title-results aria-label="Found"></div>
+        <div data-title-hand></div>
+        <p class="song-credit"><button type="button" class="link-btn" data-title-hand-open>Can’t find it? Add it by hand</button><span>Search by TMDB and RAWG. <button type="button" class="link-btn" data-title-keys>Search keys</button></span></p>
+      </div>`;
+    const q = $('[data-title-q]', host);
+    const listEl = $('[data-title-list]', host);
+    const statusEl = $('[data-title-status]', host);
+    const resultsEl = $('[data-title-results]', host);
+    const handEl = $('[data-title-hand]', host);
+    const canSearch = Store.mode === 'server' && titlesOn();
+    let timer = 0;
+    let tick = 0;
+    let ctrl = null;
+    let seq = 0;
+    let busyAdd = false;
+    let shown = { text: '', rows: [], res: null };
+
+    function setStatus(html, bad) {
+      statusEl.className = `song-status${bad ? ' bad' : ''}`;
+      statusEl.innerHTML = html;
+    }
+    function drawList() {
+      const list = o.titles();
+      listEl.innerHTML = list.map((t, i) => `<li class="song">${titleLine(t, { remove: i })}</li>`).join('');
+      listEl.hidden = !list.length;
+    }
+    const added = (rec) => o.titles().some((t) => LLTitles.sameTitle(t, rec));
+    const asRec = (r) => LLTitles.record(r); // enough to compare (the same ID)
+    function rowHTML(r, i) {
+      const has = added(asRec(r));
+      const parts = [LLTitles.KINDS[r.kind], r.year, r.kind === 'game' ? LLTitles.platformsText(r.platforms) : r.original || ''].filter(Boolean);
+      return `<button type="button" class="song-row" data-pick="${i}"${has ? ' aria-disabled="true"' : ''}>
+          ${titleCover(r, 'm')}
+          <span class="song-txt"><b dir="auto" title="${esc(r.title)}">${esc(r.title)}</b><span class="song-meta" dir="auto">${songMeta(parts)}</span></span>
+          ${has ? '<span class="song-added">Added</span>' : '<span class="song-act"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11"/></svg>Add</span>'}
+        </button>`;
+    }
+    // Under the results: a service with no key, or one that failed, says so (the other's results stay).
+    function notes(res) {
+      const out = [];
+      const missing = res.missing.filter((s) => s === 'tmdb' || s === 'rawg');
+      if (missing.length === 1) out.push(`<p class="title-note">Add a ${KEY_STEPS[missing[0]].name} key to search ${KEY_STEPS[missing[0]].what} too. <button type="button" class="link-btn" data-title-keys>Set it up</button></p>`);
+      for (const s of ['tmdb', 'rawg']) {
+        if (res.failed[s]) out.push(`<p class="title-note bad"><span class="song-warn" aria-hidden="true">!</span>${esc(LLTitles.failText(res.failed[s], s))} ${res.failed[s] === 'key' ? '<button type="button" class="link-btn" data-title-keys>Search keys</button>' : '<button type="button" class="link-btn" data-title-retry>Try again</button>'}</p>`);
+      }
+      return out.join('');
+    }
+    function drawResults() {
+      const res = shown.res;
+      if (!res) {
+        resultsEl.innerHTML = '';
+        resultsEl.hidden = true;
+        return;
+      }
+      let i = 0;
+      const groups = TITLE_GROUPS.filter(([k]) => res[k].length).map(([k, name]) => `<div class="title-group" role="group" aria-label="${name}"><h4>${name}</h4><ul>${res[k].map((r) => `<li>${rowHTML(r, i++)}</li>`).join('')}</ul></div>`).join('');
+      resultsEl.innerHTML = groups + notes(res);
+      resultsEl.hidden = !resultsEl.innerHTML;
+    }
+    const stopCountdown = () => { clearInterval(tick); tick = 0; };
+    function countdown(st) {
+      stopCountdown();
+      let left = Math.ceil(st.retryIn / 1000);
+      const say = () => setStatus(`<span class="spin" aria-hidden="true"></span>${esc(LLTitles.waitText(left))}`);
+      say();
+      tick = setInterval(() => { left = Math.max(0, left - 1); say(); if (!left) stopCountdown(); }, 1000);
+    }
+    function abort() {
+      if (ctrl) ctrl.abort();
+      ctrl = null;
+      stopCountdown();
+    }
+    const clearShown = () => { shown = { text: '', rows: [], res: null }; resultsEl.classList.remove('stale'); drawResults(); };
+    const foundText = () => `${plural(shown.rows.length, 'result', 'results')}. Press Enter to add the first, or ↓ to choose.`;
+    const noKeysText = 'Searching for movies, series and games needs two free keys, one from TMDB and one from RAWG. <button type="button" class="link-btn" data-title-keys>Set up search</button>';
+    async function run(text) {
+      if (text === shown.text && shown.res) {
+        if (ctrl) { abort(); seq++; setStatus(shown.rows.length ? foundText() : ''); }
+        resultsEl.classList.remove('stale');
+        return;
+      }
+      abort();
+      const my = ++seq;
+      const known = await titleKeys();
+      if (my !== seq || !host.isConnected) return;
+      if (known && !known.tmdb && !known.rawg) {
+        clearShown();
+        setStatus(noKeysText);
+        return;
+      }
+      ctrl = new AbortController();
+      setStatus('<span class="spin" aria-hidden="true"></span>Searching…');
+      try {
+        const res = await LLTitles.search(text, { signal: ctrl.signal, onStatus: (st) => { if (my === seq) countdown(st); } });
+        if (my !== seq || !host.isConnected) return;
+        ctrl = null;
+        stopCountdown();
+        if (res.missing.length === 2) {
+          TK.known = { tmdb: false, rawg: false };
+          clearShown();
+          setStatus(noKeysText);
+          return;
+        }
+        shown = { text, res, rows: TITLE_GROUPS.flatMap(([k]) => res[k]) };
+        resultsEl.classList.remove('stale');
+        drawResults();
+        const failedAll = ['tmdb', 'rawg'].every((s) => res.failed[s] || res.missing.includes(s));
+        if (shown.rows.length) setStatus(foundText());
+        else if (failedAll) setStatus('');
+        else setStatus(`Nothing found for “${esc(text)}”. <button type="button" class="link-btn" data-title-hand-open>Add it by hand</button>`);
+      } catch (e) {
+        if (e.name === 'AbortError' || my !== seq || !host.isConnected) return;
+        stopCountdown();
+        clearShown(); // a failed search never shows as an empty or old list
+        setStatus(`<span class="song-warn" aria-hidden="true">!</span>${esc(LLTitles.failText(e.kind))} <button type="button" class="link-btn" data-title-retry>Try again</button> <button type="button" class="link-btn" data-title-hand-open>Add it by hand</button>`, true);
+      }
+    }
+    function reset(msg) {
+      abort();
+      seq++;
+      clearTimeout(timer);
+      q.value = '';
+      clearShown();
+      setStatus(msg || '');
+    }
+    // A movie or series gets TMDB's details first (director, length, seasons): a moment, then it's added.
+    async function pick(i) {
+      if (busyAdd || q.value.trim() !== shown.text) return;
+      const r = shown.rows[i];
+      if (!r || added(asRec(r))) return;
+      busyAdd = true;
+      const my = seq;
+      let d = {};
+      if (r.kind !== 'game') {
+        setStatus('<span class="spin" aria-hidden="true"></span>Adding…');
+        d = await LLTitles.details(r.kind, r.id);
+      }
+      busyAdd = false;
+      if (!host.isConnected || my !== seq) return;
+      const rec = LLTitles.record(r, d);
+      if (!o.add(rec)) return setStatus(foundText());
+      reset(`Added “${esc(rec.title)}”.`);
+      q.focus();
+    }
+    function byHand() {
+      abort();
+      seq++;
+      clearTimeout(timer);
+      handEl.innerHTML = `<div class="song-hand" role="group" aria-label="Add by hand">
+          <p class="hint">Add it as you know it.</p>
+          <label class="field"><span>Title</span><input type="text" data-hand-title data-no-apply maxlength="200" autocomplete="off"></label>
+          <div class="hand-pair"><label class="field"><span>It’s a</span><select data-hand-kind data-no-apply>${Object.entries(LLTitles.KINDS).map(([k, n]) => `<option value="${k}">${n.toLowerCase()}</option>`).join('')}</select></label>
+          <label class="field"><span>Year <em>(optional)</em></span><input type="text" inputmode="numeric" data-hand-year data-no-apply maxlength="4" autocomplete="off"></label></div>
+          <p class="form-err" data-hand-err hidden></p>
+          <div class="song-hand-btns"><button type="button" class="btn small primary" data-hand-add>Add</button><button type="button" class="btn small ghost" data-hand-cancel>Cancel</button></div>
+        </div>`;
+      const t = $('[data-hand-title]', handEl);
+      t.value = q.value.trim();
+      t.focus();
+      t.select();
+    }
+    function closeHand(focus) {
+      handEl.innerHTML = '';
+      if (focus) q.focus();
+    }
+    // The keys, set up right here in the form (a dialog would close the form).
+    async function keysHere() {
+      abort();
+      seq++;
+      clearTimeout(timer);
+      const known = (await titleKeys(true)) || { tmdb: false, rawg: false };
+      if (!host.isConnected) return;
+      handEl.innerHTML = `<div class="tk tk-inline" role="group" aria-label="Search keys">
+          <p class="hint">LifeLine asks TMDB (movies and series) and RAWG (games). Each needs a free key of your own.</p>
+          ${tkPart('tmdb', known)}${tkPart('rawg', known)}
+          <p class="song-credit"><span>${TK_PRIVATE}</span></p>
+          <div class="song-hand-btns"><button type="button" class="btn small primary" data-tk-done>Done</button></div>
+        </div>`;
+      mountTitleKeys(handEl.firstElementChild);
+      $('[data-tk-key]', handEl).focus();
+    }
+    function addByHand() {
+      const t = $('[data-hand-title]', handEl);
+      const err = $('[data-hand-err]', handEl);
+      const title = t.value.trim();
+      const year = $('[data-hand-year]', handEl).value.trim();
+      if (!title) {
+        err.textContent = 'Add its title.';
+        err.hidden = false;
+        return t.focus();
+      }
+      if (year && !(/^\d{4}$/.test(year) && +year >= 1850 && +year <= new Date().getFullYear() + 5)) {
+        err.textContent = 'The year needs 4 numbers, like 1997.';
+        err.hidden = false;
+        return $('[data-hand-year]', handEl).focus();
+      }
+      const rec = LLTitles.byHand(title, $('[data-hand-kind]', handEl).value, year);
+      if (!added(rec) && !o.add(rec)) return;
+      closeHand(false);
+      reset(`Added “${esc(rec.title)}”.`);
+      q.focus();
+    }
+    const again = () => {
+      LLTitles._cache.clear();
+      shown = { text: '', rows: [], res: null };
+      const text = q.value.trim();
+      if (text.length >= 2) run(text);
+      else setStatus('');
+    };
+
+    if (!canSearch) {
+      q.disabled = true;
+      q.placeholder = 'Search needs LifeLine’s app or Start LifeLine.cmd';
+    }
+    q.addEventListener('input', () => {
+      clearTimeout(timer);
+      if (handEl.firstChild) closeHand(false);
+      const text = q.value.trim();
+      if (text.length < 2) {
+        abort();
+        seq++;
+        clearShown();
+        setStatus('');
+        return;
+      }
+      if (text !== shown.text) resultsEl.classList.add('stale');
+      timer = setTimeout(() => run(text), PAUSE);
+    });
+    const focusables = () => $$('.song-row', resultsEl);
+    q.addEventListener('keydown', (e) => {
+      const text = q.value.trim();
+      if (e.key === 'Enter') {
+        e.preventDefault(); // never Done: Enter here adds the top result
+        e.stopPropagation();
+        if (e.ctrlKey || e.metaKey) return o.done();
+        if (text.length < 2) return;
+        if (text === shown.text && shown.rows.length) pick(0);
+        else {
+          clearTimeout(timer);
+          run(text);
+        }
+      } else if (e.key === 'ArrowDown' && focusables().length) {
+        e.preventDefault();
+        focusables()[0].focus();
+      } else if (e.key === 'Escape' && q.value) {
+        e.preventDefault();
+        e.stopPropagation(); // clears the box; the next Esc closes the form
+        reset('');
+      }
+    });
+    resultsEl.addEventListener('keydown', (e) => {
+      const all = focusables();
+      const i = all.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        e.stopPropagation();
+        const j = i + (e.key === 'ArrowDown' ? 1 : -1);
+        if (j < 0) q.focus();
+        else if (all[j]) all[j].focus();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        q.focus();
+      } else if (e.key === 'Enter' && i >= 0) {
+        e.preventDefault();
+        e.stopPropagation();
+        all[i].click();
+      } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && e.key !== ' ') {
+        e.stopPropagation(); // typing goes back to the box, never to the app's shortcuts
+        q.focus();
+      }
+    });
+    handEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target.closest('.tk')) return; // the key's own Save
+      if (e.key === 'Enter' && e.target.matches('input')) {
+        e.preventDefault();
+        e.stopPropagation();
+        addByHand();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        closeHand(true);
+      }
+    });
+    host.addEventListener('click', (e) => {
+      const p = e.target.closest('[data-pick]');
+      if (p) {
+        if (p.getAttribute('aria-disabled') !== 'true') pick(Number(p.dataset.pick));
+        return;
+      }
+      const r = e.target.closest('[data-title-remove]');
+      if (r) return o.remove(Number(r.dataset.titleRemove));
+      if (e.target.closest('[data-title-retry]')) {
+        again();
+        q.focus(); // the button goes with the old results: the keyboard stays in the box
+      }
+      else if (e.target.closest('[data-title-keys]')) keysHere();
+      else if (e.target.closest('[data-tk-done]')) {
+        closeHand(true);
+        again();
+      }
+      else if (e.target.closest('[data-title-hand-open]')) byHand();
+      else if (e.target.closest('[data-hand-add]')) addByHand();
+      else if (e.target.closest('[data-hand-cancel]')) closeHand(true);
+    });
+    drawList();
+    drawResults();
+    return {
+      draw: () => { drawList(); if (shown.res) drawResults(); },
+      stop: () => { abort(); clearTimeout(timer); },
+    };
+  }
+
+  // ---- Your library: a reading list beside the timeline (Direction C) ----
+  // Everything attached to memories (movies, series, games and songs), grouped by the chapter of your
+  // life its first memory falls in (else its year; undated last). Picking a row lights up its memories
+  // on the timeline (a 'lib' highlight, like On this day's); a memory's pill brings it into view.
+  // The panel takes the day sheet's slot. Read-only: nothing here saves or adds an Undo step.
+  const libEl = $('#libPanel');
+  const LB = { open: false, kind: 'all', q: '', sel: null, prevFilter: null, opener: null };
+  const LIB_KINDS = [['all', 'All'], ['movie', 'Movies'], ['series', 'Series'], ['game', 'Games'], ['music', 'Music']];
+  function libItems() {
+    const byStart = (a, b) => (a.start ? extent(a).a : Infinity) - (b.start ? extent(b).a : Infinity);
+    const items = [];
+    for (const t of S.data.titles || []) {
+      const evs = titleMemories(t.id).sort(byStart);
+      if (evs.length) items.push({ key: `t:${t.id}`, kind: t.kind, t, evs, find: `${t.title} ${t.original || ''} ${t.by || ''} ${(t.platforms || []).join(' ')}`.toLowerCase() });
+    }
+    for (const s of S.data.songs || []) {
+      const evs = songMemories(s.id).sort(byStart);
+      if (evs.length) items.push({ key: `s:${s.id}`, kind: 'music', s, evs, find: `${s.title} ${s.artist} ${s.album}`.toLowerCase() });
+    }
+    const at = (it) => (it.evs[0].start ? extent(it.evs[0]).a : Infinity);
+    for (const it of items) it.at = at(it);
+    items.sort((a, b) => a.at - b.at || (a.t || a.s).title.localeCompare((b.t || b.s).title));
+    return items;
+  }
+  // The chapter a moment falls in (the latest-starting one that covers it), or null.
+  function libChapter(t) {
+    let best = null;
+    for (const c of S.data.chapters || []) {
+      const e = extent(c);
+      if (t >= e.a && t < e.b && (!best || e.a > extent(best).a)) best = c;
+    }
+    return best;
+  }
+  function libHeading(it) {
+    if (!Number.isFinite(it.at)) return { key: 'undated', title: 'Not placed on your timeline yet', sub: '' };
+    const c = libChapter(it.at);
+    if (c) {
+      const e = extent(c);
+      const y1 = new Date(e.a).getUTCFullYear();
+      const y2 = c.ongoing ? 'now' : new Date(e.b - 1).getUTCFullYear();
+      const a1 = ageAt(e.a);
+      const a2 = c.ongoing ? null : ageAt(e.b - 1);
+      const ages = a1 == null || a1 < 0 ? '' : a2 == null ? ` · from age ${a1}` : a1 === a2 ? ` · age ${a1}` : ` · age ${a1}–${a2}`;
+      return { key: `c:${c.id}`, title: c.name, sub: `${y1 === y2 ? y1 : `${y1}–${y2}`}${ages}`, color: c.color };
+    }
+    const y = new Date(it.at).getUTCFullYear();
+    const age = ageAt(it.at);
+    return { key: `y:${y}`, title: String(y), sub: age != null && age >= 0 ? `age ${age}` : '' };
+  }
+  const libFilter = (it) => ({ type: 'lib', id: it.key, ids: new Set(it.evs.map((e) => e.id)) });
+  function openLibrary() {
+    if (T.on) return; // the tour's card would cover it
+    closePopover();
+    hideTooltip();
+    hideCtx();
+    menu.hidden = true;
+    if (S.sheet) closeDaySheet();
+    if (O.open) closeOnThisDay({ restoreFocus: false });
+    if (!LB.open) {
+      LB.opener = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
+      LB.prevFilter = S.filter && S.filter.type !== 'lib' ? S.filter : null;
+      LB.q = '';
+      LB.sel = null;
+    }
+    LB.open = true;
+    libEl.hidden = false;
+    libEl.innerHTML = `<div class="ds-head lib-head">
+        <div class="lib-title"><h2 id="libTitle">Your library</h2><button type="button" class="x" data-lib-close aria-label="Close Your library" title="Close (Esc)">×</button></div>
+        <div class="lib-kinds" role="group" aria-label="Show">${LIB_KINDS.map(([k, n]) => `<button type="button" class="chip" data-lib-kind="${k}" aria-pressed="${LB.kind === k}">${n}<span data-lib-count="${k}"></span></button>`).join('')}</div>
+        <div class="song-box lib-find"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="m13 13 4 4"/></svg><input type="search" data-lib-q placeholder="Find in your library" aria-label="Find in your library" autocomplete="off" spellcheck="false"></div>
+      </div>
+      <div class="ds-page lib-page" tabindex="-1" data-lib-list></div>
+      <p class="song-credit lib-credit"><span>${TITLE_CREDIT}</span></p>`;
+    renderLibrary();
+    requestRender();
+    // The keyboard goes to the find box (to the page when there's nothing to find yet).
+    setTimeout(() => {
+      if (!LB.open) return;
+      const f = $('[data-lib-q]', libEl);
+      (f && !f.closest('[hidden]') ? f : $('.lib-page', libEl)).focus({ preventScroll: true });
+    }, 0);
+  }
+  function closeLibrary({ restoreFocus = true } = {}) {
+    if (!LB.open) return;
+    const had = libEl.contains(document.activeElement) || document.activeElement === document.body;
+    LB.open = false;
+    LB.sel = null;
+    libEl.hidden = true;
+    libEl.innerHTML = '';
+    if (!S.filter || S.filter.type === 'lib') S.filter = LB.prevFilter;
+    LB.prevFilter = null;
+    renderFilterBar();
+    renderLensBar();
+    requestRender();
+    if (restoreFocus && had) {
+      const back = LB.opener && LB.opener.isConnected && !libEl.contains(LB.opener) && LB.opener.offsetParent !== null ? LB.opener : null;
+      (back || lanesSvg).focus({ preventScroll: true });
+    }
+    LB.opener = null;
+  }
+  function renderLibrary() {
+    if (!LB.open) return;
+    const list = $('[data-lib-list]', libEl);
+    if (!list) return;
+    const all = libItems();
+    for (const [k] of LIB_KINDS) {
+      const n = k === 'all' ? all.length : all.filter((it) => it.kind === k).length;
+      const c = $(`[data-lib-count="${k}"]`, libEl);
+      if (c) c.textContent = n ? ` ${n}` : '';
+    }
+    $$('[data-lib-kind]', libEl).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.libKind === LB.kind)));
+    // A picked row whose memories are gone, or that the step took away, is picked no more.
+    if (LB.sel && !all.some((it) => it.key === LB.sel)) libSelect(null);
+    else if (LB.sel) {
+      const it = all.find((x) => x.key === LB.sel);
+      if (S.filter && S.filter.type === 'lib') S.filter = libFilter(it);
+    }
+    // Nothing yet: the kinds and the find box would do nothing, so they wait until there is something.
+    $('.lib-kinds', libEl).hidden = !all.length;
+    $('.lib-find', libEl).hidden = !all.length;
+    if (!all.length) {
+      list.innerHTML = `<div class="lib-empty"><p class="ds-empty">Nothing in your library yet.</p><p>Open a memory, choose <b>Edit</b>, and add a movie, series or game under <b>Watched and played</b>, or a song under <b>Songs</b>. Everything you add shows here, in the order of your life.</p></div>`;
+      return;
+    }
+    const shownItems = all.filter((it) => (LB.kind === 'all' || it.kind === LB.kind) && (!LB.q || it.find.includes(LB.q) || it.evs.some((e) => e.title.toLowerCase().includes(LB.q))));
+    if (!shownItems.length) {
+      const kindName = (LIB_KINDS.find(([k]) => k === LB.kind) || [])[1];
+      list.innerHTML = `<p class="lib-none">${LB.q ? `Nothing matches “${esc(LB.q)}”.` : `No ${esc(kindName.toLowerCase())} yet.`}</p>`;
+      return;
+    }
+    let html = '';
+    let cur = null;
+    for (const it of shownItems) {
+      const h = libHeading(it);
+      if (!cur || cur.key !== h.key) {
+        if (cur) html += '</ul></section>';
+        cur = h;
+        html += `<section class="lib-group"><h3>${h.color ? `<i style="background:${h.color}"></i>` : ''}<span dir="auto">${esc(h.title)}</span>${h.sub ? `<small>${esc(h.sub)}</small>` : ''}</h3><ul>`;
+      }
+      const x = it.t || it.s;
+      const meta = it.t ? LLTitles.metaParts(it.t) : ['Song', ...songMetaParts(it.s)];
+      const sel = LB.sel === it.key;
+      html += `<li class="lib-item${sel ? ' on' : ''}">
+          <button type="button" class="lib-row" data-lib-item="${esc(it.key)}" aria-pressed="${sel}" title="${sel ? 'Stop lighting up its memories' : 'Light up its memories on your timeline'}">
+            ${it.t ? titleCover(it.t, 's') : songCover(LLSongs.coverOf(it.s.cover), 's')}
+            <span class="song-txt"><b dir="auto">${esc(x.title)}</b><span class="song-meta" dir="auto">${songMeta(meta)}</span></span>
+          </button>
+          <div class="ml-mems">${it.evs.map((e) => `<button type="button" class="ml-mem" data-ev="${e.id}" title="See it on your timeline"><i style="background:${evColor(e)}"></i><span dir="auto">${esc(e.title)}</span><small>${esc(e.start ? whenText(e) : 'Unplaced')}</small></button>`).join('')}</div>
+        </li>`;
+    }
+    list.innerHTML = `${html}</ul></section>`;
+  }
+  // Light up one row's memories (again: off). The panel's highlight gives back the one from before.
+  function libSelect(key) {
+    LB.sel = key;
+    const it = key ? libItems().find((x) => x.key === key) : null;
+    if (!it) LB.sel = null;
+    if (it) S.filter = libFilter(it);
+    else if (S.filter && S.filter.type === 'lib') S.filter = LB.prevFilter;
+    renderFilterBar();
+    renderLensBar();
+    requestRender();
+    return it;
+  }
+  libEl.addEventListener('click', (e) => {
+    if (e.target.closest('[data-lib-close]')) return closeLibrary();
+    const k = e.target.closest('[data-lib-kind]');
+    if (k) {
+      LB.kind = k.dataset.libKind;
+      renderLibrary();
+      return;
+    }
+    const row = e.target.closest('[data-lib-item]');
+    if (row) {
+      const key = row.dataset.libItem;
+      const it = libSelect(LB.sel === key ? null : key);
+      renderLibrary();
+      const again = $(`[data-lib-item="${CSS.escape(key)}"]`, libEl);
+      if (again) again.focus({ preventScroll: true });
+      // The first memory comes into view when none of them is on screen.
+      if (it && it.evs[0].start && !it.evs.some((ev2) => evMark(ev2.id))) glideToDay(it.evs[0]);
+      return;
+    }
+    const m = e.target.closest('[data-ev]');
+    if (m) focusEvent(m.dataset.ev);
+  });
+  libEl.addEventListener('input', (e) => {
+    if (!e.target.matches('[data-lib-q]')) return;
+    LB.q = e.target.value.trim().toLowerCase();
+    renderLibrary();
+  });
+  libEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && e.target.matches('[data-lib-q]') && e.target.value) {
+      e.preventDefault();
+      e.stopPropagation(); // clears the find box; the next Esc closes the panel
+      e.target.value = '';
+      LB.q = '';
+      renderLibrary();
+    }
+  });
+  // After any change (an edit, Undo, a deleted memory): the list as it now is.
+  function refreshLibrary() {
+    if (LB.open) renderLibrary();
+  }
+
   // ═══════════════════════════════════════════════════════════ memory card
   // Videos on the usual card: only an imported memory has them, and an imported day normally opens in
   // the day sheet; one that no longer can (made a period, say) shows its pictures and words here.
@@ -7000,7 +7798,7 @@
     const inPosts = new Set(posts.flatMap((p) => (p.links || []).map((l) => cleanUrl(l && l.url))));
     const ownLinks = (ev.links || []).map((l) => ({ url: cleanUrl(l && l.url), label: String((l && l.label) || '') })).filter((l) => l.url && !inPosts.has(l.url));
     const ownNote = ev.notes && !(window.LLImport && ev.notes === LLImport.mirror(ev)) ? paras(ev.notes) : '';
-    const daySongs = songsBlock(ev, 'ds-songs');
+    const daySongs = songsBlock(ev, 'ds-songs') + titlesBlock(ev, 'ds-songs ds-titles');
     const own = ownNote || ownLinks.length || daySongs ? `<section class="ds-notes"><div class="ds-margin"><p class="ds-kind"><span>Added by you</span></p></div><div class="ds-body">${ownNote}${sheetLinks(ownLinks)}${daySongs}</div></section>` : '';
     // The day's own details (the import's tag, or what you gave the whole day) sit under the date.
     const dayMeta = sheetMeta({ colorId: ev.colorId, people: ev.people, tags: ev.tags, related: ev.related }, ev);
@@ -7076,6 +7874,7 @@
     const ev = eventById(id);
     if (!ev || !sheetEl) return;
     if (O.open && !fromOtd && !(step && O.back)) closeOnThisDay({ restoreFocus: false });
+    if (LB.open) closeLibrary({ restoreFocus: false });
     closePopover();
     hideTooltip();
     S.sheet = id;
@@ -7366,6 +8165,7 @@
           ${imp.tail}
           ${ev.notes ? `<p class="notes" dir="auto">${esc(ev.notes)}</p>` : ''}
           ${songsBlock(ev, 'card-songs')}
+          ${titlesBlock(ev, 'card-songs card-titles')}
           ${rel.length ? `<div class="card-related"><span class="lbl">Linked</span>${rel.map((x) => `<button type="button" data-rel="${x.id}"><i style="background:${evColor(x)}"></i><span>${esc(x.title)}</span><small>${esc(whenText(x))}</small></button>`).join('')}</div>` : ''}
           ${ev.links.length ? `<ul class="card-links">${ev.links.map((l) => `<li><span class="lk-ico">${ICON.link}</span><a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer" title="${esc(l.url)}">${esc(l.label || linkLabel(l.url))}</a></li>`).join('')}</ul>` : ''}
         </div>
@@ -7663,7 +8463,7 @@
     const f = S.filter;
     let html = '';
     // On this day's own highlight has no bar (the panel says what and why); a search over it does.
-    const otd = !!(f && f.type === 'otd');
+    const otd = !!(f && (f.type === 'otd' || f.type === 'lib')); // Your library's highlight is the same
     if (otd && !S.search.trim()) {
       filterBar.hidden = true;
       return;
@@ -7706,11 +8506,11 @@
   filterBar.addEventListener('click', (e) => {
     const b = e.target.closest('[data-fb]');
     if (!b) return;
-    if (b.dataset.fb === 'clear') S.filter && S.filter.type !== 'otd' ? setFilter(null) : clearSearch();
+    if (b.dataset.fb === 'clear') S.filter && S.filter.type !== 'otd' && S.filter.type !== 'lib' ? setFilter(null) : clearSearch();
     else if (b.dataset.fb === 'play') playLife({ filter: S.filter });
     else if (b.dataset.fb === 'fit') {
       // A filter fits to its memories; a search alone fits to the ones it leaves unfaded.
-      const evs = S.data.events.filter((ev) => ev.start && (S.filter && S.filter.type !== 'otd' ? filterHit(ev) : !isDimmed(ev)));
+      const evs = S.data.events.filter((ev) => ev.start && (S.filter && S.filter.type !== 'otd' && S.filter.type !== 'lib' ? filterHit(ev) : !isDimmed(ev)));
       if (!evs.length) return;
       const a = Math.min(...evs.map((ev) => extent(ev).a));
       const z = Math.max(...evs.map((ev) => extent(ev).b));
@@ -8836,6 +9636,7 @@
       otdBackFromSheet();
       return;
     }
+    if (LB.open) closeLibrary({ restoreFocus: false });
     if (!O.open) O.opener = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
     closePopover();
     hideTooltip();
@@ -9948,7 +10749,7 @@
   }
 
   // What leaves the computer: shown in Settings (Your files) and About.
-  const SONG_PRIVACY = 'When you search for a song, only the words you type go to Apple’s song search, and a song’s name, artist and length go to MusicBrainz to find its ISRC.';
+  const SONG_PRIVACY = 'When you search for a song, only the words you type go to Apple’s song search, and a song’s name, artist and length go to MusicBrainz to find its ISRC. When you search for a movie, series or game, only the words you type go to TMDB or RAWG, with your own key.';
   function storageNote() {
     return Store.mode === 'server'
       ? `Everything is saved on this computer as you go, and LifeLine keeps a backup for each of the last 30 days. Your memories are never sent anywhere. ${SONG_PRIVACY}`
@@ -10071,8 +10872,13 @@
           <button type="button" class="btn" data-storage-act="open">Show in File Explorer</button>
           <button type="button" class="link-btn" data-storage-act="change">Move to another folder…</button>
           <button type="button" class="link-btn" data-storage-act="default" hidden>Use the standard folder</button>
-        </div>` : ''}<p class="set-privacy" data-privacy>${storageNote()}</p></div>`;
+        </div>` : ''}<p class="set-privacy" data-privacy>${storageNote()}</p>
+        ${titlesOn() ? '<p class="set-privacy"><button type="button" class="link-btn" data-title-keys-open>Search keys for movies, series and games…</button></p>' : ''}</div>`;
   }
+  // From Settings: the keys dialog, then Settings again.
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('[data-title-keys-open]')) openTitleKeys(() => openSettings());
+  });
   async function fillStorageBox() {
     const box = $('[data-storage]', modalCard);
     if (!box) return;
@@ -11830,6 +12636,10 @@
         closeOnThisDay();
         return;
       }
+      if (LB.open) {
+        closeLibrary();
+        return;
+      }
       if (S.multi.size) {
         setMulti([]);
         return;
@@ -11970,6 +12780,7 @@
     else if (act === 'stats') openStats();
     else if (act === 'music') openMusicLibrary();
     else if (act === 'otd') openOnThisDay();
+    else if (act === 'library') openLibrary();
     else if (act === 'scrub') openScrubFromMenu();
     else if (act === 'map') openMap({});
   });
@@ -12133,6 +12944,7 @@
     if (!pop.hidden) closePopover(); // saves an open form
     if (S.sheet) closeDaySheet(); // the tour's card goes where these sit (and ends On this day waiting behind it)
     closeOnThisDay({ restoreFocus: false });
+    closeLibrary({ restoreFocus: false });
     closeScrub({ restoreFocus: false });
     if (!T.raf) T.raf = requestAnimationFrame(tourFrame);
     tourGo('add');

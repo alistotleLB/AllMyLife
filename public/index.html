@@ -65,6 +65,7 @@
           <button type="button" role="menuitem" data-act="social">Import from social media…</button>
           <button type="button" role="menuitem" data-act="export">Back up…</button>
           <button type="button" role="menuitem" data-act="map">Your map</button>
+          <button type="button" role="menuitem" data-act="library">Your library</button>
           <button type="button" role="menuitem" data-act="music">Your music</button>
           <button type="button" role="menuitem" data-act="stats">Your life in numbers</button>
           <button type="button" role="menuitem" data-act="otd">On this day <kbd>T</kbd></button>
@@ -118,6 +119,7 @@
     </main>
     <aside class="day-sheet" id="daySheet" aria-labelledby="dsDate" hidden></aside>
     <aside class="day-sheet" id="otdPanel" aria-labelledby="otdTitle" hidden></aside>
+    <aside class="day-sheet lib-panel" id="libPanel" aria-labelledby="libTitle" hidden></aside>
     <p class="sr-only" id="otdLive" aria-live="polite"></p>
   </div>
   <section class="fb-drawer fbi" id="fbDrawer" aria-labelledby="fbiTitle" hidden></section>
@@ -167,6 +169,7 @@
   <script src="import.js"></script>
   <script src="platforms.js"></script>
   <script src="songs.js"></script>
+  <script src="titles.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
