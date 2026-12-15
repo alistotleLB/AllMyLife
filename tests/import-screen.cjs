@@ -227,9 +227,58 @@ async function check({ shots = null } = {}) {
     const s6 = await st();
     expect(!s6.open && new Date(s6.view.start).getUTCFullYear() <= 2019 && new Date(s6.view.end).getUTCFullYear() >= 2019 && s6.view.end - s6.view.start < 5 * 365.25 * 864e5, 'Show me did not close the drawer with the imported months in view');
 
+    // Settings → Social media layers: three choices; One layer puts every imported memory on one layer
+    // called Social media, as one Undo step, and Undo puts them back.
+    const fbLay = () => b.ev(`(() => { const D = __lifelineUndo.data(); const evs = D.events.filter((e) => e.source); return { set: D.settings.socialLayers || 'own', layers: D.layers.map((l) => l.name).join('|'), on: [...new Set(evs.map((e) => D.layers.find((l) => l.id === e.layerId).name))].sort().join('|'), n: evs.length, at: evs.map((e) => e.id + '@' + e.layerId).sort().join() }; })()`);
+    const own8 = await fbLay();
+    expect(own8.on === 'Facebook photos|Facebook posts' && own8.layers === 'Events|Facebook posts|Facebook photos', `before One layer: ${JSON.stringify(own8)}`);
+    await b.click('#menuBtn');
+    await b.click('#menu [data-act="settings"]');
+    await b.waitFor(`document.querySelector('[data-social-seg]')`, 3000).catch(() => { throw new Error('Settings has no Social media layers row'); });
+    const segs = await b.ev(`[...document.querySelectorAll('[data-social-seg] [data-v]')].map((x) => x.dataset.v + ':' + x.textContent + ':' + x.getAttribute('aria-checked')).join('|')`);
+    expect(segs === 'own:Own layers:true|shared:Shared layers:false|one:One layer:false', `Settings' Social media layers choices: ${segs}`);
+    const steps8 = await b.ev('__lifelineUndo.steps().past');
+    await b.click('[data-social-seg] [data-v="one"]');
+    const one8 = await fbLay();
+    expect(one8.set === 'one' && one8.on === 'Social media' && one8.layers === 'Events|Social media' && one8.n === own8.n && (await b.ev('__lifelineUndo.steps().past')) === steps8 + 1, `One layer in Settings: ${JSON.stringify(one8)}`);
+    const note8 = await text('[data-social-note]');
+    expect(/^Facebook, Instagram and X share one layer: Social media\. Posts and photos from the same day are one mark\.$/.test(note8) && (await b.ev(`document.querySelector('[data-social-seg] [data-v="one"]').getAttribute('aria-checked')`)) === 'true', `Settings after One layer: “${note8}”`);
+    await b.key('Escape');
+    // The one layer stays marked as such ('shared:all') once saved and opened again.
+    await b.ev('__lifelineUndo.save()');
+    await b.reload();
+    await b.waitFor(`window.__lifelineUndo && __lifelineUndo.data() && document.querySelector('#lanes [data-ev]')`, 8000);
+    const re8 = await b.ev(`(() => { const D = __lifelineUndo.data(); return { set: D.settings.socialLayers, froms: D.layers.map((l) => l.name + ':' + (l.from || '-')).join('|') }; })()`);
+    expect(re8.set === 'one' && re8.froms === 'Events:-|Social media:shared:all' && JSON.stringify(await fbLay()) === JSON.stringify(one8), `the one layer after reopening: ${JSON.stringify(re8)}`);
+    await b.ev('__lifelineUndo.undo(), 1');
+    const back8 = await fbLay();
+    expect(JSON.stringify(back8) === JSON.stringify(own8), `Undo of One layer did not put every memory back: ${JSON.stringify(back8)}`);
+
     // The empty states: everything chosen is already there, then nothing ticked.
+    // (With an Instagram day on the timeline, so the screen offers the Layers choice; taken away below.)
+    await b.ev(`__lifelineUndo.change((d) => { d.events.push({ id: 'ig1', layerId: 'l1', title: 'An Instagram day', start: '2018-02-02', tags: [], photos: [], source: { kind: 'instagram', part: 'posts', day: '2018-02-02' }, posts: [{ id: 'p1', key: 'igp-1', time: '2018-02-02T10:00:00', cat: 'post', title: '', text: 'Hello' }] }); }, 'An Instagram day'), 1`);
     await open();
     await toChoose();
+    // The Layers choice: three radios; the arrows move along them, round at the ends, without
+    // changing the timeline before Import.
+    const lays = () => b.ev(`[...document.querySelectorAll('#fbDrawer [data-fbi^="lay-"]')].map((x) => x.dataset.fbi + ':' + x.textContent + ':' + x.getAttribute('aria-checked') + ':' + x.tabIndex).join('|')`);
+    const lay0 = await lays();
+    expect(/^lay-own:Own layers:true:0\|lay-shared:Shared with [^|:]+:false:-1\|lay-one:One layer:false:-1$/.test(lay0) && (await b.ev(`document.querySelector('#fbDrawer [data-fbi="lay-own"]').closest('[role="radiogroup"]').querySelectorAll('[role="radio"]').length`)) === 3, `the Layers choice: ${lay0}`);
+    await b.ev(`document.querySelector('#fbDrawer [data-fbi="lay-own"]').focus(), 1`);
+    const onNow = () => b.ev(`[document.querySelector('#fbDrawer [data-fbi^="lay-"][aria-checked="true"]').dataset.fbi, document.activeElement.dataset.fbi].join()`);
+    const walk = [];
+    for (const k of ['ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowLeft']) {
+      await b.key(k);
+      walk.push(await onNow());
+    }
+    expect(walk.join('|') === 'lay-shared,lay-shared|lay-one,lay-one|lay-own,lay-own|lay-one,lay-one', `arrow keys on the Layers choice went ${walk.join(' → ')}`);
+    expect(/^On <b>Social media<\/b>\./.test(await b.ev(`document.querySelector('#fbiLayS').innerHTML`)) && (await b.ev(`__lifelineUndo.data().settings.socialLayers || 'own'`)) === 'own' && (await fbLay()).layers === own8.layers, `One layer on the screen: “${await text('#fbiLayS')}” (the timeline must not change before Import)`);
+    await b.click('#fbDrawer [data-fbi="lay-own"]');
+    await b.ev('__lifelineUndo.undo(), 1');
+    expect(!(await b.ev(`__lifelineUndo.data().events.some((e) => e.id === 'ig1')`)), 'Undo did not take the Instagram day away');
+    await b.waitFor(`__lifelineImportScreen.state().calc`, 5000);
+    // The keys above scrolled the drawer down to the Layers choice: back up to the kinds.
+    await b.ev(`(document.querySelector('#fbDrawer .fbi-kind').scrollIntoView({ block: 'center' }), 1)`);
     let s7 = await st();
     expect(s7.calc.posts === 0 && s7.calc.already === def, `a second look should find all ${def} posts already in: ${JSON.stringify(s7.calc)}`);
     // The video that can't be played was remembered by the first import: it isn't offered again, and the
@@ -251,7 +300,10 @@ async function check({ shots = null } = {}) {
     // After an update the files an older version couldn't use are tried again.
     await b.ev(`__lifelineUndo.change((d) => { d.removedImports.failedIn = '0.0.1'; }, 'Older list'), 1`);
     await b.waitFor(`__lifelineImportScreen.state().calc && __lifelineImportScreen.state().calc.failed === 0`, 5000);
-    expect((await st()).calc.media === 1 && !(await b.ev(`document.querySelector('#fbiGo').disabled`)), `a list from another version should not block the video: ${JSON.stringify((await st()).calc)}`);
+    // The video belongs to a post already in (from 1.15.0 a post's pictures come only with the post, not
+    // also as loose photos), so it is offered as that post's missing picture.
+    const c7 = (await st()).calc;
+    expect(c7.videos === 1 && c7.fix === 1 && c7.fixFiles === 1 && c7.media === 0 && !(await b.ev(`document.querySelector('#fbiGo').disabled`)), `a list from another version should not block the video: ${JSON.stringify(c7)}`);
     await b.ev(`__lifelineUndo.change((d) => { d.removedImports.failedIn = ${JSON.stringify(ver)}; }, 'This version'), 1`);
     await b.waitFor(`__lifelineImportScreen.state().calc && __lifelineImportScreen.state().calc.failed === 1`, 5000);
     await b.ev(`(() => { const m = document.querySelector('#fbiToM'); m.value = '2'; m.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);

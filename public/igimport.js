@@ -13,8 +13,8 @@
  *           placeName(lat, lon) → Promise<{ name, lat, lon }> }
  *
  * What is read (everything else, such as messages, comments, likes and followers, is never opened):
- *   content/posts_N, reels, igtv_videos, profile_photos, other_content: posts, on the posts layer
- *   content/stories: stories, on the stories layer (the engine's "media" part)
+ *   content/posts_N, reels, igtv_videos, profile_photos, other_content: posts (with pictures: on the photos layer)
+ *   content/stories: stories, on the photos layer by themselves (the engine's "media" part)
  * as .html or .json, in `your_instagram_activity/content/` (2023), `your_instagram_activity/media/`
  * (later exports) or a top-level `content/` (earlier ones). JSON wins when both are there.
  *
@@ -33,7 +33,7 @@
     Object.freeze({ key: 'profile', label: 'Profile pictures', hint: 'The pictures you used on your profile', default: true }),
   ]);
   const HTML_ZONE = 'America/Los_Angeles';
-  // Pages, by file name (without .html / .json). story: its items go on the stories layer, not as posts.
+  // Pages, by file name (without .html / .json). story: its items go on the photos layer by themselves, not as posts.
   const PAGES = [
     { re: /^posts_(\d+)$/, cat: 'photos', order: 0 },
     { re: /^reels$/, cat: 'reels', order: 1, video: true },

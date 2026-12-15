@@ -2232,6 +2232,10 @@ body.fbi-dragging, body.fbi-dragging * { cursor: ew-resize !important; user-sele
 .ds-subrow { display: flex; align-items: center; gap: 12px; margin-top: 2px; }
 .ds-sub { margin: 0; flex: 1; font-family: var(--serif); font-size: 16px; color: var(--muted); }
 .ds-edit { height: 32px; font-weight: 500; background: transparent; }
+/* The memories that share this date on this layer (one mark on the timeline): a switch between them. */
+.ds-also { margin-top: 10px; max-width: 100%; flex-wrap: wrap; }
+.ds-also button { display: inline-flex; align-items: center; gap: 6px; }
+.ds-also button.on .plat-logo { fill: currentColor; }
 /* The day's own details (the import's tag, or what you gave the whole day), under the date. */
 .ds-daymeta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
 

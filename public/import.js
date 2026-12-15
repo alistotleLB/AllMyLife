@@ -26,14 +26,20 @@
   // one; an imported memory's source.kind says which it came from, so each keeps its own layers and days.
   const PLATFORMS = {
     facebook: { name: 'Facebook', reader: () => window.LLFacebook, layers: { posts: 'Facebook posts', media: 'Facebook photos' } },
-    instagram: { name: 'Instagram', reader: () => window.LLInstagram, layers: { posts: 'Instagram posts', media: 'Instagram stories' } },
-    // X (Twitter) has no stories or albums: every picture belongs to a post, so only the posts layer is made.
+    // Its pictures layer holds the posts with pictures and the stories (it was "Instagram stories" before 1.15.0).
+    instagram: { name: 'Instagram', reader: () => window.LLInstagram, layers: { posts: 'Instagram posts', media: 'Instagram photos' } },
+    // X (Twitter) has no stories or albums: its photos layer holds only the posts with pictures.
     x: { name: 'X', reader: () => window.LLX, layers: { posts: 'X posts', media: 'X photos' } },
   };
-  // With the settings' socialLayers 'shared' (options.shared), every platform's posts and pictures go
-  // on two layers they share; these are their names while shared. Each day stays its own memory per
-  // platform (source.kind), so re-imports and switching back keep working.
-  const SHARED_LAYERS = { posts: 'Social media posts', media: 'Social media photos' };
+  // Names a platform's layer had in older versions: still read as that layer's default name.
+  const OLD_NAMES = { media: ['Instagram stories'] };
+  // The settings' socialLayers (options.shared): 'own' (each platform its two layers), 'shared' (every
+  // platform's posts on one layer and pictures on another) or 'one' (everything on one layer, added in
+  // 1.15.0). These are the shared layers' names; 'all' is the one layer's. Each day stays its own memory
+  // per platform (source.kind), so re-imports and switching back keep working.
+  const SHARED_LAYERS = { posts: 'Social media posts', media: 'Social media photos', all: 'Social media' };
+  // true and 'shared' → 'shared'; 'one' → 'one'; anything else → 'own'.
+  const modeOf = (m) => (m === 'one' ? 'one' : m === true || m === 'shared' ? 'shared' : 'own');
   // New layers' colours. Instagram's: a deep rose for posts and an amber for stories, so the two
   // platforms never share a colour. The photos teal is #1d7f97, 4.6:1 on white, so its small squares
   // still read (the style tile's imported layer). X's: a slate, its own black softened so the
@@ -309,7 +315,7 @@
       layers: { posts: String(layers.posts || pf.layers.posts).slice(0, 60), media: String(layers.media || pf.layers.media).slice(0, 60) },
       tag: String(o.tag ?? pf.name).trim().replace(/^#+/, '').replace(/\s+/g, ' ').slice(0, 40),
       fold: o.fold === true,
-      shared: o.shared === true,
+      shared: modeOf(o.shared),
       version: String(o.version || ''),
       dryRun: !!o.dryRun,
       signal: o.signal || null,
@@ -370,9 +376,11 @@
     }
     if (o.mediaLayer) {
       const albums = o.albums === 'all' ? null : new Set(o.albums);
+      // A picture of a post that comes in goes with its post (Facebook also keeps it in an album).
+      const inPost = new Set(out.posts.flatMap((p) => p.media));
       for (const m of media) {
         // postOnly: a picture that is only part of a post (Instagram's), never on the photos layer by itself.
-        if (!m || m.postOnly || !inRange(m.day) || !kindOn(m) || (m.story && !o.stories)) continue;
+        if (!m || m.postOnly || inPost.has(m.key) || !inRange(m.day) || !kindOn(m) || (m.story && !o.stories)) continue;
         const a = m.album || {};
         if (albums && a.kind !== 'none' && a.key && !albums.has(a.key)) continue; // items in no album always come
         out.media.push(m);
@@ -380,11 +388,19 @@
     }
     return out;
   }
+  // An imported day's memory is one of three: a posts day (source.part 'posts'), the day's posts with
+  // pictures (part 'posts' with pics: true, added in 1.15.0; on the photos layer) or a photos day of
+  // pictures that belong to no post (part 'media'). partOf: the layer part it belongs on.
+  const homeSlot = (src) => (src.part === 'posts' && src.pics === true ? 'pics' : src.part);
+  const partOf = (src) => (src && src.part === 'posts' && src.pics !== true ? 'posts' : 'media');
+  // A post with a picture or a video of its own.
+  const hasPics = (p) => !!p && ((Array.isArray(p.photos) && p.photos.length > 0) || (Array.isArray(p.videos) && p.videos.length > 0));
   // Every Facebook key a stored picture stands for: the same picture can be in a backup twice, under
   // two numbers (uploaded twice, or in two albums), and is stored once.
   const keysOf = (x) => (x ? [x.key, ...(Array.isArray(x.keys) ? x.keys : [])].filter(Boolean) : []);
-  // What the timeline already holds: posts by key, pictures on photos-layer days, and each day's home
-  // memory; and what you removed from imported days (the file's removedImports), never brought back.
+  // What the timeline already holds: posts by key, this platform's pictures (on any of its days), and
+  // each day's home memory by slot (homeSlot); and what you removed from imported days (the file's
+  // removedImports), never brought back.
   // version: this LifeLine's version. Files an import couldn't use (failed) are skipped only when that
   // list was written by the same version: after an update they are tried again, as the new version
   // may read or play what the old one couldn't.
@@ -399,13 +415,13 @@
     const gone = { posts: list(r.posts), media: list(r.media), postMedia: list(r.postMedia), failed: list(String(r.failedIn || '') === String(version || '') ? r.failed : []) };
     for (const ev of Array.isArray(events) ? events : []) {
       const src = ev && ev.source;
-      if (src && src.kind === pk && !homes.has(`${src.part}|${src.day}`)) homes.set(`${src.part}|${src.day}`, ev);
+      if (src && src.kind === pk && !homes.has(`${homeSlot(src)}|${src.day}`)) homes.set(`${homeSlot(src)}|${src.day}`, ev);
       for (const p of (ev && ev.posts) || []) {
         if (!p || !p.key) continue;
         if (!posts.has(p.key)) posts.set(p.key, []);
         posts.get(p.key).push({ ev, post: p });
       }
-      if (src && src.part === 'media' && src.kind === pk) for (const x of [...(ev.photos || []), ...(ev.videos || [])]) for (const k of keysOf(x)) media.add(k);
+      if (src && src.kind === pk) for (const x of [...(ev.photos || []), ...(ev.videos || [])]) for (const k of keysOf(x)) media.add(k);
     }
     return { posts, media, homes, gone };
   }
@@ -418,7 +434,7 @@
     const failed = gone.failed || new Set(); // files an earlier import could never bring in
     const skipped = new Set(); // those left out this time, each counted once
     const byKey = filtered.byKey || new Map();
-    const res = { posts: [], topUp: [], already: 0, removed: 0, media: [], mediaAlready: 0, mediaRemoved: 0, mediaFailed: 0, mediaAbsent: 0, files: new Map(), postDays: new Set(), mediaDays: new Set() };
+    const res = { posts: [], topUp: [], already: 0, removed: 0, media: [], mediaAlready: 0, mediaRemoved: 0, mediaFailed: 0, mediaAbsent: 0, files: new Map(), postDays: new Set(), picDays: new Set(), mediaDays: new Set() };
     // A file the backup names but the chosen folder doesn't hold (only some parts of a download chosen,
     // or an unzip cut short): left out this time and counted, never remembered, so choosing the whole
     // backup later brings it in.
@@ -452,7 +468,8 @@
       if (!hit) {
         res.posts.push(p);
         p.media.forEach((k) => here(k) && need(k));
-        res.postDays.add(p.day);
+        // A post with pictures makes a day on the photos layer (counted with the photos days).
+        (p.media.some((k) => byKey.get(k) && byKey.get(k).path) ? res.picDays : res.postDays).add(p.day);
         continue;
       }
       res.already++;
@@ -487,7 +504,7 @@
     res.mediaFailed = skipped.size;
     res.mediaAbsent = absent.size;
     const files = [...res.files.values()];
-    res.memories = res.postDays.size + res.mediaDays.size;
+    res.memories = res.postDays.size + res.picDays.size + res.mediaDays.size;
     res.photos = files.filter((m) => m.type !== 'video').length;
     res.videos = files.length - res.photos;
     res.bytes = files.reduce((n, m) => n + (Number(m.size) || 0), 0);
@@ -714,7 +731,8 @@
   const PARTS = ['posts', 'media'];
   const low = (s) => String(s || '').trim().toLowerCase();
   // Layer id → how many of a part's imported days each platform has on it (Map(id → { kind: n })),
-  // and how many memories of any kind each layer holds (all).
+  // and how many memories of any kind each layer holds (all). Part 'all': every imported day.
+  // A day of posts with pictures counts as a photos-layer day (partOf).
   function partCounts(data, part) {
     const out = new Map();
     const all = new Map();
@@ -722,7 +740,7 @@
       if (!ev) continue;
       all.set(ev.layerId, (all.get(ev.layerId) || 0) + 1);
       const src = ev.source;
-      if (!src || src.part !== part || !PLATFORMS[src.kind]) continue;
+      if (!src || !PLATFORMS[src.kind] || (part !== 'all' && partOf(src) !== part)) continue;
       if (!out.has(ev.layerId)) out.set(ev.layerId, {});
       const c = out.get(ev.layerId);
       c[src.kind] = (c[src.kind] || 0) + 1;
@@ -735,25 +753,41 @@
     for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] > b[i];
     return false;
   };
-  const defaultNames = (part) => Object.keys(PLATFORMS).map((k) => PLATFORMS[k].layers[part]);
-  // An imported layer says what it was made for: layer.from = '<platform>:<part>' or 'shared:<part>'
-  // (added in 1.10.0; layers from older files, or saved by an older LifeLine, have none).
-  const markOf = (kind, part, shared) => `${shared ? 'shared' : kindOf(kind)}:${part}`;
+  // Every name a platform's layer of this part has or had ('all': both parts).
+  const defaultNames = (part) =>
+    part === 'all' ? [...defaultNames('posts'), ...defaultNames('media')] : [...Object.keys(PLATFORMS).map((k) => PLATFORMS[k].layers[part]), ...(OLD_NAMES[part] || [])];
+  const isDefaultName = (name) => [...defaultNames('all'), ...Object.values(SHARED_LAYERS)].some((n) => low(n) === low(name));
+  // The name an imported layer gets: its platform's, the shared one or the one layer's.
+  const defaultName = (kind, part, mode) => (mode === 'one' ? SHARED_LAYERS.all : mode === 'shared' ? SHARED_LAYERS[part] : platform(kind).layers[part]);
+  // An imported layer says what it was made for: layer.from = '<platform>:<part>', 'shared:<part>' or,
+  // for the one layer, 'shared:all' (added in 1.10.0; layers from older files, or saved by an older
+  // LifeLine, have none).
+  const markOf = (kind, part, mode) => {
+    const m = modeOf(mode);
+    return m === 'one' ? 'shared:all' : `${m === 'shared' ? 'shared' : kindOf(kind)}:${part}`;
+  };
   // The layer a platform's posts (part 'posts') or pictures ('media') go on, or null when one is to be
   // made. First the layer marked for it. Else, among unmarked layers (and, when shared, the platforms'
-  // own layers of that part): shared, the one with the most Facebook days of that part (then the most
-  // of the next platform's); own, the one with the most of this platform's days, which must be most of
-  // what it holds. Else one with the right name. Never a layer marked for something else, so your own
-  // layers and the other platform's stay out of it.
+  // own layers of that part and the one layer; for the one layer, every imported layer): shared or
+  // one, the one with the most Facebook days (then the most of the next platform's); own, the one with
+  // the most of this platform's days, which must be most of what it holds. Else one with the right
+  // name. Never a layer marked for something else, so your own layers and the other platform's stay
+  // out of it.
   function findLayer(data, kind, part, shared) {
+    const mode = modeOf(shared);
     const layers = (data && data.layers) || [];
-    const want = markOf(kind, part, shared);
+    const want = markOf(kind, part, mode);
     const marked = layers.find((l) => l.from === want);
     if (marked) return marked;
-    const counts = partCounts(data, part);
+    const scope = mode === 'one' ? 'all' : part;
+    const counts = partCounts(data, scope);
     const kinds = Object.keys(PLATFORMS);
     const pk = kindOf(kind);
-    const open = (l) => !l.from || (shared && String(l.from).endsWith(`:${part}`) && !String(l.from).startsWith('shared:'));
+    const from = (l) => String(l.from || '');
+    const open = (l) =>
+      !l.from ||
+      (mode === 'one' && /^[a-z]+:(posts|media|all)$/.test(from(l))) ||
+      (mode === 'shared' && ((from(l).endsWith(`:${part}`) && !from(l).startsWith('shared:')) || from(l) === 'shared:all'));
     const others = (l) => {
       const c = counts.get(l.id) || {};
       return kinds.reduce((n, k) => n + (k !== pk ? c[k] || 0 : 0), 0) * 2 > (counts.all.get(l.id) || 0);
@@ -764,7 +798,7 @@
       const c = counts.get(l.id);
       if (!c || !open(l)) continue;
       let score;
-      if (shared) score = kinds.map((k) => c[k] || 0);
+      if (mode !== 'own') score = kinds.map((k) => c[k] || 0);
       else if ((c[pk] || 0) * 2 > (counts.all.get(l.id) || 0)) score = [c[pk]];
       else continue;
       if (!bestScore || better(score, bestScore)) {
@@ -773,93 +807,224 @@
       }
     }
     if (best) return best;
-    const names = shared ? [SHARED_LAYERS[part], ...defaultNames(part)] : [platform(pk).layers[part]];
+    const names = mode === 'one' ? [SHARED_LAYERS.all, SHARED_LAYERS.posts, SHARED_LAYERS.media, ...defaultNames('all')] : mode === 'shared' ? [SHARED_LAYERS[part], ...defaultNames(part)] : [platform(pk).layers[part]];
     for (const n of names) {
-      const hit = layers.find((l) => low(l.name) === low(n) && open(l) && (shared || !others(l)));
+      const hit = layers.find((l) => low(l.name) === low(n) && open(l) && (mode !== 'own' || !others(l)));
       if (hit) return hit;
     }
     return null;
   }
-  // A layer a platform's things land on, named for that: while shared, a layer still called by a
-  // platform's name takes the shared one (a name you gave it yourself stays).
-  const sharedName = (layer, part) => (defaultNames(part).some((n) => low(n) === low(layer.name)) ? SHARED_LAYERS[part] : layer.name);
+  // A layer a platform's things land on, named for that: a layer still called by a platform's or a
+  // shared name takes the name it has in this mode (a name you gave it yourself stays).
+  const nameFor = (layer, kind, part, mode) => (isDefaultName(layer.name) ? defaultName(kind, part, modeOf(mode)) : layer.name);
   function newLayer(kind, part, shared, uid, name) {
-    const posts = part === 'posts';
-    const color = LAYER_COLORS[shared ? 'facebook' : kindOf(kind)] || LAYER_COLORS.facebook;
-    return { id: uid(), name: name || (shared ? SHARED_LAYERS[part] : platform(kind).layers[part]), icon: posts ? '💬' : '📷', glyph: posts ? '' : 'camera', color: color[part], kind: 'moment', places: '', size: 32, hidden: false, folded: false, locked: false, from: markOf(kind, part, shared) };
+    const mode = modeOf(shared);
+    const posts = part === 'posts' || mode === 'one';
+    const color = LAYER_COLORS[mode === 'own' ? kindOf(kind) : 'facebook'] || LAYER_COLORS.facebook;
+    return { id: uid(), name: name || defaultName(kind, part, mode), icon: posts ? '💬' : '📷', glyph: posts ? '' : 'camera', color: color[posts ? 'posts' : 'media'], kind: 'moment', places: '', size: 32, hidden: false, folded: false, locked: false, from: markOf(kind, part, mode) };
   }
-  // The names of the two layers an import would use, for the import screen's preview.
+  // The names of the two layers an import would use, for the import screen's preview (the same name
+  // twice for the one layer).
   function layerNames(data, kind, shared) {
+    const mode = modeOf(shared);
     const out = {};
     for (const part of PARTS) {
-      const l = findLayer(data, kind, part, shared);
-      out[part] = l ? (shared ? sharedName(l, part) : l.name) : shared ? SHARED_LAYERS[part] : platform(kind).layers[part];
+      const l = findLayer(data, kind, part, mode);
+      out[part] = l ? nameFor(l, kind, part, mode) : defaultName(kind, part, mode);
     }
     return out;
   }
-  // Puts every platform's imported days on shared layers (shared true) or back on their own layers.
-  // Only imported layers take part: a platform's own layer (its mark, or for older files the one
-  // findLayer picks) and the shared one. Shared: each platform's days on its own layer move to the
-  // shared one (Facebook's, renamed while it still has a platform's name); an imported layer left empty
-  // goes. Own: on the shared layer, the first platform there (Facebook) stays, renamed back; the others
-  // move to their own layer (marked, or unmarked with its name), made just under it when they have
-  // none. Days you put on other layers yourself stay put, and so do your layers.
-  // dry: only counts. Returns { moved: { kind: n }, added, removed, renamed }; data is changed in place.
+  // Puts every platform's imported days on the layers of a mode: own ('own' or false), shared ('shared'
+  // or true) or one layer ('one'). Only imported layers take part (marked, or for older files the one
+  // findLayer picks or one with a platform's or a shared name); days you put on other layers yourself
+  // stay put, and so do your layers. Each place days go to (markOf) takes the layer marked for it, else
+  // the imported layer that holds the most of them (Facebook's first, posts before pictures), renamed
+  // while it has a platform's or shared name, else a new layer made just under it. An imported layer
+  // left empty goes.
+  // dry: only counts (on a copy). Returns { moved: { kind: n }, added, removed, renamed }; data is changed in place.
   function regroup(data, shared, ctx = {}, dry = false) {
+    const mode = modeOf(shared);
+    let seq = 0;
+    const uid = ctx.uid || (() => `regroup-${++seq}`);
+    if (dry) {
+      const copy = {
+        layers: ((data && data.layers) || []).map((l) => ({ ...l })),
+        events: ((data && data.events) || []).map((ev) => (ev ? { layerId: ev.layerId, source: ev.source } : ev)),
+      };
+      return regroup(copy, mode, { uid }, false);
+    }
     const res = { moved: {}, added: 0, removed: 0, renamed: 0 };
     const kinds = Object.keys(PLATFORMS);
-    const move = (ev, layer) => {
-      res.moved[ev.source.kind] = (res.moved[ev.source.kind] || 0) + 1;
-      if (!dry) ev.layerId = layer.id;
+    const homes = new Set(data.layers.filter((l) => l.from || isDefaultName(l.name)));
+    // Shared or one layer: also the layer findLayer picks to share (as 1.14.0 did). Your own layers are
+    // never found by their days here, so a layer you made keeps the days you put on it.
+    if (mode !== 'own') for (const part of mode === 'one' ? ['posts'] : PARTS) {
+      const l = findLayer(data, 'facebook', part, mode);
+      if (l) homes.add(l);
+    }
+    const byId = new Map(data.layers.map((l) => [l.id, l]));
+    // The days that may move, by the place (markOf) they belong to in this mode.
+    const want = new Map();
+    for (const ev of data.events) {
+      const src = ev && ev.source;
+      if (!src || !PLATFORMS[src.kind] || !homes.has(byId.get(ev.layerId))) continue;
+      const to = markOf(src.kind, partOf(src), mode);
+      if (!want.has(to)) want.set(to, []);
+      want.get(to).push(ev);
+    }
+    const order = [];
+    for (const k of mode === 'own' ? kinds : ['facebook']) for (const part of mode === 'one' ? ['all'] : PARTS) order.push({ kind: k, part, to: markOf(k, part === 'all' ? 'posts' : part, mode) });
+    const taken = new Set();
+    const emptied = new Set();
+    for (const { kind, part, to } of order) {
+      const days = want.get(to);
+      if (!days || !days.length) continue;
+      const here = new Map();
+      for (const ev of days) here.set(ev.layerId, (here.get(ev.layerId) || 0) + 1);
+      let target = data.layers.find((l) => l.from === to && !taken.has(l));
+      if (!target) {
+        let n = 0;
+        for (const l of data.layers) if (homes.has(l) && !taken.has(l) && (here.get(l.id) || 0) > n) (target = l), (n = here.get(l.id));
+      }
+      if (!target) {
+        // Just under the layer that holds most of these days.
+        let src = null;
+        let n = 0;
+        for (const l of data.layers) if ((here.get(l.id) || 0) > n) (src = l), (n = here.get(l.id));
+        target = newLayer(kind, part === 'all' ? 'posts' : part, mode, uid);
+        data.layers.splice(src ? data.layers.indexOf(src) + 1 : data.layers.length, 0, target);
+        res.added++;
+      }
+      taken.add(target);
+      const name = nameFor(target, kind, part === 'all' ? 'posts' : part, mode);
+      if (name !== target.name) {
+        res.renamed++;
+        target.name = name;
+      }
+      target.from = to;
+      for (const ev of days) {
+        if (ev.layerId === target.id) continue;
+        emptied.add(byId.get(ev.layerId));
+        res.moved[ev.source.kind] = (res.moved[ev.source.kind] || 0) + 1;
+        ev.layerId = target.id;
+      }
+    }
+    for (const l of emptied) {
+      if (taken.has(l) || data.events.some((ev) => ev && ev.layerId === l.id)) continue;
+      res.removed++;
+      data.layers = data.layers.filter((x) => x !== l);
+    }
+    return res;
+  }
+
+  // Posts with a picture or a video go on the photos layer (from 1.15.0): moves those still on a posts
+  // day (imported before, or one that gained its pictures later) to the same platform's day of posts
+  // with pictures on that date, made on its photos layer when there is none, with their pictures. A
+  // picture the same platform's photos day also holds (Facebook keeps a post's pictures in an album
+  // too) then stays only with its post. A posts day or photos day left with nothing of yours goes.
+  // shared: the mode (as regroup). evs: only these memories (default: all). ctx: { uid(), now() }.
+  // Returns { posts, made, removed, layers }: posts moved, days made, days removed, layers made.
+  function sortPhotoPosts(data, shared, ctx, evs) {
+    const mode = modeOf(shared);
+    const res = { posts: 0, made: 0, removed: 0, layers: 0 };
+    const homes = new Map();
+    for (const ev of data.events) {
+      const src = ev && ev.source;
+      if (!src || !PLATFORMS[src.kind]) continue;
+      const k = `${src.kind}|${homeSlot(src)}|${src.day}`;
+      if (!homes.has(k)) homes.set(k, ev);
+    }
+    const layerOf = new Map();
+    const changed = new Map(); // memory → its words and title before
+    const peek = (ev) => {
+      if (!changed.has(ev)) changed.set(ev, { notes: mirror(ev), title: autoTitle(ev) });
+      return ev;
     };
-    const rename = (layer, name) => {
-      if (layer.name === name) return;
-      res.renamed++;
-      if (!dry) layer.name = name;
-    };
-    const mark = (layer, from) => {
-      if (!dry) layer.from = from;
-    };
-    for (const part of PARTS) {
-      const of = (layer, kind) => data.events.filter((ev) => ev && ev.layerId === layer.id && ev.source && ev.source.part === part && ev.source.kind === kind);
-      const counts = partCounts(data, part);
-      if (shared) {
-        const target = findLayer(data, 'facebook', part, true);
-        if (!target || !counts.get(target.id)) continue; // nothing imported of this part
-        const from = kinds.map((k) => [k, findLayer(data, k, part, false)]);
-        for (const [k, l] of from) {
-          const days = l && l !== target ? of(l, k) : [];
-          if (!days.length) continue;
-          for (const ev of days) move(ev, target);
-          // A dry run moved nothing, so the days it would move are taken off what stays.
-          const left = data.events.filter((ev) => ev && ev.layerId === l.id).length - (dry ? days.length : 0);
-          if (!left && (l.from || defaultNames(part).some((n) => low(n) === low(l.name)))) {
-            res.removed++;
-            if (!dry) data.layers = data.layers.filter((x) => x !== l);
+    const ids = (list) => new Set((list || []).map((x) => x.id));
+    for (const ev of [...(evs || data.events)]) {
+      const src = ev && ev.source;
+      if (!src || !PLATFORMS[src.kind] || homeSlot(src) !== 'posts' || !Array.isArray(ev.posts) || !data.events.includes(ev)) continue;
+      const going = ev.posts.filter(hasPics);
+      if (!going.length) continue;
+      peek(ev);
+      let to = homes.get(`${src.kind}|pics|${src.day}`);
+      if (!to) {
+        let layer = layerOf.get(src.kind) || findLayer(data, src.kind, 'media', mode);
+        if (!layer) {
+          layer = newLayer(src.kind, 'media', mode, ctx.uid);
+          const at = data.layers.findIndex((l) => l.id === ev.layerId);
+          data.layers.splice(at < 0 ? data.layers.length : at + 1, 0, layer);
+          res.layers++;
+        } else {
+          layer.name = nameFor(layer, src.kind, 'media', mode);
+          if (!layer.from) layer.from = markOf(src.kind, 'media', mode);
+        }
+        layerOf.set(src.kind, layer);
+        const now = ctx.now();
+        to = {
+          id: ctx.uid(), layerId: layer.id, title: '', start: ev.start, end: '', ongoing: false, approx: false, locked: false, colorId: null, hex: null, notes: '',
+          photos: [], cover: null, noCover: false, links: [], people: [], tags: Array.isArray(ev.tags) ? ev.tags.slice(0, 1) : [], related: [], place: null, createdAt: now, updatedAt: now,
+          source: { kind: src.kind, part: 'posts', day: src.day, pics: true }, posts: [],
+        };
+        data.events.push(to);
+        homes.set(`${src.kind}|pics|${src.day}`, to);
+        changed.set(to, { notes: '', title: '' });
+        res.made++;
+      } else peek(to);
+      if (!Array.isArray(to.posts)) to.posts = [];
+      const used = new Set(to.posts.map((x) => x.id));
+      const have = { photos: ids(to.photos), videos: ids(to.videos) };
+      for (const p of going) {
+        for (const list of ['photos', 'videos']) {
+          for (const id of p[list] || []) {
+            const x = (ev[list] || []).find((y) => y.id === id);
+            if (!x || have[list].has(id)) continue;
+            (to[list] = to[list] || []).push({ ...x });
+            have[list].add(id);
           }
         }
-        rename(target, sharedName(target, part));
-        mark(target, markOf('', part, true));
-      } else {
-        const src = findLayer(data, 'facebook', part, true);
-        const c = src && counts.get(src.id);
-        if (!c) continue;
-        const here = kinds.filter((k) => c[k]);
-        // The platform that stays: Facebook first, as findLayer ranks them.
-        const keep = here[0];
-        for (const k of here.slice(1)) {
-          const mine = markOf(k, part, false);
-          let own = data.layers.find((l) => l !== src && l.from === mine) ||
-            data.layers.find((l) => l !== src && !l.from && low(l.name) === low(platform(k).layers[part]) && !(counts.get(l.id) && kinds.some((o) => o !== k && counts.get(l.id)[o])));
-          if (!own) {
-            res.added++;
-            own = newLayer(k, part, false, ctx.uid || (() => ''));
-            if (!dry) data.layers.splice(data.layers.indexOf(src) + 1, 0, own);
-          } else mark(own, mine);
-          for (const ev of of(src, k)) move(ev, own);
+        to.posts.push({ ...p, id: freeId('p', used) });
+        res.posts++;
+      }
+      to.posts.sort(byTime);
+      ev.posts = ev.posts.filter((p) => !hasPics(p));
+      // Pictures no post left here points at go with the posts (one you added by hand stays).
+      const kept = { photos: new Set(ev.posts.flatMap((p) => p.photos || [])), videos: new Set(ev.posts.flatMap((p) => p.videos || [])) };
+      const moved = { photos: new Set(going.flatMap((p) => p.photos || [])), videos: new Set(going.flatMap((p) => p.videos || [])) };
+      for (const list of ['photos', 'videos']) if (Array.isArray(ev[list])) ev[list] = ev[list].filter((x) => kept[list].has(x.id) || !moved[list].has(x.id));
+      if (ev.cover && !ids(ev.photos).has(ev.cover)) ev.cover = null;
+      // The same picture on the platform's photos day of that date stays only with its post.
+      const md = homes.get(`${src.kind}|media|${src.day}`);
+      if (md) {
+        for (const list of ['photos', 'videos']) {
+          if (!Array.isArray(md[list])) continue;
+          const dup = md[list].filter((x) => have[list].has(x.id));
+          if (!dup.length) continue;
+          peek(md);
+          for (const x of dup) {
+            // Its keys go with it, so a later import knows the picture is in.
+            const y = to[list].find((z) => z.id === x.id);
+            const keys = [...new Set([...keysOf(y), ...keysOf(x)])].filter((k) => k !== y.key).slice(0, 20);
+            if (keys.length) y.keys = keys;
+          }
+          md[list] = md[list].filter((x) => !have[list].has(x.id));
         }
-        if (low(src.name) === low(SHARED_LAYERS[part])) rename(src, platform(keep).layers[part]);
-        mark(src, markOf(keep, part, false));
+        if (md.cover && !ids(md.photos).has(md.cover)) md.cover = null;
+      }
+    }
+    const now = changed.size ? ctx.now() : '';
+    for (const [ev, before] of changed) {
+      if (!ev.cover && !ev.noCover && (ev.photos || []).length) ev.cover = ev.photos[0].id;
+      const own = ev.notes && ev.notes !== before.notes;
+      if (!own) ev.notes = mirror(ev);
+      if (!ev.title || ev.title === before.title) ev.title = autoTitle(ev);
+      ev.updatedAt = now;
+      // Nothing left but what the import wrote: the day goes.
+      const empty = !(ev.posts || []).length && !(ev.photos || []).length && !(ev.videos || []).length;
+      const yours = own || (ev.links || []).length || (ev.people || []).length || (ev.songs || []).length || (ev.related || []).length || ev.place || ev.colorId || ev.hex;
+      if (empty && !yours) {
+        data.events = data.events.filter((x) => x !== ev);
+        res.removed++;
       }
     }
     return res;
@@ -881,15 +1046,17 @@
     // The layer this platform's part goes on (findLayer), renamed while shared; or a new one. New
     // layers are open: the timeline draws a crowded imported layer as one row of days or month columns
     // (a "day layer"). They are folded only when asked (fold: true).
-    const layerFor = (part) => {
+    const layerCache = {};
+    const layerFor = (part) => layerCache[part] || (layerCache[part] = findOrMake(part));
+    const findOrMake = (part) => {
       const found = findLayer(data, o.kind, part, o.shared);
       if (found) {
-        if (o.shared) found.name = sharedName(found, part);
+        found.name = nameFor(found, o.kind, part, o.shared);
         // A layer found by its days or name (an older file) is marked from now on.
-        if (!found.from || o.shared) found.from = markOf(o.kind, part, o.shared);
+        if (!found.from || o.shared !== 'own') found.from = markOf(o.kind, part, o.shared);
         return found;
       }
-      const layer = newLayer(o.kind, part, o.shared, ctx.uid, o.shared ? '' : o.layers[part]);
+      const layer = newLayer(o.kind, part, o.shared, ctx.uid, o.shared === 'own' ? o.layers[part] : '');
       layer.folded = o.fold === true;
       data.layers.push(layer);
       return layer;
@@ -904,34 +1071,38 @@
       touched.set(ev, before.get(ev) || { notes: mirror(ev), title: autoTitle(ev) });
       res.extended.days++;
     };
-    const homeOf = (part, day, layer) => {
-      let ev = ex.homes.get(`${part}|${day}`);
+    // slot: 'posts', 'pics' (the day's posts with pictures, on the photos layer) or 'media' (homeSlot).
+    const homeOf = (slot, day, layer) => {
+      let ev = ex.homes.get(`${slot}|${day}`);
       if (ev) return peek(ev);
       ev = {
         id: ctx.uid(), layerId: layer.id, title: '', start: day, end: '', ongoing: false, approx: false, locked: false, colorId: null, hex: null, notes: '',
         photos: [], cover: null, noCover: false, links: [], people: [], tags: o.tag ? [o.tag] : [], related: [], place: null, createdAt: now, updatedAt: now,
-        source: { kind: o.kind, part, day },
+        source: { kind: o.kind, part: slot === 'media' ? 'media' : 'posts', day, ...(slot === 'pics' ? { pics: true } : {}) },
       };
-      if (part === 'posts') ev.posts = [];
+      if (slot !== 'media') ev.posts = [];
       data.events.push(ev);
-      ex.homes.set(`${part}|${day}`, ev);
+      ex.homes.set(`${slot}|${day}`, ev);
       touched.set(ev, { notes: '', title: '' });
-      res.made[part === 'posts' ? 'postDays' : 'mediaDays']++;
+      res.made[slot === 'posts' ? 'postDays' : 'mediaDays']++;
       res.eventIds.push(ev.id);
       return ev;
     };
 
-    // The posts layer.
+    // The posts layer, and on the photos layer the posts with a picture or video that came in.
     const postsByDay = new Map();
     for (const post of [...p.posts].sort(byTime)) {
-      if (!postsByDay.has(post.day)) postsByDay.set(post.day, []);
-      postsByDay.get(post.day).push(post);
+      const slot = post.media.some((k) => stored.has(k)) ? 'pics' : 'posts';
+      const key = `${slot}|${post.day}`;
+      if (!postsByDay.has(key)) postsByDay.set(key, { slot, day: post.day, list: [] });
+      postsByDay.get(key).list.push(post);
     }
     if (postsByDay.size) {
-      const layer = layerFor('posts');
-      res.layerIds.posts = layer.id;
-      for (const [day, list] of postsByDay) {
-        const ev = homeOf('posts', day, layer);
+      for (const { slot, day, list } of postsByDay.values()) {
+        const part = slot === 'pics' ? 'media' : 'posts';
+        const layer = layerFor(part);
+        res.layerIds[part] = layer.id;
+        const ev = homeOf(slot, day, layer);
         if (!ev.posts) ev.posts = [];
         const used = new Set(ev.posts.map((x) => x.id));
         for (const post of list) {
@@ -981,6 +1152,15 @@
       }
     }
 
+    // A post already in that gained its first picture goes to the photos layer too.
+    const grown = [...touched.keys()].filter((ev) => ev.source && homeSlot(ev.source) === 'posts' && (ev.posts || []).some(hasPics));
+    if (grown.length) {
+      const before = new Set(data.events);
+      const moved = sortPhotoPosts(data, o.shared, ctx, grown);
+      for (const ev of data.events) if (!before.has(ev)) (res.made.mediaDays++, res.eventIds.push(ev.id));
+      for (const ev of grown) if (!data.events.includes(ev)) touched.delete(ev);
+      if (moved.posts && !res.layerIds.media) res.layerIds.media = findLayer(data, o.kind, 'media', o.shared)?.id || null;
+    }
     // Words and titles follow the posts only while the person hasn't written their own.
     for (const [ev, before] of touched) {
       if (!ev.cover && !ev.noCover && ev.photos.length) ev.cover = ev.photos[0].id;
@@ -1107,7 +1287,7 @@
 
   window.LLImport = {
     PLATFORMS, platform, kindOf, SHARED_LAYERS,
-    findLayer, layerNames, regroup,
+    findLayer, layerNames, regroup, sortPhotoPosts, modeOf, markOf, partOf, homeSlot, hasPics,
     MAX_JSON, MAX_VIDEO, MAX_PHOTO, MAX_DAY_POSTS, MAX_DAY_VIDEOS,
     folderSource, devSource, memorySource,
     sniff, mediaId, poster, putVideo,

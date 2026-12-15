@@ -24,7 +24,7 @@
  * The files are JavaScript ("window.YTD.tweets.part0 = [ … ]"); only the JSON after "=" is read, never run.
  *
  * Times are written in UTC ("Wed Oct 10 20:19:24 +0000 2018") and turned into this computer's time.
- * Every post goes on the posts layer with its own photos and videos (postOnly): X has no stories.
+ * Every picture belongs to its post (postOnly); a post with pictures goes on the photos layer. X has no stories.
  * A post Facebook or Instagram sent to X (its source names that app) is a kind of its own, "Shared from …".
  */
 'use strict';

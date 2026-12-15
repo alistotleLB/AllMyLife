@@ -176,11 +176,15 @@ async function check({ shots = null } = {}) {
       const ig = data.events.filter((e) => e.source && e.source.kind === 'instagram');
       return { media: f.media.map((m) => m.key), posts: made.layerIds.posts && lay(made.layerIds.posts).name, stories: made.layerIds.media && lay(made.layerIds.media).name,
         colors: [lay(made.layerIds.posts).color, lay(made.layerIds.media).color], fbPosts: fb.posts.length, igDays: ig.length, tags: [...new Set(ig.flatMap((e) => e.tags))],
-        newYear: ig.filter((e) => e.start === '2024-01-01').map((e) => [e.source.part, e.title, (e.posts || []).length, e.photos.length]), profileTitle: (ig.find((e) => e.start === '2017-12-04') || {}).title };
+        newYear: ig.filter((e) => e.start === '2024-01-01').map((e) => [e.source.part, e.title, (e.posts || []).length, e.photos.length, !!e.source.pics]), profileTitle: (ig.find((e) => e.start === '2017-12-04') || {}).title,
+        // Each day: its date, slot (posts, pics or media) and layer.
+        slots: ig.map((e) => e.start + ':' + LLImport.homeSlot(e.source) + ':' + lay(e.layerId).name).sort() };
     })()`);
-    expect(same(built.media, ['igm-18030000000000006', 'igm-18030000000000007']), `only stories go on the stories layer: ${built.media}`);
-    expect(built.posts === 'Instagram posts' && built.stories === 'Instagram stories' && built.colors[0] !== '#5468c4' && built.fbPosts === 1 && same(built.tags, ['Instagram']), `the layers: ${JSON.stringify(built)}`);
-    expect(same(built.newYear, [['posts', 'First swim of the year at Tarkwa Bay.', 1, 2]]) && built.igDays === 7 && built.profileTitle === 'Profile pictures', `the Instagram days: ${JSON.stringify(built)}`);
+    expect(same(built.media, ['igm-18030000000000006', 'igm-18030000000000007']), `only stories go on the photos layer by themselves: ${built.media}`);
+    expect(built.posts === 'Instagram posts' && built.stories === 'Instagram photos' && built.colors[0] !== '#5468c4' && built.fbPosts === 1 && same(built.tags, ['Instagram']), `the layers: ${JSON.stringify(built)}`);
+    expect(same(built.newYear, [['posts', 'First swim of the year at Tarkwa Bay.', 1, 2, true]]) && built.igDays === 7 && built.profileTitle === 'Profile pictures', `the Instagram days: ${JSON.stringify(built)}`);
+    // Posts with a stored picture or video sit on the photos layer; the ferry post (its picture is missing) stays on the posts layer.
+    expect(same(built.slots, ['2017-12-04:pics:Instagram photos', '2023-03-15:posts:Instagram posts', '2023-07-04:pics:Instagram photos', '2023-11-24:pics:Instagram photos', '2024-01-01:pics:Instagram photos', '2024-01-17:media:Instagram photos', '2024-01-19:media:Instagram photos']), `which layer each Instagram day is on: ${JSON.stringify(built.slots)}`);
 
     // ── the engine, shared layers: Instagram on Facebook's layers (renamed), each day still its own; then
     // regroup moves them back to layers of their own, and over again, and a re-import adds nothing.
@@ -204,8 +208,9 @@ async function check({ shots = null } = {}) {
       return { preview, a, back: back.moved.instagram, b2, again: [again.moved.instagram, again.removed], c, re: [re.posts.length, re.media.length] };
     })()`);
     expect(shared.preview.posts === 'Social media posts' && shared.a.layers === 'Events|Social media posts|Social media photos' && shared.a.posts === 'lf' && shared.a.ig === 'Social media photos|Social media posts' && shared.a.fb === 'Social media posts' && shared.a.newYear === 2, `Instagram on shared layers: ${JSON.stringify(shared)}`);
-    expect(shared.back === 5 && shared.b2.layers === 'Events|Facebook posts|Instagram posts|Instagram stories' && shared.b2.ig === 'Instagram posts|Instagram stories' && shared.b2.fb === 'Facebook posts', `back to their own layers: ${JSON.stringify(shared)}`);
-    expect(shared.again[0] === 5 && shared.again[1] === 1 && shared.c.layers === 'Events|Social media posts|Social media photos' && shared.re[0] === 0 && shared.re[1] === 0, `shared again, then a re-import: ${JSON.stringify(shared)}`);
+    // Only the ferry day moves: the shared photos layer holds only Instagram's days, so it stays and is renamed.
+    expect(shared.back === 1 && shared.b2.layers === 'Events|Facebook posts|Instagram posts|Instagram photos' && shared.b2.ig === 'Instagram photos|Instagram posts' && shared.b2.fb === 'Facebook posts', `back to their own layers: ${JSON.stringify(shared)}`);
+    expect(shared.again[0] === 1 && shared.again[1] === 1 && shared.c.layers === 'Events|Social media posts|Social media photos' && shared.re[0] === 0 && shared.re[1] === 0, `shared again, then a re-import: ${JSON.stringify(shared)}`);
 
     // ── the engine, layers you made yourself: switching never takes their days or removes them, one stray
     // day doesn't hide a platform's layer, a layer only named like another platform's isn't used, and
@@ -229,7 +234,45 @@ async function check({ shots = null } = {}) {
       return { a1, a2: show(a), t: show(t), stray: (LLImport.findLayer(stray, 'facebook', 'posts', false) || {}).id, named: String((LLImport.findLayer(named, 'instagram', 'posts', false) || {}).id) };
     })()`);
     expect(own.a1 === 'Social media posts:shared:posts:4|Trips:-:2' && own.a2 === 'Facebook posts:facebook:posts:3|Instagram posts:instagram:posts:1|Trips:-:2', `a layer of your own keeps its days when switching: ${JSON.stringify(own)}`);
-    expect(own.t === 'Facebook posts:facebook:posts:5|Instagram posts:instagram:posts:3|Travel:-:4' && own.stray === 'mf' && own.named === 'undefined', `own layers are found by their days, never yours: ${JSON.stringify(own)}`);
+    expect(own.t === 'Facebook posts:facebook:posts:5|Instagram posts:instagram:posts:3|Travel:-:4', `own layers are found by their days, never yours: ${JSON.stringify(own)}`);
+    expect(own.stray === 'mf' && own.named === 'undefined', `findLayer: a stray day, a layer only named like another platform's: ${JSON.stringify(own)}`);
+
+    // ── the engine, round trip own → one → shared → own with Facebook and Instagram days (posts days, days
+    // of posts with pictures, photos days): each step's layers and counts, nothing lost or doubled, and
+    // a dry run counts exactly what the real run then does.
+    const trip = await b.ev(`(() => {
+      let n = 0;
+      const ctx = { uid: () => 'r' + ++n };
+      const day = (id, layerId, kind, part, pics) => ({ id, layerId, title: id, start: '2020-01-0' + (id.length % 9 + 1), source: { kind, part, day: '2020-01-01', ...(pics ? { pics: true } : {}) } });
+      const data = {
+        layers: [{ id: 'l1', name: 'Events' }, { id: 'fp', name: 'Facebook posts', from: 'facebook:posts' }, { id: 'fm', name: 'Facebook photos', from: 'facebook:media' }, { id: 'ip', name: 'Instagram posts', from: 'instagram:posts' }, { id: 'im', name: 'Instagram photos', from: 'instagram:media' }],
+        events: [{ id: 'mine', layerId: 'l1', title: 'Mine', start: '2020-01-01' },
+          day('f1', 'fp', 'facebook', 'posts'), day('f2', 'fp', 'facebook', 'posts'), day('f3', 'fp', 'facebook', 'posts'),
+          day('fx1', 'fm', 'facebook', 'posts', true), day('fx2', 'fm', 'facebook', 'posts', true), day('fm1', 'fm', 'facebook', 'media'), day('fm2', 'fm', 'facebook', 'media'),
+          day('i1', 'ip', 'instagram', 'posts'), day('i2', 'ip', 'instagram', 'posts'), day('ix1', 'im', 'instagram', 'posts', true), day('im1', 'im', 'instagram', 'media')],
+      };
+      const ids = data.events.map((e) => e.id).sort().join();
+      const show = () => data.layers.map((l) => l.name + ':' + data.events.filter((e) => e.layerId === l.id).length).join('|');
+      // Where each imported day is: its layer's name, by platform and slot.
+      const where = () => [...new Set(data.events.filter((e) => e.source).map((e) => e.source.kind + '.' + LLImport.homeSlot(e.source) + '>' + data.layers.find((l) => l.id === e.layerId).name))].sort().join('|');
+      const steps = [];
+      for (const mode of ['one', 'shared', 'own', 'own']) {
+        const dry = LLImport.regroup(data, mode, ctx, true);
+        const before = show();
+        const dryAgain = show() === before;
+        const real = LLImport.regroup(data, mode, ctx);
+        const names = data.layers.map((l) => l.name);
+        steps.push({ mode, dry: JSON.stringify(dry) === JSON.stringify(real), untouched: dryAgain, real, layers: show(), where: where(), froms: data.layers.map((l) => l.from || '-').join('|'),
+          ok: data.events.map((e) => e.id).sort().join() === ids && data.events.every((e) => data.layers.some((l) => l.id === e.layerId)) && new Set(names).size === names.length && new Set(data.layers.map((l) => l.id)).size === names.length });
+      }
+      return steps;
+    })()`);
+    const [toOne, toShared, toOwn, ownAgain] = trip;
+    expect(trip.every((s) => s.ok && s.dry && s.untouched), `a regroup step lost or doubled a memory or layer, or its dry run differs from the real one: ${JSON.stringify(trip.map((s) => [s.mode, s.ok, s.dry, s.untouched, s.real]))}`);
+    expect(toOne.layers === 'Events:1|Social media:11' && toOne.froms === '-|shared:all' && same(toOne.real.moved, { facebook: 3, instagram: 4 }) && toOne.real.removed === 3 && toOne.real.added === 0, `own → one layer: ${JSON.stringify(toOne)}`);
+    expect(toShared.layers === 'Events:1|Social media posts:5|Social media photos:6' && toShared.where === 'facebook.media>Social media photos|facebook.pics>Social media photos|facebook.posts>Social media posts|instagram.media>Social media photos|instagram.pics>Social media photos|instagram.posts>Social media posts' && same(toShared.real.moved, { facebook: 4, instagram: 2 }) && toShared.real.added === 1 && toShared.real.removed === 0, `one → shared layers: ${JSON.stringify(toShared)}`);
+    expect(toOwn.where === 'facebook.media>Facebook photos|facebook.pics>Facebook photos|facebook.posts>Facebook posts|instagram.media>Instagram photos|instagram.pics>Instagram photos|instagram.posts>Instagram posts' && toOwn.layers.split('|').sort().join('|') === 'Events:1|Facebook photos:4|Facebook posts:3|Instagram photos:2|Instagram posts:2' && same(toOwn.real.moved, { instagram: 4 }) && toOwn.real.added === 2 && toOwn.real.removed === 0, `shared → own layers: ${JSON.stringify(toOwn)}`);
+    expect(same(ownAgain.real.moved, {}) && ownAgain.real.added === 0 && ownAgain.real.removed === 0 && ownAgain.real.renamed === 0 && ownAgain.layers === toOwn.layers, `own layers again changed something: ${JSON.stringify(ownAgain)}`);
 
     // ── the reader: a caption edited on Instagram is the same post, and a date beyond what a date can hold
     // is one undated entry, not an unreadable backup.
@@ -280,16 +323,16 @@ async function check({ shots = null } = {}) {
     expect(same(kinds, ['Photos and videos you posted:true:3', 'Reels and IGTV videos:true:1', 'Profile pictures:true:1', 'Stories:true:2']), `the kinds: ${JSON.stringify(kinds)}`);
     expect(s1.calc.posts === 5 && s1.calc.media === 2 && s1.calc.chosen === 5, `what will be added: ${JSON.stringify(s1.calc)}`);
     const lanes = await text('#lanes');
-    expect(lanes.includes('Instagram posts') && lanes.includes('Instagram stories') && !lanes.includes('Facebook photos'), 'the preview layers are not Instagram posts and Instagram stories');
+    expect(lanes.includes('Instagram posts') && lanes.includes('Instagram photos') && !lanes.includes('Instagram stories') && !lanes.includes('Facebook photos'), 'the preview layers are not Instagram posts and Instagram photos');
     // Layers: own by default; shared shows Facebook's layer under its shared name, and says so.
     const layCheck = async () => ({ on: await b.ev(`[...document.querySelectorAll('#fbDrawer [data-fbi^="lay-"]')].map((x) => x.textContent + ':' + x.getAttribute('aria-checked')).join('|')`), hint: await text('#fbiLayS'), lanes: await text('#lanes') });
     const own0 = await layCheck();
     await shot('ig-03-choose-own');
-    expect(own0.on === 'Own layers:true|Shared with Facebook:false' && /^On Instagram posts and Instagram stories\. Change it any time in Settings\.$/.test(own0.hint), `the layers choice: ${JSON.stringify(own0)}`);
+    expect(own0.on === 'Own layers:true|Shared with Facebook:false|One layer:false' && /^On Instagram posts and Instagram photos\. Change it any time in Settings\.$/.test(own0.hint), `the layers choice: ${JSON.stringify(own0)}`);
     await b.click('#fbDrawer [data-fbi="lay-shared"]');
     const sh0 = await layCheck();
     await shot('ig-04-choose-shared');
-    expect(sh0.on === 'Own layers:false|Shared with Facebook:true' && /^On Social media posts and Social media photos\./.test(sh0.hint) && sh0.lanes.includes('Social media posts') && !sh0.lanes.includes('Instagram stories'), `shared, before importing: ${JSON.stringify(sh0)}`);
+    expect(sh0.on === 'Own layers:false|Shared with Facebook:true|One layer:false' && /^On Social media posts and Social media photos\./.test(sh0.hint) && sh0.lanes.includes('Social media posts') && !sh0.lanes.includes('Instagram photos'), `shared, before importing: ${JSON.stringify(sh0)}`);
     expect((await b.ev(`__lifelineUndo.data().settings.socialLayers || 'own'`)) === 'own' && (await b.ev(`__lifelineUndo.data().layers.map((l) => l.name).join('|')`)) === 'Events|Facebook posts', 'choosing on the screen changed the timeline before Import');
     await b.click('#fbDrawer [data-fbi="lay-own"]');
     // The keyboard: one tab stop, and an arrow picks the other choice without moving the timeline.
@@ -297,9 +340,17 @@ async function check({ shots = null } = {}) {
     await b.ev(`document.querySelector('#fbDrawer [data-fbi="lay-own"]').focus(), 1`);
     await b.key('ArrowRight');
     const kb = await b.ev(`({ on: document.querySelector('#fbDrawer [data-fbi="lay-shared"]').getAttribute('aria-checked'), focus: document.activeElement.dataset.fbi, tabs: [...document.querySelectorAll('#fbDrawer [data-fbi^="lay-"]')].map((x) => x.tabIndex).join(',') })`);
-    expect(kb.on === 'true' && kb.focus === 'lay-shared' && kb.tabs === '-1,0' && (await b.ev(`window.__leak`)) === 0, `arrow keys on the layers choice: ${JSON.stringify(kb)}`);
+    expect(kb.on === 'true' && kb.focus === 'lay-shared' && kb.tabs === '-1,0,-1' && (await b.ev(`window.__leak`)) === 0, `arrow keys on the layers choice: ${JSON.stringify(kb)}`);
+    // The arrows cycle through all three: right to One layer, right again round to Own layers, left back to One layer.
+    const onNow = () => b.ev(`[...document.querySelectorAll('#fbDrawer [data-fbi^="lay-"]')].filter((x) => x.getAttribute('aria-checked') === 'true').map((x) => x.dataset.fbi + (document.activeElement === x ? '*' : '')).join()`);
+    await b.key('ArrowRight');
+    const cyc1 = await onNow();
+    await b.key('ArrowRight');
+    const cyc2 = await onNow();
     await b.key('ArrowLeft');
-    expect((await b.ev(`document.querySelector('#fbDrawer [data-fbi="lay-own"]').getAttribute('aria-checked')`)) === 'true', 'ArrowLeft did not go back to Own layers');
+    const cyc3 = await onNow();
+    await b.key('ArrowRight');
+    expect(cyc1 === 'lay-one*' && cyc2 === 'lay-own*' && cyc3 === 'lay-one*' && (await onNow()) === 'lay-own*' && (await b.ev(`window.__leak`)) === 0, `the arrows through the three layer choices: ${[cyc1, cyc2, cyc3]}`);
     // Stories off: the stories layer stays out; the posts stay.
     await b.click('#fbDrawer .fbi-kind:has(input[value="stories"])');
     const s2 = await st();
@@ -313,14 +364,14 @@ async function check({ shots = null } = {}) {
     // The made-up videos are a few bytes, so they can't be played: counted, never stored.
     expect(done === 'Added 5 posts on 5 days and 4 photos.' && /3 videos can’t be played/.test(await text('#fbiDoneLines')), `Done says “${done}” / “${await text('#fbiDoneLines')}”`);
     const after = await b.ev(`(() => { const D = __lifelineUndo.data(); const ig = D.events.filter((e) => e.source && e.source.kind === 'instagram'); return { days: ig.length, layers: [...new Set(ig.map((e) => D.layers.find((l) => l.id === e.layerId).name))].sort(), fb: D.events.find((e) => e.id === 'f1').posts.length }; })()`);
-    expect(after.days === 6 && same(after.layers, ['Instagram posts', 'Instagram stories']) && after.fb === 1, `after the import: ${JSON.stringify(after)}`);
+    expect(after.days === 6 && same(after.layers, ['Instagram photos', 'Instagram posts']) && after.fb === 1, `after the import: ${JSON.stringify(after)}`);
     await b.click('#fbDrawer [data-fbi="undo"]');
     expect((await b.ev(`__lifelineUndo.data().events.filter((e) => e.source && e.source.kind === 'instagram').length`)) === 0, 'Undo did not take the Instagram import back');
 
     // Settings: Facebook and Instagram on shared layers, and back, each one Undo step.
     await b.ev(`__lifelineUndo.redo()`);
     const lay = () => b.ev(`(() => { const D = __lifelineUndo.data(); const on = (k) => [...new Set(D.events.filter((e) => e.source && e.source.kind === k).map((e) => D.layers.find((l) => l.id === e.layerId).name))].sort().join('|'); return { set: D.settings.socialLayers || 'own', layers: D.layers.map((l) => l.name).join('|'), ig: on('instagram'), fb: on('facebook') }; })()`);
-    const OWN = { set: 'own', layers: 'Events|Facebook posts|Instagram posts|Instagram stories', ig: 'Instagram posts|Instagram stories', fb: 'Facebook posts' };
+    const OWN = { set: 'own', layers: 'Events|Facebook posts|Instagram photos|Instagram posts', ig: 'Instagram photos|Instagram posts', fb: 'Facebook posts' };
     expect(same(await lay(), OWN), `after Redo: ${JSON.stringify(await lay())}`);
     const settings = async (v) => {
       await b.click('#menuBtn');
@@ -329,10 +380,10 @@ async function check({ shots = null } = {}) {
       await b.click(`[data-social-seg] [data-v="${v}"]`);
     };
     await settings('shared');
-    const SHARED = { set: 'shared', layers: 'Events|Social media posts|Social media photos', ig: 'Social media photos|Social media posts', fb: 'Social media posts' };
+    const SHARED = { set: 'shared', layers: 'Events|Social media photos|Social media posts', ig: 'Social media photos|Social media posts', fb: 'Social media posts' };
     expect(same(await lay(), SHARED), `shared in Settings: ${JSON.stringify(await lay())}`);
     await shot('ig-05-settings-shared');
-    expect(/^Facebook, Instagram and X share two layers: Social media posts and Social media photos\.$/.test(await text('[data-social-note]')) && /Moved 5 Instagram memories to the shared layers/.test(await text('#toast')), `Settings' words: ${await text('[data-social-note]')} / ${await text('#toast')}`);
+    expect(/^Facebook, Instagram and X share two layers: Social media posts and Social media photos\.$/.test(await text('[data-social-note]')) && /Moved 1 Facebook memory to the shared layers/.test(await text('#toast')), `Settings' words: ${await text('[data-social-note]')} / ${await text('#toast')}`);
     await b.key('Escape');
     await shot('ig-06-timeline-shared');
     await b.ev(`__lifelineUndo.undo()`);
@@ -340,7 +391,9 @@ async function check({ shots = null } = {}) {
     await b.ev(`__lifelineUndo.redo()`);
     await settings('own');
     const back = await lay();
-    expect(same(back, OWN), `own layers in Settings: ${JSON.stringify(back)}`);
+    // The same layers as before (a new one is made just under the layer it leaves, so the order may differ).
+    const sorted = (x) => ({ ...x, layers: x.layers.split('|').sort().join('|') });
+    expect(same(sorted(back), sorted(OWN)), `own layers in Settings: ${JSON.stringify(back)}`);
     await b.key('Escape');
     await b.ev(`__lifelineUndo.undo()`);
     expect(same(await lay(), SHARED), `Undo of own layers: ${JSON.stringify(await lay())}`);

@@ -4,8 +4,9 @@
  *
  *   node tests/day-layer.cjs        or   npm test -- --only daylayer   (--shots <dir>: the taller layers)
  *
- * Opens the demo life plus about 3,600 made-up imported days (a posts layer and a photos layer,
- * 2009 – 2019) in headless Edge on a temp data folder: each layer is one row; whole life shows month
+ * Opens the demo life plus about 4,400 made-up imported days (a posts layer and a photos layer,
+ * 2009 – 2019, laid out as 1.15.0 lays them out: text posts on the posts layer, posts with pictures and
+ * loose photos on the photos layer) in headless Edge on a temp data folder: each layer is one row; whole life shows month
  * columns (tooltip, click zooms to the month, the Whole life strip draws columns too); a month shows
  * one bead per day (a busy day's number, its label, a video-only day's still, thumbnails on the
  * photos layer); hover gives the day and its counts, click and Enter open the day sheet; search
@@ -42,6 +43,8 @@ function makeDays(o) {
   const photo = (id, k) => ({ id, file: `${o.photo(k)}.jpg`, thumb: `${o.photo(k)}.thumb.jpg`, w: 400, h: 300 });
   const events = [];
   const day = (id, layerId, d, part, extra) => ({ id, layerId, title: '', start: d, end: '', photos: [], links: [], notes: '', tags: ['Facebook'], source: { kind: 'facebook', part, day: d }, ...extra });
+  // A day's posts with pictures (1.15.0): a day of its own on the photos layer, id k<date>.
+  const pics = (id, d, extra) => ({ ...day(id, o.media, d, 'posts', extra), source: { kind: 'facebook', part: 'posts', day: d, pics: true } });
   const t0 = Date.UTC(2009, 3, 1);
   const t1 = Date.UTC(2019, 11, 31);
   // Busier years in the middle, as in the mockup.
@@ -58,8 +61,11 @@ function makeDays(o) {
       for (let j = 0; j < ph; j++) photos.push(photo(`q${tag}${j}`, pi++));
       const posts = [];
       for (let j = 0; j < n; j++) posts.push({ id: `p${j + 1}`, key: '', time: `${d}T${pad(8 + j % 14)}:${pad((j * 7) % 60)}:00`, cat: 'status', title: '', text: `${words[(j + tag.length + Math.floor(t / 864e5)) % words.length]} (${d})` });
-      if (ph) posts[0].photos = photos.map((p) => p.id);
-      events.push(day(`d${tag}`, o.posts, d, 'posts', { posts, photos, cover: photos.length ? photos[0].id : null }));
+      if (ph) {
+        posts[0].photos = photos.map((p) => p.id);
+        events.push(pics(`k${tag}`, d, { posts: [posts[0]], photos, cover: photos[0].id }));
+      }
+      if (posts.length > (ph ? 1 : 0)) events.push(day(`d${tag}`, o.posts, d, 'posts', { posts: ph ? posts.slice(1) : posts }));
     }
     if (rnd() < busy(t) * 0.5) {
       const u = rnd();
@@ -69,20 +75,26 @@ function makeDays(o) {
       events.push(day(`m${tag}`, o.media, d, 'media', { photos, cover: photos[0].id }));
     }
   }
-  // Fixed days the checks look for: a busy Saturday, a day with only a video, a busy photos day.
+  // Fixed days the checks look for: a busy Saturday of text posts with a photos day of its own, a
+  // post with only a video (on the photos layer), a busy photos day. Each alone on its date and layer.
   const at = (id) => events.findIndex((e) => e.id === id);
   const put = (ev) => { const i = at(ev.id); if (i >= 0) events[i] = ev; else events.push(ev); };
+  const drop = (id) => { const i = at(id); if (i >= 0) events.splice(i, 1); };
   const posts18 = [];
   for (let j = 0; j < 18; j++) posts18.push({ id: `p${j + 1}`, key: '', time: `2014-12-13T${pad(8 + Math.floor(j / 2))}:${pad(j * 3)}:00`, cat: 'status', title: '', text: j ? `Packing box ${j}` : 'Goodbye party in Surulere' });
-  const ph3 = [0, 1, 2].map((j) => photo(`q20141213${j}`, j));
-  posts18[1].photos = ph3.map((p) => p.id);
-  put(day('d20141213', o.posts, '2014-12-13', 'posts', { posts: posts18, photos: ph3, cover: ph3[0].id }));
-  put(day('d20141202', o.posts, '2014-12-02', 'posts', {
+  const ph3 = [0, 1, 2].map((j) => photo(`r20141213${j}`, j));
+  put(day('d20141213', o.posts, '2014-12-13', 'posts', { posts: posts18 }));
+  drop('k20141213');
+  put(day('m20141213', o.media, '2014-12-13', 'media', { photos: ph3, cover: ph3[0].id }));
+  drop('d20141202');
+  drop('m20141202');
+  put(pics('k20141202', '2014-12-02', {
     posts: [{ id: 'p1', key: '', time: '2014-12-02T19:20:00', cat: 'photos', title: '', text: '', videos: ['fbdlvid1'] }],
     photos: [], videos: [{ id: 'fbdlvid1', file: 'fbdlvid1.mp4', poster: `${o.poster}.thumb.jpg`, w: 640, h: 360, dur: 21 }],
   }));
   const ph12 = [];
   for (let j = 0; j < 12; j++) ph12.push(photo(`r20141210${j}`, j));
+  drop('k20141210');
   put(day('m20141210', o.media, '2014-12-10', 'media', { photos: ph12, cover: ph12[0].id }));
   events.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
   return events;
@@ -96,7 +108,7 @@ function seed(dir) {
     fs.copyFileSync(JPG, path.join(dir, 'photos', `${n}.thumb.jpg`));
   }
   const demo = JSON.parse(fs.readFileSync(path.join(ROOT, 'demo/demo-timeline.json'), 'utf8'));
-  demo.settings = { ...demo.settings, theme: 'auto', tourDone: true, seenVersion: VERSION };
+  demo.settings = { ...demo.settings, theme: 'auto', tourDone: true, seenVersion: VERSION, photoPosts: true };
   const L = (id, name, color, glyph) => ({ id, name, icon: '', glyph, color, kind: 'moment', places: '', size: 32, hidden: false, folded: false, locked: false });
   demo.layers.push(L('fbp', 'Facebook posts', '#5468c4', ''), L('fbm', 'Facebook photos', '#1d7f97', 'camera'));
   const days = makeDays({ posts: 'fbp', media: 'fbm', photo: (i) => PHOTO_STEMS[i % PHOTO_STEMS.length], poster: 'fbdlposter1' });
@@ -109,7 +121,7 @@ async function check({ log = true, shots = null } = {}) {
   const browser = require('./browser.cjs');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lifeline-daylayer-'));
   const days = seed(dir);
-  expect(days.length >= 3400 && days.length <= 4200, `the made-up backup should hold about 3,600 days; it has ${days.length}`);
+  expect(days.length >= 4100 && days.length <= 4700, `the made-up backup should hold about 4,400 imported days; it has ${days.length}`);
   // What December 2014 holds on the posts layer, worked out here.
   const dec = days.filter((e) => e.layerId === 'fbp' && e.start.startsWith('2014-12'));
   const decPosts = dec.reduce((n, e) => n + e.posts.length, 0);
@@ -148,7 +160,7 @@ async function check({ log = true, shots = null } = {}) {
     expect(mt === `Dec 2014${decPosts} posts on ${dec.length} days`, `hovering December 2014 should say "Dec 2014 · ${decPosts} posts on ${dec.length} days"; it says "${mt}"`);
     await b.hover(await into(`#lanes [data-dl="fbm"][data-dlm="${K}"]`));
     await sleep(150);
-    expect(/^Dec 2014\d+ photos on \d+ days$/.test(await tipText()), `the photos layer's month should count photos: "${await tipText()}"`);
+    expect(/^Dec 2014\d+ photos and 1 video on \d+ days$/.test(await tipText()), `the photos layer's month should count photos: "${await tipText()}"`);
 
     // Search fades the months that don't match.
     const search = (q) => b.ev(`(() => { const i = document.querySelector('#search'); i.value = ${JSON.stringify(q)}; i.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
@@ -170,7 +182,7 @@ async function check({ log = true, shots = null } = {}) {
     expect(view.s, 'the zoomed view should hold the first or last days of December 2014');
     const beads = await b.ev(`(() => {
       const g = document.querySelector('#lanes [data-ev="d20141213"]');
-      const v = document.querySelector('#lanes [data-ev="d20141202"]');
+      const v = document.querySelector('#lanes [data-ev="k20141202"]');
       const r = v && v.querySelector('rect.shape');
       const img = v && v.querySelector('image');
       const labels = [...document.querySelectorAll('#lanes text')].map((t) => t.textContent);
@@ -181,13 +193,13 @@ async function check({ log = true, shots = null } = {}) {
         big: g && +g.querySelector('.shape').getAttribute('r'),
         video: r && [r.getAttribute('width'), r.getAttribute('height')].join('x'), poster: img && img.getAttribute('href'), play: !!(v && v.querySelector('path')),
         label: labels.includes('Sat 13 Dec · 18 posts'),
-        thumbs: document.querySelectorAll('#lanes [data-ev^="m2014"] image').length,
+        thumbs: document.querySelectorAll('#lanes [data-ev^="m2014"] image, #lanes [data-ev^="k2014"] image').length,
         count: m && [...m.querySelectorAll('text')].map((t) => t.textContent).join(),
-        size: [...document.querySelectorAll('#lanes text')].filter((t) => t.closest('[data-ev^="d2"], [data-ev^="m2"]') || / · \d+ (posts|photos)$/.test(t.textContent)).every((t) => +t.getAttribute('font-size') >= 13),
+        size: [...document.querySelectorAll('#lanes text')].filter((t) => t.closest('[data-ev^="d2"], [data-ev^="m2"], [data-ev^="k2"]') || / · \d+ (posts|photos)$/.test(t.textContent)).every((t) => +t.getAttribute('font-size') >= 13),
       };
     })()`);
-    expect(beads.num === '18' && beads.big >= 9.5 && beads.tab === '0' && beads.aria === 'Saturday 13 December 2014, 18 posts, 3 photos, Facebook posts layer', `a busy day should be a large bead with its number, reachable by keyboard: ${JSON.stringify(beads)}`);
-    expect(beads.video === '22x16' && beads.poster === 'photos/fbdlposter1.thumb.jpg' && beads.play, `a day with only a video should be a 22 × 16 still from the video with a play mark: ${JSON.stringify(beads)}`);
+    expect(beads.num === '18' && beads.big >= 9.5 && beads.tab === '0' && beads.aria === 'Saturday 13 December 2014, 18 posts, Facebook posts layer', `a busy day should be a large bead with its number, reachable by keyboard: ${JSON.stringify(beads)}`);
+    expect(beads.video === '22x16' && beads.poster === 'photos/fbdlposter1.thumb.jpg' && beads.play, `a post with only a video (on the photos layer) should be a 22 × 16 still from the video with a play mark: ${JSON.stringify(beads)}`);
     expect(beads.label, 'the busiest day should be labelled "Sat 13 Dec · 18 posts"');
     expect(beads.thumbs >= 10 && beads.count === '12', `the photos layer should show thumbnails, the busy one with its count: ${JSON.stringify(beads)}`);
     expect(beads.size, 'some text on the day layer is under 13 px');
@@ -195,11 +207,11 @@ async function check({ log = true, shots = null } = {}) {
     await b.hover(await into('#lanes [data-ev="d20141213"] .shape'));
     await sleep(150);
     const bt = await tipText();
-    expect(bt === 'Sat 13 Dec 201418 posts, 3 photos', `hovering the busy day should say "Sat 13 Dec 2014 · 18 posts, 3 photos"; it says "${bt}"`);
+    expect(bt === 'Sat 13 Dec 201418 posts', `hovering the busy day should say "Sat 13 Dec 2014 · 18 posts"; it says "${bt}"`);
     // Search fades the days that don't match.
     await search('Goodbye party in Surulere');
     await sleep(400);
-    const fd = await b.ev(`[document.querySelector('#lanes [data-ev="d20141213"]').getAttribute('opacity'), document.querySelector('#lanes [data-ev="d20141202"]').getAttribute('opacity')]`);
+    const fd = await b.ev(`[document.querySelector('#lanes [data-ev="d20141213"]').getAttribute('opacity'), document.querySelector('#lanes [data-ev="k20141202"]').getAttribute('opacity')]`);
     expect(fd[0] === null && fd[1] === '0.16', `searching should fade the other days: ${JSON.stringify(fd)}`);
     await search('');
     await sleep(300);
@@ -211,7 +223,7 @@ async function check({ log = true, shots = null } = {}) {
     await b.ev(`document.querySelector('#daySheet .ds-page').focus(); 1`);
     await b.key('Escape');
     await sleep(250);
-    await b.ev(`document.querySelector('#lanes [data-ev="d20141202"]').focus(); 1`);
+    await b.ev(`document.querySelector('#lanes [data-ev="k20141202"]').focus(); 1`);
     await b.key('Enter');
     await b.waitFor(`!document.querySelector('#daySheet').hidden && document.querySelector('#dsDate').textContent === 'Tuesday 2 December 2014'`, 4000).catch(() => { throw new Error('Enter on a day did not open its day sheet'); });
     await b.ev(`document.querySelector('#daySheet .ds-page').focus(); 1`);
@@ -242,29 +254,29 @@ async function check({ log = true, shots = null } = {}) {
     expect(kv.mode === 'beads' && kv.ppd >= 30, `Enter on a month should zoom to it: ${JSON.stringify(kv)}`);
 
     // ── Taller: dragging the grip under a day layer's name makes it taller and its thumbnails bigger
-    // (one Undo step); a taller posts layer shows each day's photo, and a video's still with its play mark.
+    // (one Undo step), a video's still with its play mark; a taller posts layer shows each day's photo.
     await show(Date.UTC(2014, 11, 1), Date.UTC(2015, 0, 1));
     const grip = await b.ev(`(() => { const r = document.querySelector('#lanes [data-resize="fbm"] .grip').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
     await b.drag(grip, { x: grip.x, y: grip.y + 120 });
     await sleep(300);
     const tallOf = () => b.ev(`(() => {
       const sizes = (sel) => [...document.querySelectorAll(sel)].map((i) => +i.getAttribute('width'));
-      const m = sizes('#lanes [data-ev^="m2014"] image');
-      const v = document.querySelector('#lanes [data-ev="d20141202"]');
+      const m = sizes('#lanes [data-ev^="m2014"] image, #lanes [data-ev^="k2014"] image');
+      const v = document.querySelector('#lanes [data-ev="k20141202"]');
       return { m: __lifelineDayLayer.lanes().find((x) => x.id === 'fbm').h, p: __lifelineDayLayer.lanes().find((x) => x.id === 'fbp').h, max: Math.max(0, ...m), n: m.length,
         posts: sizes('#lanes [data-ev^="d2014"] image').length, busy: !!document.querySelector('#lanes [data-ev="d20141213"] image'),
         video: v && v.querySelector('image') ? +v.querySelector('image').getAttribute('width') : 0, play: !!(v && v.querySelector('path')) };
     })()`);
     const tall = await tallOf();
     if (shots) await b.shot(path.join(shots, 'dl-tall-photos.png'));
-    expect(tall.m >= 170 && tall.m <= 200 && tall.p === 64 && tall.n >= 10 && tall.max > 30, `dragging the photos layer's grip down should make it taller with bigger thumbnails: ${JSON.stringify(tall)}`);
+    expect(tall.m >= 170 && tall.m <= 200 && tall.p === 64 && tall.n >= 10 && tall.max > 30 && tall.video > 22 && tall.play, `dragging the photos layer's grip down should make it taller with bigger thumbnails and a bigger video still: ${JSON.stringify(tall)}`);
     await b.ev(`__lifelineUndo.undo()`);
     expect((await tallOf()).m === 64, 'Undo did not put the photos layer back to its usual height');
     await b.ev(`__lifelineUndo.change((d) => { d.layers.find((l) => l.id === 'fbp').size = 80; }, 'Resize posts')`);
     await sleep(300); // the redraw comes on the next frame
     const tp = await tallOf();
     if (shots) await b.shot(path.join(shots, 'dl-tall-posts.png'));
-    expect(tp.p === 160 && tp.posts >= 3 && tp.busy && tp.video > 22 && tp.play, `a taller posts layer should show each day's photo and a bigger video still: ${JSON.stringify(tp)}`);
+    expect(tp.p === 160 && tp.posts >= 3 && tp.busy, `a taller posts layer should show the photo of each day's photos day: ${JSON.stringify(tp)}`);
     // A posts day without a photo of its own shows the photo of that date's photos day.
     const borrow = await b.ev(`(() => {
       const evs = __lifelineUndo.data().events;

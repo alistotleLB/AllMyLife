@@ -213,7 +213,7 @@ async function check({ shots = null } = {}) {
     expect(same(fixes.old, [true, 0, 0, 1, 0, 'well done', 'Replying to @tunde_b', 'posts', 'and more']), `the older archive's pictures are on X's servers, not missing from the folder: ${JSON.stringify(fixes.old)}`);
     expect(fixes.stopped === 'AbortError', `Cancel after the last file was read: ${fixes.stopped}`);
 
-    // ── the engine: X's own layer, never a Facebook day, no photos layer
+    // ── the engine: X's own layers, never a Facebook day; X's posts with pictures on its photos layer (1.15.0)
     const built = await b.ev(`(async () => {
       const rec = await __x.read();
       const data = JSON.parse(JSON.stringify(__lifelineUndo.data()));
@@ -223,11 +223,14 @@ async function check({ shots = null } = {}) {
       const made = LLImport.build(data, f, stored, { kind: 'x' }, { uid: () => 'u' + ++n, now: () => '2026-12-14T00:00:00Z' });
       const lay = (id) => data.layers.find((l) => l.id === id);
       const xs = data.events.filter((e) => e.source && e.source.kind === 'x');
-      return { cats: [...new Set(f.posts.map((p) => p.cat))].sort(), posts: lay(made.layerIds.posts).name, from: lay(made.layerIds.posts).from, media: made.layerIds.media, layers: data.layers.length, fb: data.events.find((e) => e.id === 'f1').posts.length,
-        days: xs.length, tags: [...new Set(xs.flatMap((e) => e.tags))], newYear: xs.filter((e) => e.start === '2024-01-01').map((e) => [e.source.part, e.title, e.posts.length, e.photos.length]) };
+      return { cats: [...new Set(f.posts.map((p) => p.cat))].sort(), posts: lay(made.layerIds.posts).name, from: lay(made.layerIds.posts).from, media: made.layerIds.media && [lay(made.layerIds.media).name, lay(made.layerIds.media).from, lay(made.layerIds.media).color].join('|'), media0: f.media.length, layers: data.layers.length, fb: data.events.find((e) => e.id === 'f1').posts.length,
+        days: xs.length, tags: [...new Set(xs.flatMap((e) => e.tags))], newYear: xs.filter((e) => e.start === '2024-01-01').map((e) => [e.source.part, e.title, e.posts.length, e.photos.length, !!e.source.pics]),
+        // Days on each layer, and whether a posts-layer day has any picture (it must not) or a photos-layer post lacks one.
+        per: [...new Set(xs.map((e) => lay(e.layerId).name))].sort().map((nm) => nm + ':' + xs.filter((e) => lay(e.layerId).name === nm).length).join('|'),
+        wrong: xs.filter((e) => (LLImport.homeSlot(e.source) === 'posts') === e.posts.some(LLImport.hasPics)).map((e) => e.start) };
     })()`);
-    expect(same(built.cats, ['facebook', 'instagram', 'posts', 'reply']) && built.posts === 'X posts' && built.from === 'x:posts' && !built.media && built.layers === 3 && built.fb === 1, `X's layer, with reposts left out by default: ${JSON.stringify(built)}`);
-    expect(built.days === 9 && same(built.tags, ['X']) && same(built.newYear, [['posts', 'First swim of the year at Tarkwa Bay & it was…', 1, 2]]), `the X days: ${JSON.stringify(built)}`);
+    expect(same(built.cats, ['facebook', 'instagram', 'posts', 'reply']) && built.posts === 'X posts' && built.from === 'x:posts' && built.media === 'X photos|x:media|#5b6b3a' && built.media0 === 0 && built.layers === 4 && built.fb === 1 && !built.wrong.length && built.per === 'X photos:2|X posts:7', `X's layer, with reposts left out by default: ${JSON.stringify(built)}`);
+    expect(built.days === 9 && same(built.tags, ['X']) && same(built.newYear, [['posts', 'First swim of the year at Tarkwa Bay & it was…', 1, 2, true]]), `the X days: ${JSON.stringify(built)}`);
 
     // ── the screen: ⋯ → Import from social media…, then X
     const shot = async (name) => {
@@ -264,9 +267,9 @@ async function check({ shots = null } = {}) {
     await b.click('#fbDrawer .fbi-kind:has(input[value="facebook"])');
     expect((await st()).calc.posts === 8, `Shared from Facebook unticked again: ${JSON.stringify((await st()).calc)}`);
     const lanes = await text('#lanes');
-    expect(lanes.includes('X posts') && !lanes.includes('X photos'), 'the preview layer is not X posts alone');
+    expect(lanes.includes('X posts') && lanes.includes('X photos'), `the preview layers are not X posts and X photos: ${lanes}`);
     const lay0 = await b.ev(`[...document.querySelectorAll('#fbDrawer [data-fbi^="lay-"]')].map((x) => x.textContent + ':' + x.getAttribute('aria-checked')).join('|')`);
-    expect(lay0 === 'Own layers:true|Shared with Facebook:false' && /^On X posts\. Change it any time in Settings\.$/.test(await text('#fbiLayS')), `the layers choice: ${lay0} / ${await text('#fbiLayS')}`);
+    expect(lay0 === 'Own layers:true|Shared with Facebook:false|One layer:false' && /^On X posts and X photos\. Change it any time in Settings\.$/.test(await text('#fbiLayS')), `the layers choice: ${lay0} / ${await text('#fbiLayS')}`);
     await shot('x-03-choose');
 
     // Import, Done, the day sheet, then Undo takes it all back.
@@ -276,7 +279,7 @@ async function check({ shots = null } = {}) {
     expect(done === 'Added 8 posts on 8 days and 2 photos.', `Done says “${done}” / “${await text('#fbiDoneLines')}”`);
     await shot('x-04-done');
     const after = await b.ev(`(() => { const D = __lifelineUndo.data(); const xs = D.events.filter((e) => e.source && e.source.kind === 'x'); return { days: xs.length, layers: [...new Set(xs.map((e) => D.layers.find((l) => l.id === e.layerId).name))], reply: (xs.find((e) => e.start === '2023-03-16') || {}).id }; })()`);
-    expect(after.days === 8 && same(after.layers, ['X posts']), `after the import: ${JSON.stringify(after)}`);
+    expect(after.days === 8 && same(after.layers.sort(), ['X photos', 'X posts']), `after the import: ${JSON.stringify(after)}`);
     const again = await b.ev(`__lifelineImport.run(__x.source(), { kind: 'x', categories: ['posts', 'instagram', 'reply'], dryRun: true })`);
     expect(again.ok && again.plan.memories === 0 && again.plan.posts === 0, `a second import of the same archive would add: ${JSON.stringify(again.plan)}`);
     await b.ev(`document.querySelector('#fbDrawer [data-fbi="close"]')?.click(), 1`);

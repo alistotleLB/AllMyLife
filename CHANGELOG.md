@@ -4,9 +4,10 @@ Version numbers follow MAJOR.MINOR.PATCH. A fix-only release raises the last num
 
 ## 1.15.0 (not released yet)
 
+- Photo posts: posts with photos or videos now sit on the photos layer; text posts stay on the posts layer.
+- One layer: Settings can put all your social media on a single layer, and a day with posts from several platforms is now one mark.
 - Degrees: give an Education memory its degree; it shows under the school's name on your timeline.
 - Layer names: long names use more lines when the layer has room, instead of being cut short.
-- On this day: T now closes it too.
 - Import: a big backup folder shows its files being counted, instead of a pause that looked stuck.
 - General performance and stability improvements.
 

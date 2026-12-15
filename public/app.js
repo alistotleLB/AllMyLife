@@ -374,6 +374,8 @@
     const src = e.source;
     if (src && typeof src === 'object' && fits(/^[a-z]{1,20}$/, src.kind) && (src.part === 'posts' || src.part === 'media') && fits(/^\d{4}-\d\d-\d\d$/, src.day) && cleanD(src.day)) {
       out.source = { kind: src.kind, part: src.part, day: src.day };
+      // A day of posts with pictures, on the photos layer (added in 1.15.0).
+      if (src.part === 'posts' && src.pics === true) out.source.pics = true;
     }
     const postId = idFixer();
     // References point at photos and videos in this same memory, through their (maybe fixed) ids.
@@ -518,7 +520,7 @@
     return {
       app: 'LifeLine',
       version: 3, // 3: memories may hold source, posts and videos (all optional, left out when empty)
-      settings: keepSettings ? { ...keepSettings } : { name: '', birth: '', theme: 'auto', startYear: null, endYear: null },
+      settings: keepSettings ? { ...keepSettings } : { name: '', birth: '', theme: 'auto', startYear: null, endYear: null, photoPosts: true },
       layers: DEFAULT_LAYERS.map((l) => ({ id: uid(), hidden: false, size: SIZE_DEFAULT, ...l })),
       colors: DEFAULT_COLORS.map((c) => ({ id: uid(), ...c })),
       chapters: [],
@@ -534,7 +536,7 @@
   // opening and saving a file never loses them. Known fields are always checked, never copied raw.
   const KNOWN = {
     top: ['app', 'version', 'settings', 'layers', 'colors', 'chapters', 'people', 'events', 'songs', 'removedImports', 'createdAt', 'updatedAt'],
-    settings: ['name', 'birth', 'theme', 'startYear', 'endYear', 'tourDone', 'seenVersion', 'socialLayers'],
+    settings: ['name', 'birth', 'theme', 'startYear', 'endYear', 'tourDone', 'seenVersion', 'socialLayers', 'photoPosts'],
     event: ['id', 'layerId', 'title', 'start', 'end', 'ongoing', 'approx', 'locked', 'colorId', 'hex', 'notes', 'photos', 'cover', 'noCover', 'links', 'people', 'tags', 'related', 'place', 'createdAt', 'updatedAt', 'source', 'posts', 'videos', 'songs', 'degree'],
     song: ['id', 'title', 'versionTitle', 'artist', 'album', 'year', 'length', 'kind', 'ids', 'cover', 'link', 'byHand', 'idsChecked'],
   };
@@ -565,9 +567,11 @@
     if (typeof st.tourDone === 'boolean') out.settings.tourDone = st.tourDone;
     // The last version whose What's new was shown (or skipped on a fresh start).
     if (/^\d+\.\d+\.\d+$/.test(st.seenVersion || '')) out.settings.seenVersion = st.seenVersion;
-    // Imported Facebook and Instagram memories: on layers of their own ('own', also when missing) or
-    // sharing two layers ('shared'). Added in 1.10.0.
-    if (st.socialLayers === 'shared' || st.socialLayers === 'own') out.settings.socialLayers = st.socialLayers;
+    // Imported social media memories: on layers of their own ('own', also when missing), sharing two
+    // layers ('shared'; added in 1.10.0) or all on one ('one'; added in 1.15.0).
+    if (['own', 'shared', 'one'].includes(st.socialLayers)) out.settings.socialLayers = st.socialLayers;
+    // true once imported posts with pictures were moved to the photos layers (1.15.0, movePhotoPosts).
+    if (st.photoPosts === true) out.settings.photoPosts = true;
     keepUnknown(out.settings, st, KNOWN.settings);
     const layerId = idFixer();
     const colorId = idFixer();
@@ -600,9 +604,10 @@
           hidden: !!l.hidden,
           folded: !!l.folded,
           locked: !!l.locked, // its memories can't be dragged
-          // An imported layer: which platform and part it was made for ('facebook:posts', 'shared:media'…).
-          // Added in 1.10.0; a layer without one is found by its days (LLImport.findLayer).
-          ...(/^[a-z]+:(posts|media)$/.test(l.from || '') ? { from: l.from } : {}),
+          // An imported layer: which platform and part it was made for ('facebook:posts', 'shared:media'…,
+          // 'shared:all' for the one layer from 1.15.0). Added in 1.10.0; a layer without one is found by
+          // its days (LLImport.findLayer).
+          ...(/^([a-z]+:(posts|media)|shared:all)$/.test(l.from || '') ? { from: l.from } : {}),
         }));
     }
     if (!out.layers.length) out.layers = freshData().layers;
@@ -1507,7 +1512,7 @@
     const scrollTo = () => {
       S.keepEv = first.id;
       render();
-      const el = lanesSvg.querySelector(`[data-ev="${CSS.escape(first.id)}"]`);
+      const el = evMark(first.id);
       if (!el) return;
       const wr = lanesWrap.getBoundingClientRect();
       const r = el.getBoundingClientRect();
@@ -1865,7 +1870,11 @@
     const layers = new Map();
     const media = new Map(); // a platform's photos day by its date (platform|day), for its posts day
     for (const ev of evs) {
-      if (ev.source && ev.source.part === 'media' && coverOf(ev)) media.set(`${ev.source.kind}|${ev.source.day || ev.start}`, ev);
+      // A photos day first; else the day of posts with pictures (on the photos layer from 1.15.0).
+      if (ev.source && (ev.source.part === 'media' || ev.source.pics === true) && coverOf(ev)) {
+        const k = `${ev.source.kind}|${ev.source.day || ev.start}`;
+        if (ev.source.part === 'media' || !media.has(k)) media.set(k, ev);
+      }
       if (!ev.start || !parseD(ev.start)) continue;
       let L = layers.get(ev.layerId);
       if (!L) layers.set(ev.layerId, (L = { all: 0, days: 0, media: 0, list: [], periods: [], bins: new Map(), maxBin: 0, day: false, photos: false }));
@@ -1876,7 +1885,7 @@
       }
       if (isSheetDay(ev)) {
         L.days++;
-        if (ev.source.part === 'media') L.media++;
+        if (ev.source.part === 'media' || ev.source.pics === true) L.media++;
       }
       const t = extent(ev).mid;
       const c = dayCounts(ev);
@@ -1897,10 +1906,67 @@
       L.day = L.days * 2 > L.all && (L.days === L.all || L.days >= DL_MIXED);
       L.photos = L.media * 2 > L.days;
       L.list.sort((a, b) => a.t - b.t);
+      L.list = dayGroups(L.list);
       for (const b of L.bins.values()) L.maxBin = Math.max(L.maxBin, b.n);
     }
     dlCache = { evs, stamp, layers, media, dim: null };
     return layers;
+  }
+  // Imported days on the same date on one layer (Facebook and Instagram on a shared layer, or a
+  // platform's posts with pictures and its other pictures) are one mark: one entry whose ev is the
+  // first (DAY_ORDER), with evs all of them and their counts added up (c.cover: the one whose picture
+  // shows). Entries in time order; your own memories stay entries of their own.
+  const DAY_KINDS = ['facebook', 'instagram', 'x', 'twitter'];
+  const DAY_SLOTS = ['posts', 'pics', 'media'];
+  const daySlot = (ev) => (ev.source.part === 'media' ? 'media' : ev.source.pics === true ? 'pics' : 'posts');
+  const dayRank = (ev) => (DAY_KINDS.indexOf(ev.source.kind) + 1 || 9) * 10 + DAY_SLOTS.indexOf(daySlot(ev));
+  function dayGroups(list) {
+    const out = [];
+    for (let i = 0; i < list.length; ) {
+      let j = i + 1;
+      const e = list[i];
+      if (isSheetDay(e.ev)) while (j < list.length && list[j].t === e.t && isSheetDay(list[j].ev) && list[j].ev.start === e.ev.start) j++;
+      if (j - i === 1) out.push(e);
+      else {
+        const g = list.slice(i, j).sort((a, b) => dayRank(a.ev) - dayRank(b.ev));
+        const c = { n: 0, posts: 0, ph: 0, vi: 0, media: true, videoOnly: true, evs: g.map((x) => x.ev), kinds: [...new Set(g.map((x) => x.ev.source.kind))] };
+        for (const x of g) {
+          c.n += x.c.n;
+          c.posts += x.c.posts;
+          c.ph += x.c.ph;
+          c.vi += x.c.vi;
+          c.media = c.media && x.c.media;
+          c.videoOnly = c.videoOnly && x.c.videoOnly;
+        }
+        c.videoOnly = c.videoOnly && c.vi > 0 && !c.ph;
+        c.cover = (g.find((x) => x.c.ph && coverOf(x.ev)) || g.find((x) => x.c.vi) || g[0]).ev;
+        out.push({ t: e.t, ev: g[0].ev, c });
+      }
+      i = j;
+    }
+    return out;
+  }
+  // A memory's mark on the timeline (or a part of it): its own, or the one mark of its day's group.
+  const evMark = (id, sub = '') => lanesSvg.querySelector(`[data-ev="${CSS.escape(id)}"]${sub}, [data-evs~="${CSS.escape(id)}"]${sub}`);
+  // Whether a mark on the timeline stands for this memory (one of a day's group, too).
+  const itemHas = (it, id) => !!it && !!it.ev && (it.ev.id === id || !!(it.c && it.c.evs && it.c.evs.some((e) => e.id === id)));
+  const itemOn = (it) => itemHas(it, S.sel) || (it.c && it.c.evs ? it.c.evs.some((e) => S.multi.has(e.id)) : S.multi.has(it.ev.id));
+  // What a day's mark holds, in words: per platform when more than one shares the date.
+  function dayItemWhat(it, photos) {
+    const evs = it.c.evs;
+    if (!evs) return dayWhat(it.c, photos);
+    const by = new Map();
+    for (const ev of evs) {
+      const name = sheetPlatform(ev).name;
+      const c = dayCounts(ev);
+      const b = by.get(name) || { posts: 0, ph: 0, vi: 0 };
+      b.posts += c.posts;
+      b.ph += c.ph;
+      b.vi += c.vi;
+      by.set(name, b);
+    }
+    const one = (b) => dayWhat(b, !b.posts);
+    return by.size === 1 ? one([...by.values()][0]) : [...by].map(([name, b]) => `${name}: ${one(b)}`).join('; ');
   }
   const dayLayerOf = (layer) => {
     const L = dayInfo().get(layer.id);
@@ -1935,22 +2001,23 @@
     c = c || dayCounts(ev);
     const x = xOf(extent(ev).mid);
     const tier = c.n === 1 ? 1 : c.n <= 4 ? 2 : 3;
-    const it = { ev, color: evColor(ev), code: evCode(ev), dim: dimOk && isDimmed(ev), period: false, x, label: '', c, tier, row: 0, kind: 'dot', half: 3, num: false };
-    const v0 = c.videoOnly && ev.videos[0];
-    const tallCov = big > DL_BIG ? (c.ph ? coverOf(ev) : null) || (v0 && v0.poster ? { thumb: v0.poster, still: true } : null) || sameDayCover(ev) : null;
+    const it = { ev, color: evColor(ev), code: evCode(ev), dim: dimOk && (c.evs ? c.evs.every(isDimmed) : isDimmed(ev)), period: false, x, label: '', c, tier, row: 0, kind: 'dot', half: 3, num: false };
+    const pev = c.cover || ev; // the memory whose picture the mark shows
+    const v0 = c.videoOnly && (pev.videos || [])[0];
+    const tallCov = big > DL_BIG ? (c.ph ? coverOf(pev) : null) || (v0 && v0.poster ? { thumb: v0.poster, still: true } : null) || sameDayCover(ev) : null;
     if (tallCov) {
       it.cover = tallCov;
       it.play = !!tallCov.still;
       it.want = big * [0.58, 0.75, 1][tier - 1];
       tallSize(it, ppd - 2);
     } else if (c.videoOnly && ppd >= 6) {
-      const v = ev.videos[0];
+      const v = (pev.videos || [])[0];
       it.kind = 'video';
       it.half = 11;
       if (v && v.poster) (it.cover = { thumb: v.poster }), (it.s = 16);
     } else if (photos) {
       const thumbs = ppd >= 14;
-      const cov = thumbs ? coverOf(ev) : null;
+      const cov = thumbs ? coverOf(pev) : null;
       const side = thumbs ? Math.min(ppd - 2, [14, 18, 24][tier - 1]) : [clamp(ppd * 0.8, 3, 6), clamp(ppd, 4, 9), 12][tier - 1];
       it.kind = cov ? 'thumb' : 'sq';
       it.half = side / 2;
@@ -2068,7 +2135,7 @@
         }
       }
     } else {
-      for (const e of info.list) if (kept(e.ev) && !moved(e.ev)) items.push(dayItem(e.ev, e.c, xOf, DL_BEADS, info.photos, c.dimOk, big));
+      for (const e of info.list) if ((e.c.evs || [e.ev]).some(kept) && !moved(e.ev)) items.push(dayItem(e.ev, e.c, xOf, DL_BEADS, info.photos, c.dimOk, big));
     }
     for (const ev of info.periods) {
       if (moved(ev)) continue;
@@ -2136,7 +2203,7 @@
       const max = days.reduce((m, it) => Math.max(m, it.c.n), 0);
       const placed = [];
       for (const it of days.filter((d) => d.c.n >= max * 0.35).sort((p, q2) => q2.c.n - p.c.n || p.x - q2.x)) {
-        const text = `${shortDay(it.ev.start, false)} · ${info.photos ? plural(it.c.n, 'photo', 'photos') : plural(it.c.n, 'post', 'posts')}`;
+        const text = `${shortDay(it.ev.start, false)} · ${it.c.evs ? dayItemWhat(it, info.photos).split('; ')[0] + (it.c.kinds.length > 1 ? ' …' : '') : info.photos ? plural(it.c.n, 'photo', 'photos') : plural(it.c.n, 'post', 'posts')}`;
         const w = textW(text, dlFont);
         const x0 = it.x - w / 2;
         if (x0 < g + 4 || x0 + w > W - 4 || placed.some(([a, b]) => x0 < b + 14 && x0 + w > a - 14)) continue;
@@ -2239,7 +2306,34 @@
       const br = clamp(it.half * 0.5, 2.8, 4.5);
       q.push(badgeMarkup(x + it.half * 0.8, cy - it.half * 0.8, br, it.code, t));
     }
+    if (!top && it.c && it.c.kinds && it.c.kinds.length > 1) q.push(dayLogos(ln, it, cy, t));
     return q.join('');
+  }
+  // A mark that holds days from more than one platform shows their logos: on a thumbnail big enough,
+  // in its lower corner; else under the mark, when the layer has room and the neighbours leave it.
+  function dayLogos(ln, it, cy, t) {
+    if (!window.LLPlatforms) return '';
+    const kinds = it.c.kinds;
+    const S1 = 11;
+    const w = kinds.length * (S1 + 2) + 2;
+    const logo = (k, x, y, fill) => {
+      const p = LLPlatforms.platform(k, it.ev.start);
+      return p ? p.icon.replace('class="plat-logo" ', '').replace('<svg ', `<svg x="${r1(x)}" y="${r1(y)}" width="${S1}" height="${S1}" fill="${fill}" `) : '';
+    };
+    let x0;
+    let y0;
+    let back = '';
+    if (it.kind === 'thumb' && it.half * 2 >= 30) {
+      x0 = it.x - it.half + 3;
+      y0 = cy + it.half - S1 - 5;
+      back = `<rect x="${r1(x0)}" y="${r1(y0)}" width="${w}" height="${S1 + 4}" rx="4" fill="${t.panel}" fill-opacity="0.92"/>`;
+    } else {
+      const room = ln.y + ln.h - 2 - (cy + it.half + 3);
+      if (room < S1 || Math.min(it.o1 - it.o0, ln.dl.ppd) < w) return '';
+      x0 = it.x - w / 2;
+      y0 = cy + it.half + 3;
+    }
+    return `<g pointer-events="none" aria-hidden="true">${back}${kinds.map((k, i) => logo(k, x0 + 2 + i * (S1 + 2), y0 + 2, back ? t.text : t.muted)).join('')}</g>`;
   }
 
   // A day on a day layer as a memory: the same data-ev group, keyboard focus, selection and fading
@@ -2252,10 +2346,12 @@
     const h0 = it.period ? it.x0 - 3 : it.x - half;
     const h1 = it.period ? Math.max(it.x1, it.x0 + 3) + 3 : it.x + half;
     const own = !it.period && !isSheetDay(ev); // a memory you added to this layer yourself keeps its name
-    const what = it.period ? '' : own ? `${ev.title || 'Untitled'} · ${whenText(ev)}` : `${shortDay(ev.start)} · ${dayWhat(it.c, ln.dl.photos)}`;
-    const kb = !snapshot && cls === 'ev' ? ` tabindex="0" role="button" aria-label="${esc(it.period ? `${ev.title || 'Untitled'}, ${whenText(ev)}, ${ln.layer.name} layer` : own ? `${ev.title || 'Untitled'}, ${whenText(ev)}, ${ln.layer.name} layer` : `${longDay(ev.start)}, ${dayWhat(it.c, ln.dl.photos)}, ${ln.layer.name} layer`)}"` : '';
+    const what = it.period ? '' : own ? `${ev.title || 'Untitled'} · ${whenText(ev)}` : `${shortDay(ev.start)} · ${dayItemWhat(it, ln.dl.photos)}`;
+    const kb = !snapshot && cls === 'ev' ? ` tabindex="0" role="button" aria-label="${esc(it.period ? `${ev.title || 'Untitled'}, ${whenText(ev)}, ${ln.layer.name} layer` : own ? `${ev.title || 'Untitled'}, ${whenText(ev)}, ${ln.layer.name} layer` : `${longDay(ev.start)}, ${dayItemWhat(it, ln.dl.photos)}, ${ln.layer.name} layer`)}"` : '';
+    const evs = it.c && it.c.evs ? ` data-evs="${it.c.evs.map((e) => e.id).join(' ')}"` : '';
+    const flash = !snapshot && S.flash && (it.c && it.c.evs ? it.c.evs.some((e) => S.flash.has(e.id)) : S.flash.has(ev.id));
     return (
-      `<g class="${cls}${!snapshot && S.flash && S.flash.has(ev.id) ? ' flash' : ''}" data-ev="${ev.id}"${kb}${what ? ` data-tip="${esc(what)}"` : ''}${it.dim ? ' opacity="0.16"' : ''}>` +
+      `<g class="${cls}${flash ? ' flash' : ''}" data-ev="${ev.id}"${evs}${kb}${what ? ` data-tip="${esc(what)}"` : ''}${it.dim ? ' opacity="0.16"' : ''}>` +
       `<rect x="${r1(h0)}" y="${ln.y + (it.period ? ln.h - 16 : 4)}" width="${r1(h1 - h0)}" height="${it.period ? 14 : ln.h - 8}" fill="transparent"/>` +
       shape +
       '</g>'
@@ -2779,7 +2875,7 @@
     // On screen, only rows near the part of the timeline you can see are drawn (opts.band, in
     // pixels from the top), so a long life stays quick. Selected and focused memories always are.
     const band = snapshot ? null : opts.band;
-    const keep = (it) => it.ev.id === S.sel || S.multi.has(it.ev.id) || it.ev.id === S.keepEv || it.ev.id === opts.focused || !!(S.flash && S.flash.has(it.ev.id));
+    const keep = (it) => itemOn(it) || itemHas(it, S.keepEv) || itemHas(it, opts.focused) || !!(S.flash && S.flash.has(it.ev.id));
     const inBand = (ln, it) => {
       if (!band || ln.folded) return !band || (ln.y + ln.h >= band.y0 && ln.y <= band.y1);
       const top = ln.y + LANE_PAD + it.row * ln.stride;
@@ -2794,14 +2890,14 @@
           L.culled = true;
           continue;
         }
-        p.push(itemMarkup(ln, it, !snapshot && (S.sel === it.ev.id || S.multi.has(it.ev.id)), 'ev'));
+        p.push(itemMarkup(ln, it, !snapshot && itemOn(it), 'ev'));
       }
     }
     // A busy day's number stays on top of the days around it.
     for (const ln of L.lanes) {
       if (!ln.dl) continue;
       for (const it of ln.items) {
-        if (it.num && !it.ghost && visible(it)) p.push(`<g class="dl-top" pointer-events="none"${it.dim ? ' opacity="0.16"' : ''}>${dayShape(ln, it, !snapshot && (S.sel === it.ev.id || S.multi.has(it.ev.id)), t, imgSrc, sfx, true)}</g>`);
+        if (it.num && !it.ghost && visible(it)) p.push(`<g class="dl-top" pointer-events="none"${it.dim ? ' opacity="0.16"' : ''}>${dayShape(ln, it, !snapshot && itemOn(it), t, imgSrc, sfx, true)}</g>`);
       }
     }
     // The memory you're dragging, on top of everything else.
@@ -3049,7 +3145,7 @@
     setSvg(lanesSvg, W, Math.max(L.height, 1), lanesMarkup(L, t, { band: lanesBand, focused: focusedEv }));
     if (!L.culled) lanesBand = null; // everything is drawn: scrolling needs no redraw
     if (focusedEv) {
-      const again = lanesSvg.querySelector(`[data-ev="${CSS.escape(focusedEv)}"]`);
+      const again = evMark(focusedEv);
       if (again) again.focus({ preventScroll: true });
     }
     if (focusedMonth) {
@@ -6909,6 +7005,17 @@
     const dayMeta = sheetMeta({ colorId: ev.colorId, people: ev.people, tags: ev.tags, related: ev.related }, ev);
     const dayPlace = ev.place && ev.place.name ? `<span class="ds-code">at ${esc(ev.place.name)}</span>` : '';
     const nav = sheetNeighbours(ev);
+    // The other memories on this date and layer (one mark on the timeline): a switch between them.
+    const same = sheetSameDate(ev);
+    const also = same.length > 1
+      ? `<div class="seg ds-also" role="radiogroup" aria-label="On this date">${same.map((x) => {
+          const p = sheetPlatform(x);
+          const c = dayCounts(x);
+          const what = dayWhat(c, !c.posts);
+          const on = x === ev;
+          return `<button type="button" role="radio" data-ds-day="${esc(x.id)}" class="${on ? 'on' : ''}" aria-checked="${on}" tabindex="${on ? 0 : -1}" aria-label="${esc(`${p.name}, ${what}`)}">${p.icon}<span>${esc(what)}</span></button>`;
+        }).join('')}</div>`
+      : '';
     return `<header class="ds-head">
         <div class="ds-top">
           ${O.open && O.back ? '<button type="button" class="btn small ds-back" data-ds-otd title="Back to On this day (Esc)">‹ On this day</button>' : ''}
@@ -6922,9 +7029,14 @@
           <p class="ds-sub">${esc(sub)}</p>
           ${posts.length ? '' : `<button type="button" class="btn ds-edit" data-ds-edit>${ICON.pencil}Edit pictures and details</button>`}
         </div>
+        ${also}
         ${dayPlace || dayMeta ? `<div class="ds-daymeta">${dayPlace}${dayMeta}</div>` : ''}
       </header>
       <div class="ds-page" tabindex="-1">${parts.join('') || '<p class="ds-empty">Nothing from this day is left. Its posts and pictures were removed.</p>'}${own}</div>`;
+  }
+  // The imported days on this one's date and layer, this one included, in the order of their mark (dayRank).
+  function sheetSameDate(ev) {
+    return S.data.events.filter((x) => x.layerId === ev.layerId && x.start === ev.start && isSheetDay(x)).sort((a, b) => dayRank(a) - dayRank(b));
   }
   // The days just before and after this one on the same layer (imported days only).
   // Two on the same date (Facebook and Instagram on a shared layer) are both stepped through.
@@ -6945,7 +7057,8 @@
   const sigOf = (ev) => {
     const nb = sheetNeighbours(ev);
     // Color codes and people are shown by name, so renaming one redraws the sheet too.
-    return `${JSON.stringify(ev)}|${nb.prev ? nb.prev.id : ''}|${nb.next ? nb.next.id : ''}|${JSON.stringify(S.data.colors)}|${JSON.stringify(S.data.people)}`;
+    const same = sheetSameDate(ev).map((x) => `${x.id}:${dayWhat(dayCounts(x), false)}`).join(',');
+    return `${JSON.stringify(ev)}|${nb.prev ? nb.prev.id : ''}|${nb.next ? nb.next.id : ''}|${same}|${JSON.stringify(S.data.colors)}|${JSON.stringify(S.data.people)}`;
   };
   // Draws the day into the sheet. Never touches the popover, so a form open beside the sheet
   // (Edit memory, saving as you type) stays open while the sheet follows its changes.
@@ -6988,7 +7101,7 @@
     // The keyboard goes back to the day's mark on the timeline (drawn on the next frame), else to the timeline.
     if (hadFocus) {
       requestAnimationFrame(() => {
-        const mark = lanesSvg.querySelector(`[data-ev="${CSS.escape(id)}"]`);
+        const mark = evMark(id);
         if (mark) mark.focus({ preventScroll: true });
         else lanesSvg.focus({ preventScroll: true });
       });
@@ -7035,6 +7148,26 @@
     // Always the memory as it is now (an undo elsewhere replaces the objects in S.data).
     const cur = () => eventById(S.sheet);
     $$('[data-ds-step]', sheetEl).forEach((b) => b.addEventListener('click', () => stepDaySheet(+b.dataset.dsStep)));
+    // The switch between the memories on one date: the keyboard stays on it, arrows move along it.
+    const also = $('.ds-also', sheetEl);
+    if (also) {
+      const pick = (id) => {
+        if (id === S.sheet) return;
+        openDaySheet(id, { focus: false, step: true });
+        const b = $(`[data-ds-day="${CSS.escape(id)}"]`, sheetEl);
+        if (b) b.focus({ preventScroll: true });
+      };
+      $$('[data-ds-day]', also).forEach((b) => b.addEventListener('click', () => pick(b.dataset.dsDay)));
+      also.addEventListener('keydown', (e) => {
+        if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const bs = $$('[data-ds-day]', also);
+        const i = bs.findIndex((b) => b.dataset.dsDay === S.sheet);
+        const step = e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1;
+        pick(bs[(i + step + bs.length) % bs.length].dataset.dsDay);
+      });
+    }
     $('[data-ds-close]', sheetEl).addEventListener('click', closeDaySheet);
     const otdBack = $('[data-ds-otd]', sheetEl);
     if (otdBack) otdBack.addEventListener('click', otdBackFromSheet);
@@ -7900,7 +8033,7 @@
     if (still && !still()) return;
     S.keepEv = id;
     render();
-    const el = lanesSvg.querySelector(`[data-ev="${CSS.escape(id)}"] .shape`);
+    const el = evMark(id, ' .shape');
     if (!el) return;
     const wr = lanesWrap.getBoundingClientRect();
     let r = el.getBoundingClientRect();
@@ -9747,8 +9880,8 @@
         <section class="set-row"><h3>Appearance</h3><div><div class="seg" data-theme-seg>${['auto', 'light', 'dark']
           .map((v) => `<button type="button" data-v="${v}" class="${(st.theme || 'auto') === v ? 'on' : ''}">${v === 'auto' ? 'Match system' : v === 'light' ? 'Light' : 'Dark'}</button>`)
           .join('')}</div></div></section>
-        ${server || S.data.events.some((ev) => ev.source) ? `<section class="set-row"><h3 id="setSocialH">Social media layers</h3><div><div class="seg" role="radiogroup" aria-labelledby="setSocialH" data-social-seg>${[['own', 'Own layers'], ['shared', 'Shared layers']]
-          .map(([v, t]) => `<button type="button" role="radio" data-v="${v}" class="${(socialShared() ? 'shared' : 'own') === v ? 'on' : ''}" aria-checked="${(socialShared() ? 'shared' : 'own') === v}" tabindex="${(socialShared() ? 'shared' : 'own') === v ? 0 : -1}">${t}</button>`)
+        ${server || S.data.events.some((ev) => ev.source) ? `<section class="set-row"><h3 id="setSocialH">Social media layers</h3><div><div class="seg" role="radiogroup" aria-labelledby="setSocialH" data-social-seg>${SOCIAL_MODES
+          .map(([v, t]) => `<button type="button" role="radio" data-v="${v}" class="${socialMode() === v ? 'on' : ''}" aria-checked="${socialMode() === v}" tabindex="${socialMode() === v ? 0 : -1}">${t}</button>`)
           .join('')}</div><p class="set-note" data-social-note>${esc(socialNote())}</p></div></section>` : ''}
         <section class="set-row"><h3>Your files</h3><div>${storageRowHtml()}</div></section>
         <section class="set-row"><h3>Backup</h3><div data-backup-row>${backupRowHtml()}</div></section>
@@ -9853,11 +9986,11 @@
         apply();
       })
     );
-    // Facebook and Instagram on their own layers or shared: memories already imported move at once, as their own Undo step.
+    // Social media on their own layers, shared or on one: memories already imported move at once, as their own Undo step.
     $$('[data-social-seg] [data-v]', form).forEach((btn) =>
       btn.addEventListener('click', () => {
-        const shared = btn.dataset.v === 'shared';
-        if (shared === socialShared()) return;
+        const shared = btn.dataset.v;
+        if (shared === socialMode()) return;
         apply();
         const mv = socialMoves(shared);
         setSocialLayers(shared);
@@ -9872,7 +10005,7 @@
           x.tabIndex = x === btn ? 0 : -1;
         });
         $('[data-social-note]', form).textContent = socialNote();
-        if (mv.length) toast(`Moved ${andList(mv.map((m) => fpl(m.n, `${m.name} memory`, `${m.name} memories`)))} to ${shared ? 'the shared layers' : 'their own layers'}`, { label: 'Undo', fn: undo });
+        if (mv.length) toast(`Moved ${andList(mv.map((m) => fpl(m.n, `${m.name} memory`, `${m.name} memories`)))} to ${shared === 'one' ? 'one layer' : shared === 'shared' ? 'the shared layers' : 'their own layers'}`, { label: 'Undo', fn: undo });
       })
     );
     // Arrow keys pick the other choice, as in any radio group (and don't move the timeline).
@@ -9882,7 +10015,9 @@
         if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
         e.preventDefault();
         e.stopPropagation();
-        const next = $(`[data-v="${socialShared() ? 'own' : 'shared'}"]`, socialSeg);
+        const i = SOCIAL_MODES.findIndex(([v]) => v === socialMode());
+        const step = e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1;
+        const next = $(`[data-v="${SOCIAL_MODES[(i + step + SOCIAL_MODES.length) % SOCIAL_MODES.length][0]}"]`, socialSeg);
         next.click();
         next.focus();
       });
@@ -11723,7 +11858,7 @@
     }
     S.keepEv = ev.id;
     render();
-    const el = lanesSvg.querySelector(`[data-ev="${CSS.escape(ev.id)}"]`);
+    const el = evMark(ev.id);
     if (!el) return;
     const wr = lanesWrap.getBoundingClientRect();
     const r = el.getBoundingClientRect();
@@ -11976,28 +12111,43 @@
       }));
   // The files an earlier import couldn't use, while they still count (written by this version).
   const failedNow = (r, ver) => (r && Array.isArray(r.failed) && String(r.failedIn || '') === ver ? r.failed : []);
-  // Facebook and Instagram on layers of their own, or sharing two (settings.socialLayers, LLImport.regroup).
-  const socialShared = () => !!(S.data && S.data.settings.socialLayers === 'shared');
-  const socialLabel = (shared) => (shared ? 'Put social media on shared layers' : 'Put each social media platform on its own layers');
+  // Social media platforms on layers of their own ('own'), sharing two ('shared') or all on one ('one')
+  // (settings.socialLayers, LLImport.regroup).
+  const SOCIAL_MODES = [['own', 'Own layers'], ['shared', 'Shared layers'], ['one', 'One layer']];
+  const socialMode = () => (S.data && ['shared', 'one'].includes(S.data.settings.socialLayers) ? S.data.settings.socialLayers : 'own');
+  const socialLabel = (mode) => (mode === 'one' ? 'Put all social media on one layer' : mode === 'shared' ? 'Put social media on shared layers' : 'Put each social media platform on its own layers');
   // Changes the setting and moves memories already imported to match (no commit: the caller's step).
   // Returns whether anything changed.
-  function setSocialLayers(shared) {
-    if (socialShared() === !!shared) return false;
-    S.data.settings.socialLayers = shared ? 'shared' : 'own';
-    if (window.LLImport) LLImport.regroup(S.data, !!shared, { uid });
+  function setSocialLayers(mode) {
+    if (socialMode() === mode) return false;
+    S.data.settings.socialLayers = mode;
+    if (window.LLImport) LLImport.regroup(S.data, mode, { uid });
     return true;
   }
   // How many imported memories a change of the setting would move, by platform name.
-  function socialMoves(shared) {
+  function socialMoves(mode) {
     if (!window.LLImport || !S.data) return [];
-    const r = LLImport.regroup(S.data, !!shared, { uid }, true);
+    const r = LLImport.regroup(S.data, mode, { uid }, true);
     return Object.entries(r.moved).filter(([, n]) => n).map(([k, n]) => ({ name: LLImport.platform(k).name, n }));
   }
 
   function socialNote() {
-    if (!socialShared()) return 'Facebook, Instagram and X each get layers of their own.';
-    const n = window.LLImport ? LLImport.layerNames(S.data, 'instagram', true) : { posts: 'Social media posts', media: 'Social media photos' };
+    const mode = socialMode();
+    if (mode === 'own') return 'Facebook, Instagram and X each get layers of their own.';
+    const n = window.LLImport ? LLImport.layerNames(S.data, 'instagram', mode) : { posts: 'Social media posts', media: 'Social media photos' };
+    if (mode === 'one') return `Facebook, Instagram and X share one layer: ${n.posts}. Posts and photos from the same day are one mark.`;
     return `Facebook, Instagram and X share two layers: ${n.posts} and ${n.media}.`;
+  }
+
+  // Posts with pictures go on the photos layers (1.15.0): those imported before move there once, as
+  // their own Undo step.
+  function movePhotoPosts() {
+    if (!window.LLImport || S.data.settings.photoPosts === true) return;
+    const r = LLImport.sortPhotoPosts(S.data, socialMode(), { uid, now: nowIso });
+    if (!r.posts) return; // nothing to move: nothing changes (it looks again next time)
+    S.data.settings.photoPosts = true;
+    commit('Move posts with pictures to the photos layers');
+    toast(`Posts with photos or videos now sit on the photos layers: ${fpl(r.posts, 'post', 'posts')} moved`, { label: 'Undo', fn: undo });
   }
 
   async function runImport(source, opts = {}) {
@@ -12006,8 +12156,8 @@
     const t0 = performance.now();
     const res = L.result();
     const version = Store.mode === 'server' ? await appVersion() : '';
-    const o = L.options({ shared: socialShared(), ...opts, version }); // the layers as set, unless the screen chose
-    const shared0 = socialShared(); // the setting when this import started
+    const o = L.options({ shared: socialMode(), ...opts, version }); // the layers as set, unless the screen chose
+    const shared0 = socialMode(); // the setting when this import started
     const lap = (k, since) => (res.ms[k] = Math.round(performance.now() - since));
     const stop = (reason) => {
       res.reason = reason;
@@ -12091,8 +12241,8 @@
         // Layers chosen differently on the import screen (opts.shared): the setting follows, and
         // memories already imported move to match, in the import's own Undo step. Otherwise the import
         // follows the setting as it is now (changed in Settings, or undone, while the files copied).
-        o.shared = opts.shared === undefined || !!opts.shared === shared0 ? socialShared() : !!opts.shared;
-        if (o.shared !== socialShared()) regrouped = setSocialLayers(o.shared);
+        o.shared = opts.shared === undefined || L.modeOf(opts.shared) === shared0 ? socialMode() : L.modeOf(opts.shared);
+        if (o.shared !== socialMode()) regrouped = setSocialLayers(o.shared);
         made = L.build(S.data, filtered, copied.stored, o, { uid, now: nowIso }); // o carries the version
       } catch (err) {
         console.error(err);
@@ -12198,7 +12348,7 @@
   // same frame. Import: one bar and Cancel. Done: what happened, Show me, and Undo while the import is
   // still the latest change. Nothing on the timeline changes before Import.
   const fbiEl = $('#fbDrawer');
-  const FB = { open: false, step: 'backup', state: '', seq: 0, kind: '', shared: false };
+  const FB = { open: false, step: 'backup', state: '', seq: 0, kind: '', shared: 'own' };
   const fnum = (n) => Math.round(Number(n) || 0).toLocaleString('en-GB');
   const fpl = (n, one, many) => `${fnum(n)} ${n === 1 ? one : many}`;
   // Months are counted as year * 12 + month (0–11).
@@ -12507,6 +12657,7 @@
     }
     // A picture that is only part of a post (Instagram's) is drawn with its post, not on the photos lane.
     const own = rec.media.filter((m) => m && !m.postOnly && monthKey(m.day) != null);
+    const pics = fbiPicsOf(rec, true);
     if (k0 === Infinity) {
       FB.state = 'nothing';
       fbiDraw();
@@ -12518,10 +12669,11 @@
     const perP = new Array(n).fill(0);
     const perM = new Array(n).fill(0);
     let vids = 0;
-    for (const p of rec.posts) if (p && p.cat !== 'empty' && monthKey(p.day) != null) perP[monthKey(p.day) - k0]++;
+    // A post with pictures is drawn on the photos lane, as its pictures (where it goes, from 1.15.0).
+    for (const p of rec.posts) if (p && p.cat !== 'empty' && monthKey(p.day) != null) (pics.n(p) ? perM : perP)[monthKey(p.day) - k0] += pics.n(p) || 1;
     for (const m of rec.media) {
       if (!m || monthKey(m.day) == null) continue;
-      if (!m.postOnly) perM[monthKey(m.day) - k0]++;
+      if (!m.postOnly && !pics.inPost.has(m.key)) perM[monthKey(m.day) - k0]++;
       if (m.type === 'video') vids++;
     }
     let busy = null;
@@ -12536,7 +12688,7 @@
     if (st && own.some((m) => m.story)) kinds.push(st);
     Object.assign(FB, {
       records: rec, sum, K0: k0, K1: k1, pFirst: p0 === Infinity ? null : p0, pLast: p1 === -Infinity ? null : p1,
-      maxP: Math.max(1, ...perP), maxM: Math.max(1, ...perM), busy, hasMedia: own.length > 0, vidsAll: vids,
+      maxP: Math.max(1, ...perP), maxM: Math.max(1, ...perM), busy, hasMedia: own.length > 0 || rec.posts.some((p) => p && pics.n(p)), vidsAll: vids,
       kinds, cats: new Set(kinds.filter((c) => c.default && !(c.offWith && S.data.events.some((ev) => ev.source && ev.source.kind === c.offWith && ev.source.part === 'posts'))).map((c) => c.key)), mode: 'all', from: k0, to: k1, keep: null, videos: true,
       calc: null, free: null, allIn: false, state: '', step: 'choose', prevView: FB.prevView || { ...S.view },
     });
@@ -12615,7 +12767,19 @@
     fbiFill();
     render();
   }
-  // Month by month, what comes in, what is already in, and what isn't coming.
+  // The pictures of a backup's posts: n(post) counts those that would come with it (videos only when
+  // they are chosen, or all: true); inPost holds every picture a post points at (drawn with its post).
+  function fbiPicsOf(rec, all) {
+    const byKey = new Map(rec.media.filter(Boolean).map((m) => [m.key, m]));
+    const inPost = new Set(rec.posts.flatMap((p) => (p && Array.isArray(p.media) ? p.media : [])));
+    const n = (p) => (Array.isArray(p.media) ? p.media : []).filter((k) => {
+      const m = byKey.get(k);
+      return m && m.path && (all || m.type !== 'video' || FB.videos);
+    }).length;
+    return { n, inPost };
+  }
+  // Month by month, what comes in, what is already in, and what isn't coming. Posts with pictures are
+  // counted on the photos lane, as their pictures.
   function fbiCalc({ filtered, planned }) {
     const R = FB.records;
     const gone = S.data.removedImports || {};
@@ -12634,13 +12798,16 @@
     const b = FB.mode === 'months' ? FB.to : Infinity;
     const kinds = {};
     let vids = 0;
+    const pics = fbiPicsOf(R, false);
     for (const p of R.posts) {
       const k = p && p.cat !== 'empty' ? monthKey(p.day) : null;
       if (k == null) continue;
       const i = k - FB.K0;
-      if (addP.has(p.key)) P.add[i]++;
-      else if (inP.has(p.key) && !gonePosts.has(p.key)) P.ink[i]++;
-      else P.grey[i]++;
+      const np = pics.n(p);
+      const row = np ? M : P;
+      if (addP.has(p.key)) row.add[i] += np || 1;
+      else if (inP.has(p.key) && !gonePosts.has(p.key)) row.ink[i] += np || 1;
+      else row.grey[i] += np || 1;
       if (k >= a && k <= b) kinds[p.cat] = (kinds[p.cat] || 0) + 1;
     }
     for (const m of R.media) {
@@ -12648,7 +12815,7 @@
       if (k == null) continue;
       const i = k - FB.K0;
       if (m.type === 'video' && k >= a && k <= b) vids++;
-      if (m.postOnly) continue; // drawn with its post
+      if (m.postOnly || pics.inPost.has(m.key)) continue; // drawn with its post
       if (addM.has(m.key)) M.add[i]++;
       else if (inM.has(m.key) && !goneMedia.has(m.key)) M.ink[i]++;
       else M.grey[i]++;
@@ -12666,7 +12833,7 @@
     Object.assign(FB, { shared, sharedPicked: true });
     fbiFill();
     render(); // the preview layers' names
-    const b = $(`[data-fbi="${shared ? 'lay-shared' : 'lay-own'}"]`, fbiEl);
+    const b = $(`[data-fbi="lay-${shared}"]`, fbiEl);
     if (b && fbiEl.contains(document.activeElement) && document.activeElement.matches('[data-fbi^="lay-"]')) b.focus({ preventScroll: true });
   }
   // Shared or own layers: offered once two platforms are in play (an Instagram or X import, their
@@ -12678,11 +12845,11 @@
     const has = (k) => S.data.events.some((ev) => ev.source && ev.source.kind === k && ev.source.part === 'posts');
     const others = FBI_KINDS.filter((k) => k !== FB.kind && has(k));
     const other = others[0] || (FB.kind !== 'facebook' ? 'facebook' : 'instagram');
-    const show = FB.kind !== 'facebook' || FB.shared || has(other);
+    const show = FB.kind !== 'facebook' || FB.shared !== 'own' || has(other);
     if (!show) return '';
     const withNames = andList((others.length ? others : [other]).map((k) => LLImport.platform(k).name));
     return `<div class="fbi-sep tight"></div><div class="fbi-lay"><h3 id="fbiLayH">Layers</h3>
-      <div class="seg" role="radiogroup" aria-labelledby="fbiLayH"><button type="button" role="radio" data-fbi="lay-own">Own layers</button><button type="button" role="radio" data-fbi="lay-shared">Shared with ${esc(withNames)}</button></div></div>
+      <div class="seg" role="radiogroup" aria-labelledby="fbiLayH"><button type="button" role="radio" data-fbi="lay-own">Own layers</button><button type="button" role="radio" data-fbi="lay-shared">Shared with ${esc(withNames)}</button><button type="button" role="radio" data-fbi="lay-one">One layer</button></div></div>
       <p class="fbi-hint" id="fbiLayS"></p>`;
   }
   function fbiChooseHtml() {
@@ -12733,16 +12900,16 @@
       b.setAttribute('aria-checked', String(on));
     }
     if (q('fbiLayS')) {
-      for (const [act, on] of [['lay-own', !FB.shared], ['lay-shared', FB.shared]]) {
+      for (const [act, on] of SOCIAL_MODES.map(([v]) => [`lay-${v}`, FB.shared === v])) {
         const b = $(`[data-fbi="${act}"]`, fbiEl);
         b.classList.toggle('on', on);
         b.setAttribute('aria-checked', String(on));
         b.tabIndex = on ? 0 : -1;
       }
       const n = LLImport.layerNames(S.data, FB.kind, FB.shared);
-      const mv = FB.shared !== socialShared() ? socialMoves(FB.shared) : [];
-      const moving = mv.length ? ` ${andList(mv.map((m) => fpl(m.n, `${m.name} memory`, `${m.name} memories`)))} already in move ${FB.shared ? 'there' : 'back'} too.` : '';
-      q('fbiLayS').innerHTML = `On <b>${esc(n.posts)}</b>${FB.hasMedia ? ` and <b>${esc(n.media)}</b>` : ''}.${moving} Change it any time in Settings.`;
+      const mv = FB.shared !== socialMode() ? socialMoves(FB.shared) : [];
+      const moving = mv.length ? ` ${andList(mv.map((m) => fpl(m.n, `${m.name} memory`, `${m.name} memories`)))} already in move ${FB.shared === 'own' ? 'back' : 'there'} too.` : '';
+      q('fbiLayS').innerHTML = `On <b>${esc(n.posts)}</b>${FB.hasMedia && n.media !== n.posts ? ` and <b>${esc(n.media)}</b>` : ''}.${moving} Change it any time in Settings.`;
     }
     q('fbiFromM').value = String(FB.from % 12);
     q('fbiFromY').value = String(Math.floor(FB.from / 12));
@@ -12961,7 +13128,7 @@
   // goes once the import is no longer the latest change.
   function fbiDataChanged() {
     if (!FB.open) return;
-    if (!FB.sharedPicked) FB.shared = socialShared(); // the setting changed or was undone: the screen follows
+    if (!FB.sharedPicked) FB.shared = socialMode(); // the setting changed or was undone: the screen follows
     if (FB.step === 'choose' && FB.calc) fbiPlan();
     const u = FB.step === 'done' && $('[data-fbi="undo"]', fbiEl);
     if (u) u.hidden = !fbiCanUndo();
@@ -12977,7 +13144,7 @@
       return;
     }
     FB.kind = want;
-    Object.assign(FB, { shared: socialShared(), sharedPicked: false });
+    Object.assign(FB, { shared: socialMode(), sharedPicked: false });
     const can = Store.mode === 'server' && window.LLImport && LLImport.platform(want || FBI_KINDS[0]).reader();
     if (can) appVersion().then((v) => (FB.ver = v));
     Object.assign(FB, { open: true, step: 'backup', state: can ? '' : 'needs-server', name: '', path: '', source: null, records: null, sum: null, calc: null, result: null, undoStep: null, prevView: null, ctl: null });
@@ -13018,7 +13185,7 @@
     const a = b.dataset.fbi;
     if (a === 'choose') fbiChoose();
     else if (a === 'plat') fbiPickPlatform(b.dataset.kind);
-    else if (a === 'lay-own' || a === 'lay-shared') fbiPickLayers(a === 'lay-shared'); else if (a === 'close') fbiClose(true);
+    else if (/^lay-(own|shared|one)$/.test(a)) fbiPickLayers(a.slice(4)); else if (a === 'close') fbiClose(true);
     else if (a === 'cancel-read' && FB.state === 'opening') {
       // Still listing the folder: back to the start; the folder, when it arrives, is let go.
       Object.assign(FB, { state: '', pick: FB.pick ? 'off' : null, walk: null });
@@ -13048,11 +13215,13 @@
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
     const lay = e.target.closest && e.target.closest('[data-fbi^="lay-"]');
     if (lay) {
-      // Own or shared layers: two choices, so any arrow picks the other one.
+      // Own, shared or one layer: the arrows move along the three, round at the ends.
       e.preventDefault();
       e.stopPropagation();
-      fbiPickLayers(!FB.shared);
-      $(`[data-fbi="${FB.shared ? 'lay-shared' : 'lay-own'}"]`, fbiEl).focus({ preventScroll: true });
+      const i = SOCIAL_MODES.findIndex(([v]) => v === FB.shared);
+      const step = e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1;
+      fbiPickLayers(SOCIAL_MODES[(i + step + SOCIAL_MODES.length) % SOCIAL_MODES.length][0]);
+      $(`[data-fbi="lay-${FB.shared}"]`, fbiEl).focus({ preventScroll: true });
       return;
     }
     const b = e.target.closest && e.target.closest('[data-fbi="plat"]');
@@ -13428,6 +13597,7 @@
         setTimeout(songIdsAtStart, 4000); // ISRCs that MusicBrainz was too busy to give last time
         if (S.data.settings.tourDone === false) tourStartSoon(); // she closed LifeLine mid-tour
         else maybeShowWhatsNew(false);
+        movePhotoPosts();
       }
     }
   }

@@ -43,7 +43,9 @@ function logos() {
   expect(P.kinds().includes('facebook') && P.kinds().includes('twitter'), 'the platform table lost a row');
 }
 
-// A made-up timeline: four Facebook post days, a Facebook photos day, two Twitter days and an ordinary memory.
+// A made-up timeline, laid out as 1.15.0 lays it out: three Facebook posts days (text posts), the day's
+// posts with pictures (on the photos layer), a Facebook photos day, two Twitter days, an ordinary memory,
+// and a shared layer where a Facebook day and an Instagram day share 15 December (one mark).
 function seed(dir) {
   fs.mkdirSync(path.join(dir, 'photos'), { recursive: true });
   for (const n of ['fbsamplea1', 'fbsampleb2', 'fbsamplec3', 'fbsampled4']) {
@@ -58,15 +60,23 @@ function seed(dir) {
   const events = [
     { id: 'e1', layerId: 'l1', title: 'Moving to London', start: '2014-12-14', end: '', photos: [], links: [], notes: '' },
     day('d13', 'fbp', '2014-12-13', 'facebook', 'posts', {
+      posts: [
+        { id: 'p1', key: 'fbp-sample-1', time: '2014-12-13T09:12:00', cat: 'status', title: '', text: 'I left the kettle out.\n\nTomorrow I leave Lagos for London. <img src=x onerror="window.__pwned=1">', url: 'https://www.facebook.com/dyi/l/?l=sampletoken1&s=518' },
+        { id: 'p3', time: '2014-12-13T16:05:00', cat: 'link', title: 'shared a link.', text: 'I wish I’d read this before I packed.', links: [{ url: 'https://www.example.com/moving', label: 'Ten things nobody tells you about moving abroad' }, { url: 'javascript:alert(1)', label: 'bad' }], url: 'javascript:alert(2)' },
+      ],
+    }),
+    // The same date's posts with pictures: a day of its own on the photos layer.
+    { ...day('d13p', 'fbm', '2014-12-13', 'facebook', 'posts', {
       photos: [ph('fbsamplea1', 'Goodbye lunch with the Yaba crew'), ph('fbsampleb2', ''), ph('fbsamplec3', '')],
       videos: [{ id: 'fbsamplev1', file: 'fbsamplev1.mp4', poster: 'fbsamplev1.thumb.jpg', w: 640, h: 360, dur: 42, cap: 'Last dance in Surulere' }],
       posts: [
-        { id: 'p1', key: 'fbp-sample-1', time: '2014-12-13T09:12:00', cat: 'status', title: '', text: 'I left the kettle out.\n\nTomorrow I leave Lagos for London. <img src=x onerror="window.__pwned=1">', url: 'https://www.facebook.com/dyi/l/?l=sampletoken1&s=518' },
         { id: 'p2', time: '2014-12-13T11:40:00', cat: 'photos', title: '', text: '', photos: ['fbsamplea1', 'fbsampleb2', 'fbsamplec3', 'gone'], with: 'with Tunde Bello and Ifeoma Chukwu', url: 'http://www.facebook.com/not-https' },
-        { id: 'p3', time: '2014-12-13T16:05:00', cat: 'link', title: 'shared a link.', text: 'I wish I’d read this before I packed.', links: [{ url: 'https://www.example.com/moving', label: 'Ten things nobody tells you about moving abroad' }, { url: 'javascript:alert(1)', label: 'bad' }], url: 'javascript:alert(2)' },
         { id: 'p4', time: '2014-12-13T20:30:00', cat: 'photos', title: '', text: '', videos: ['fbsamplev1'] },
       ],
-    }),
+    }), source: { kind: 'facebook', part: 'posts', day: '2014-12-13', pics: true } },
+    // A shared layer: Facebook and Instagram on the same date are one mark.
+    day('sf15', 'sh', '2014-12-15', 'facebook', 'posts', { posts: [{ id: 'p1', time: '2014-12-15T10:00:00', cat: 'status', title: '', text: 'First morning in Peckham.' }, { id: 'p2', time: '2014-12-15T12:00:00', cat: 'status', title: '', text: 'Found the bus stop.' }] }),
+    day('si15', 'sh', '2014-12-15', 'instagram', 'posts', { posts: [{ id: 'p1', time: '2014-12-15T18:00:00', cat: 'status', title: '', text: 'Grey sky, warm tea.' }] }),
     day('d09', 'fbp', '2014-12-09', 'facebook', 'posts', { posts: [{ id: 'p1', time: '2014-12-09T18:02:00', cat: 'status', title: '', text: 'Five days to go.' }] }),
     // A day from an earlier build: a note and details given to the whole day, and a post whose own
     // details need repairing (an unknown color code and person, a messy tag, a link to itself).
@@ -80,8 +90,8 @@ function seed(dir) {
   ];
   fs.writeFileSync(path.join(dir, 'lifeline.json'), JSON.stringify({
     app: 'LifeLine', version: 3, updatedAt: 'seed',
-    settings: { name: 'Maya', birth: '1989-04-11', theme: 'light', tourDone: true, seenVersion: VERSION },
-    layers: [L('l1', 'Events', '#e2a614'), L('fbp', 'Facebook posts', '#5468c4'), L('fbm', 'Facebook photos', '#2aa9c4'), L('tw', 'Twitter posts', '#3a8fc9')],
+    settings: { name: 'Maya', birth: '1989-04-11', theme: 'light', tourDone: true, seenVersion: VERSION, photoPosts: true },
+    layers: [L('l1', 'Events', '#e2a614'), L('fbp', 'Facebook posts', '#5468c4'), L('fbm', 'Facebook photos', '#2aa9c4'), L('tw', 'Twitter posts', '#3a8fc9'), { ...L('sh', 'Social media posts', '#5468c4'), from: 'shared:posts' }],
     colors: [{ id: 'c1', name: 'Family', hex: '#d0453a' }], chapters: [], people: [{ id: 'pp0', name: 'Kemi Ade' }], events,
     removedImports: { posts: ['fbp-old', 'bad key!'], media: 5 },
   }));
@@ -136,17 +146,15 @@ async function sheet() {
     expect(s.w >= 700 && s.w <= 740 && s.x >= 700, `the sheet should take the right half of a 1440 px window; it is ${s.w} px wide at x ${s.x}`);
     expect(s.tl < tlBefore - 600 && s.tl >= 680, `the timeline should narrow beside the sheet and stay usable (was ${tlBefore} px, now ${s.tl} px)`);
     expect(s.mark, 'no line marks the open day on the timeline');
-    expect(s.date === 'Saturday 13 December 2014' && s.sub === '4 posts from Facebook', `the heading reads "${s.date}" / "${s.sub}"`);
-    expect(s.times.join('|') === '9:12 am|11:40 am|4:05 pm|8:30 pm', `the posts' times in the margin: ${s.times.join(', ')}`);
-    expect(s.kinds.join('|') === 'You wrote|Photos you posted|A link you shared|A video you posted', `the posts' kinds in the margin: ${s.kinds.join(', ')}`);
-    expect(s.logos.join('|') === 'Open in Facebook|Facebook|Facebook|Facebook', `each post should show the Facebook logo, a link only where the post has an https page; found ${JSON.stringify(s.logos)}`);
+    expect(s.date === 'Saturday 13 December 2014' && s.sub === '2 posts from Facebook', `the heading reads "${s.date}" / "${s.sub}"`);
+    expect(s.times.join('|') === '9:12 am|4:05 pm', `the posts' times in the margin: ${s.times.join(', ')}`);
+    expect(s.kinds.join('|') === 'You wrote|A link you shared', `the posts' kinds in the margin: ${s.kinds.join(', ')}`);
+    expect(s.logos.join('|') === 'Open in Facebook|Facebook', `each post should show the Facebook logo, a link only where the post has an https page; found ${JSON.stringify(s.logos)}`);
     expect(JSON.stringify(s.postLinks) === JSON.stringify([['https://www.facebook.com/dyi/l/?l=sampletoken1&s=518', '_blank', 'noopener noreferrer', 'Open in Facebook', false, 'true']]), `the logo link to the post: ${JSON.stringify(s.postLinks)}`);
     expect(s.logoSize.every((x) => x === '14x14'), `the logos should all be 14 × 14 px; found ${s.logoSize.join(', ')}`);
     expect(s.paras[0] === 'I left the kettle out.' && s.paras[1].endsWith('<img src=x onerror="window.__pwned=1">') && !s.injected, 'the post words were not shown as plain text, in their paragraphs');
-    expect(s.photos === 3 && s.rows === '1,2', `three photos should show as one, then two side by side (a missing one skipped); got ${s.photos} in rows ${s.rows}`);
-    expect(s.cap === 'Goodbye lunch with the Yaba crew with Tunde Bello and Ifeoma Chukwu', `the caption line reads "${s.cap}"`);
+    expect(s.photos === 0 && !s.len, `the text posts' day should hold no pictures (they are on the photos layer): ${s.photos} photos`);
     expect(s.links.length === 1 && s.links[0][0] === 'https://www.example.com/moving' && /noopener/.test(s.links[0][1]) && s.links[0][2] === '_blank' && s.links[0][3] === 'Ten things nobody tells you about moving abroad' && s.links[0][4] === 'example.com', `the link block: ${JSON.stringify(s.links)}`);
-    expect(s.len === '0:42' && /Play the video, 0:42/.test(s.play), `the video should show its length 0:42; got "${s.len}"`);
     expect(/Sitka|Georgia|serif/.test(s.font) && s.size === 18, `the reading text should be a serif of 18 px; it is ${s.size} px ${s.font}`);
     expect(!s.prev && !s.next && s.focus, 'the day arrows or the focus are wrong on a middle day');
 
@@ -159,11 +167,30 @@ async function sheet() {
     expect(hov[1] === '"Open in Facebook"' && hov[2] === 'visible' && +hov[3] > 0.9, `hovering the logo should show "Open in Facebook": ${JSON.stringify(hov.slice(1))}`);
     await b.hover({ x: 5, y: 5 });
 
+    // The same date's posts with pictures, on the photos layer: photos as one, then two side by side,
+    // the caption line, the video with its length.
+    await b.click('#lanes [data-ev="d13p"] .shape');
+    await sleep(300);
+    const p = await b.ev(`(() => {
+      const sh = document.querySelector('#daySheet');
+      const $$ = (q) => [...sh.querySelectorAll(q)];
+      return { date: sh.querySelector('#dsDate').textContent, sub: sh.querySelector('.ds-sub').textContent, times: $$('.ds-time span').map((e) => e.textContent).join('|'), kinds: $$('.ds-kind span').map((e) => e.textContent).join('|'),
+        photos: $$('.ds-ph').length, rows: $$('.ds-row').map((r) => r.children.length).join(','), cap: (sh.querySelector('.ds-cap') || {}).textContent,
+        len: (sh.querySelector('.ds-len') || {}).textContent, play: (sh.querySelector('.ds-play') || {}).ariaLabel, also: !!sh.querySelector('.ds-also'), edit: !!sh.querySelector('[data-ds-edit]') };
+    })()`);
+    expect(p.date === 'Saturday 13 December 2014' && p.sub === '2 posts from Facebook' && p.times === '11:40 am|8:30 pm' && p.kinds === 'Photos you posted|A video you posted', `the day of posts with pictures reads ${JSON.stringify(p)}`);
+    expect(p.photos === 3 && p.rows === '1,2', `three photos should show as one, then two side by side (a missing one skipped); got ${p.photos} in rows ${p.rows}`);
+    expect(p.cap === 'Goodbye lunch with the Yaba crew with Tunde Bello and Ifeoma Chukwu', `the caption line reads "${p.cap}"`);
+    expect(p.len === '0:42' && /Play the video, 0:42/.test(p.play), `the video should show its length 0:42; got "${p.len}"`);
+    expect(!p.also && !p.edit, `a day alone on its date and layer has no switch, and a posts day no Edit for the whole day: ${JSON.stringify(p)}`);
+
     // A video plays in place.
     await b.ev(`document.querySelector('#daySheet .ds-page').scrollTop = 99999; 1`);
     await sleep(150);
     await b.click('#daySheet .ds-play');
     expect(await b.ev(`!!document.querySelector('#daySheet .ds-video video[src$="fbsamplev1.mp4"]')`), 'clicking the video still did not put the player in its place');
+    await b.click('#lanes [data-ev="d13"] .shape');
+    await sleep(200);
 
     // → and ← step between days on the same layer; the arrow turns off at the last day.
     await b.ev(`document.querySelector('#daySheet .ds-page').focus(); 1`);
@@ -209,6 +236,39 @@ async function sheet() {
     expect(card[0] && card[1], `an ordinary memory should open its card and close the sheet: ${card.join(', ')}`);
     await b.key('Escape');
 
+    // One mark per date: Facebook and Instagram on 15 December on the shared layer are one mark that
+    // names both memories; its tooltip and name list each platform; the sheet switches between them.
+    const one = await b.ev(`(() => {
+      const gs = [...document.querySelectorAll('#lanes [data-evs~="sf15"], #lanes [data-evs~="si15"], #lanes [data-ev="si15"]')];
+      const g = gs[0];
+      return { n: new Set(gs).size, ev: g && g.getAttribute('data-ev'), evs: g && g.getAttribute('data-evs'), tip: g && g.getAttribute('data-tip'), aria: g && g.getAttribute('aria-label'), logos: g ? g.querySelectorAll('svg').length : 0 };
+    })()`);
+    expect(one.n === 1 && one.ev === 'sf15' && one.evs === 'sf15 si15', `two platforms on one date should be one mark naming both: ${JSON.stringify(one)}`);
+    expect(one.tip === 'Mon 15 Dec 2014 · Facebook: 2 posts; Instagram: 1 post' && one.aria === 'Monday 15 December 2014, Facebook: 2 posts; Instagram: 1 post, Social media posts layer', `the shared mark should name each platform: ${JSON.stringify(one)}`);
+    await b.click('#lanes [data-ev="sf15"] .shape');
+    await b.waitFor(`!document.querySelector('#daySheet').hidden`, 4000);
+    await sleep(200);
+    const sw = () => b.ev(`(() => { const a = document.querySelector('#daySheet .ds-also'); const bs = a ? [...a.querySelectorAll('[data-ds-day]')] : [];
+      return { role: a && a.getAttribute('role'), days: bs.map((x) => x.dataset.dsDay + ':' + x.getAttribute('role') + ':' + x.getAttribute('aria-checked')).join('|'), sub: document.querySelector('#daySheet .ds-sub').textContent,
+        focus: document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.dsDay || '' : '', mark: !!document.querySelector('#lanes .sheet-mark') }; })()`);
+    const sw1 = await sw();
+    expect(sw1.role === 'radiogroup' && sw1.days === 'sf15:radio:true|si15:radio:false' && sw1.sub === '2 posts from Facebook', `the sheet of a shared date should open on Facebook with a switch to Instagram: ${JSON.stringify(sw1)}`);
+    await b.click('#daySheet [data-ds-day="si15"]');
+    await sleep(250);
+    const sw2 = await sw();
+    expect(sw2.days === 'sf15:radio:false|si15:radio:true' && sw2.sub === '1 post from Instagram' && sw2.focus === 'si15' && sw2.mark, `choosing Instagram in the switch should open its memory and keep the keyboard on the switch: ${JSON.stringify(sw2)}`);
+    await b.key('ArrowLeft');
+    await sleep(250);
+    const sw3 = await sw();
+    expect(sw3.days === 'sf15:radio:true|si15:radio:false' && sw3.sub === '2 posts from Facebook' && sw3.focus === 'sf15', `← on the switch should go back to Facebook, the keyboard staying on it: ${JSON.stringify(sw3)}`);
+    await b.key('ArrowRight');
+    await b.key('ArrowRight');
+    await sleep(250);
+    const sw4 = await sw();
+    expect(sw4.days === 'sf15:radio:true|si15:radio:false' && sw4.focus === 'sf15', `→ → on a switch of two should wrap round to Facebook: ${JSON.stringify(sw4)}`);
+    await b.click('#daySheet [data-ds-close]');
+    await sleep(200);
+
     // A day from an earlier build: the loader repaired its post's details, and the day's own
     // details and note still show (the tag and person under the date, the note as yours).
     const d17 = await b.ev(`JSON.stringify([__lifelineUndo.data().events.find((e) => e.id === 'd17').posts[0], __lifelineUndo.data().removedImports])`);
@@ -223,7 +283,7 @@ async function sheet() {
     // Each post has Edit and Delete in its margin.
     await b.click('#lanes [data-ev="d13"] .shape');
     const tools = await b.ev(`[...document.querySelectorAll('#daySheet .ds-post')].map((p) => [...p.querySelectorAll('.ds-tool')].map((t) => t.getAttribute('aria-label')).join('+')).join('|')`);
-    expect(tools === 'Edit the 9:12 am post+Delete the 9:12 am post|Edit the 11:40 am post+Delete the 11:40 am post|Edit the 4:05 pm post+Delete the 4:05 pm post|Edit the 8:30 pm post+Delete the 8:30 pm post', `each post should have Edit and Delete in its margin: ${tools}`);
+    expect(tools === 'Edit the 9:12 am post+Delete the 9:12 am post|Edit the 4:05 pm post+Delete the 4:05 pm post', `each post should have Edit and Delete in its margin: ${tools}`);
 
     // Opening and closing a post's form without changing anything makes no Undo step.
     const steps0 = await b.ev('__lifelineUndo.steps().past');
@@ -255,7 +315,8 @@ async function sheet() {
     await b.key('Enter');
     await sleep(300);
     const after = await b.ev(`(() => { const p = __lifelineUndo.data().events.find((e) => e.id === 'd13'); const art = document.querySelector('#daySheet [data-post="p3"]');
-      return { post: [p.posts[2].colorId, p.posts[2].people.length, p.posts[2].tags.join()], day: [p.colorId, p.people.length, p.tags.length],
+      const p3 = p.posts.find((x) => x.id === 'p3');
+      return { post: [p3.colorId, p3.people.length, p3.tags.join()], day: [p.colorId, p.people.length, p.tags.length],
         dot: !!art.querySelector('.ds-time .ds-dot'), meta: [...art.querySelectorAll('.ds-meta > *')].map((e) => e.textContent).join('|'),
         others: document.querySelectorAll('#daySheet .ds-post:not([data-post="p3"]) .ds-meta').length, form: !!document.querySelector('#popover form.details-form') }; })()`);
     expect(after.post[0] === 'c1' && after.post[1] === 1 && after.post[2] === 'goodbye' && after.day.join() === ',0,0', `the details should be saved on the post, not the day: ${JSON.stringify(after)}`);
@@ -280,18 +341,20 @@ async function sheet() {
     await b.ev(`document.querySelector('#daySheet .ds-page').focus(); 1`);
     await b.key('z', { ctrl: true });
     await sleep(300);
-    expect(await b.ev(`(() => { const p = __lifelineUndo.data().events.find((e) => e.id === 'd13').posts[2]; return !p.colorId && !p.people && !p.tags && !document.querySelector('#daySheet [data-post="p3"] .ds-meta'); })()`), 'one Undo should take back the whole post edit');
+    expect(await b.ev(`(() => { const p = __lifelineUndo.data().events.find((e) => e.id === 'd13').posts.find((x) => x.id === 'p3'); return !p.colorId && !p.people && !p.tags && !document.querySelector('#daySheet [data-post="p3"] .ds-meta'); })()`), 'one Undo should take back the whole post edit');
     await b.key('y', { ctrl: true });
     await sleep(300);
-    expect(await b.ev(`__lifelineUndo.data().events.find((e) => e.id === 'd13').posts[2].colorId === 'c1' && !!document.querySelector('#daySheet [data-post="p3"] .ds-dot')`), 'Redo did not bring the post edit back');
+    expect(await b.ev(`__lifelineUndo.data().events.find((e) => e.id === 'd13').posts.find((x) => x.id === 'p3').colorId === 'c1' && !!document.querySelector('#daySheet [data-post="p3"] .ds-dot')`), 'Redo did not bring the post edit back');
 
     // Taking a photo off a post: it leaves the post and the day, and its key is remembered.
+    await b.click('#lanes [data-ev="d13p"] .shape');
+    await sleep(200);
     await tap('#daySheet [data-ds-post-edit="p2"]');
     await b.waitFor(`!!document.querySelector('#popover form.details-form')`, 3000);
     expect((await b.ev(`document.querySelectorAll('#popover .photo-grid .ph[data-id]').length`)) === 3, 'the post form should show that post\'s three photos');
     await b.ev(`document.querySelector('#popover .ph[data-id="fbsampleb2"] [data-remove]').click(); 1`);
     await sleep(300);
-    const gone = await b.ev(`(() => { const d = __lifelineUndo.data(); const ev = d.events.find((e) => e.id === 'd13'); return [ev.posts[1].photos.join(), ev.photos.map((p) => p.id).join(), JSON.stringify(d.removedImports), document.querySelectorAll('#daySheet [data-post="p2"] .ds-ph').length]; })()`);
+    const gone = await b.ev(`(() => { const d = __lifelineUndo.data(); const ev = d.events.find((e) => e.id === 'd13p'); return [ev.posts[0].photos.join(), ev.photos.map((p) => p.id).join(), JSON.stringify(d.removedImports), document.querySelectorAll('#daySheet [data-post="p2"] .ds-ph').length]; })()`);
     expect(gone[0] === 'fbsamplea1,fbsamplec3' && gone[1] === 'fbsamplea1,fbsamplec3' && gone[2] === JSON.stringify({ posts: ['fbp-old'], media: [], postMedia: ['fbm-2002'] }) && gone[3] === 2, `removing a photo from a post: ${JSON.stringify(gone)}`);
     await b.key('Escape');
     await sleep(200);
@@ -299,8 +362,10 @@ async function sheet() {
     // Delete one post: it goes with its video, a toast offers Undo, and its key is remembered.
     await tap('#daySheet [data-ds-post-del="p4"]');
     await sleep(300);
-    const del = await b.ev(`(() => { const d = __lifelineUndo.data(); const ev = d.events.find((e) => e.id === 'd13'); return [ev.posts.map((p) => p.id).join(), (ev.videos || []).length, document.querySelector('.ds-sub').textContent, document.querySelectorAll('#daySheet .ds-post').length, (document.querySelector('#toast') || document.body).textContent.includes('Deleted the 8:30 pm post')]; })()`);
-    expect(del[0] === 'p1,p2,p3' && del[1] === 0 && del[2] === '3 posts from Facebook' && del[3] === 3 && del[4], `deleting the 8:30 pm post: ${JSON.stringify(del)}`);
+    const del = await b.ev(`(() => { const d = __lifelineUndo.data(); const ev = d.events.find((e) => e.id === 'd13p'); return [ev.posts.map((p) => p.id).join(), (ev.videos || []).length, document.querySelector('.ds-sub').textContent, document.querySelectorAll('#daySheet .ds-post').length, (document.querySelector('#toast') || document.body).textContent.includes('Deleted the 8:30 pm post')]; })()`);
+    expect(del[0] === 'p2' && del[1] === 0 && del[2] === '1 post from Facebook' && del[3] === 1 && del[4], `deleting the 8:30 pm post: ${JSON.stringify(del)}`);
+    await b.click('#lanes [data-ev="d13"] .shape');
+    await sleep(200);
     await tap('#daySheet [data-ds-post-del="p1"]');
     await sleep(300);
     expect(await b.ev(`JSON.stringify(__lifelineUndo.data().removedImports.posts) === '["fbp-old","fbp-sample-1"]'`), 'a deleted post\'s key was not remembered');
@@ -308,10 +373,10 @@ async function sheet() {
     await b.key('z', { ctrl: true });
     await sleep(300);
     const back = await b.ev(`[__lifelineUndo.data().events.find((e) => e.id === 'd13').posts.map((p) => p.id).join(), JSON.stringify(__lifelineUndo.data().removedImports.posts), document.querySelectorAll('#daySheet .ds-post').length]`);
-    expect(back[0] === 'p1,p2,p3' && back[1] === '["fbp-old"]' && back[2] === 3, `Undo should bring the deleted post back and forget its key: ${JSON.stringify(back)}`);
+    expect(back[0] === 'p1,p3' && back[1] === '["fbp-old"]' && back[2] === 2, `Undo should bring the deleted post back and forget its key: ${JSON.stringify(back)}`);
     await b.key('y', { ctrl: true });
     await sleep(300);
-    expect(await b.ev(`__lifelineUndo.data().events.find((e) => e.id === 'd13').posts.map((p) => p.id).join() === 'p2,p3'`), 'Redo did not delete the post again');
+    expect(await b.ev(`__lifelineUndo.data().events.find((e) => e.id === 'd13').posts.map((p) => p.id).join() === 'p3'`), 'Redo did not delete the post again');
     await b.key('z', { ctrl: true });
     await sleep(300);
 
