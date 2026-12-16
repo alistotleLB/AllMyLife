@@ -4,7 +4,7 @@ Version numbers follow MAJOR.MINOR.PATCH. A fix-only release raises the last num
 
 ## 2.1.0 (16 December 2026)
 
-- Backups of any size: Back up now, Start over and the uninstaller now save a timeline with more than 4 GB of photos and videos in one file, and Restore from backup reads it.
+- Backups of any size: back up and restore a timeline with more than 4 GB of photos and videos.
 - General performance and stability improvements.
 
 ## 2.0.0 (16 December 2026)
