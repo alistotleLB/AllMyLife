@@ -4,7 +4,7 @@ Version numbers follow MAJOR.MINOR.PATCH. A fix-only release raises the last num
 
 ## 2.0.0 (16 December 2026)
 
-- New name: LifeLine is now AllMyLife. Coming from LifeLine? Choose ⋯ → Settings → Restore from backup… and pick the backup LifeLine saved, and all your memories, photos and videos come back.
+- New name: LifeLine is now AllMyLife. Your memories, photos and videos come across by themselves, and LifeLine’s own folder stays as a backup.
 - General performance and stability improvements.
 
 ## 1.15.0 (15 December 2026)

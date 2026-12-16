@@ -15727,10 +15727,99 @@
     },
   };
 
+  // ═══════════════════════════════════════════════════════════ coming from LifeLine
+  // Updating LifeLine (the app's name up to 1.15.0) installs AllMyLife and removes the LifeLine app,
+  // never its memories folder. On the first start, before the timeline loads, the desktop app copies
+  // that folder's timeline, photos and videos across (LifeLine's folder stays as it was, as a backup);
+  // then a dialog says so once. It asks again on a later start only while this timeline has no memories.
+  let lifelineWelcome = null;
+  const countText = (n, one, many) => `${Number(n || 0).toLocaleString()} ${n === 1 ? one : many}`;
+  const lifelineWhat = (st) => {
+    const parts = [countText(st.memories, 'memory', 'memories')];
+    if (st.photos) parts.push(countText(st.photos, 'photo', 'photos'));
+    if (st.videos) parts.push(countText(st.videos, 'video', 'videos'));
+    return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0];
+  };
+  // A dialog with "Not now" and "Try again": resolves true for Try again.
+  function lifelineAsk(html) {
+    return new Promise((resolve) => {
+      openModal(
+        `${html}<p class="hint">With Not now, AllMyLife starts empty and asks again next time it opens, as long as you haven’t added any memories here.</p>
+        <div class="modal-actions"><span class="sp"></span>
+          <button type="button" class="btn" data-no>Not now</button>
+          <button type="button" class="btn primary" data-yes>Try again</button></div>`,
+        { locked: true }
+      );
+      $('[data-no]', modalCard).addEventListener('click', () => (closeModal(true), resolve(false)));
+      const yes = $('[data-yes]', modalCard);
+      yes.addEventListener('click', () => (closeModal(true), resolve(true)));
+      yes.focus();
+    });
+  }
+  async function fromLifeLine() {
+    if (!(Desk && Desk.lifeline)) return;
+    const state = async () => {
+      try {
+        return await Desk.lifeline.state();
+      } catch {
+        return null;
+      }
+    };
+    let st = await state();
+    for (let tries = 0; st && st.step !== 'welcome' && tries < 20; tries++) {
+      if (st.step === 'missing') {
+        const where = st.dir ? `<p>LifeLine kept them in <b>${esc(st.dir)}</b>.</p>` : '';
+        if (!(await lifelineAsk(`<h2>AllMyLife can’t reach your LifeLine memories</h2>${where}<p>Plug in that drive, or let the cloud folder finish syncing, then choose Try again.</p>`))) return;
+      } else if (st.step === 'copy') {
+        openModal(
+          `<h2>Bringing your timeline across from LifeLine</h2>
+          <p>LifeLine is now called AllMyLife. Copying ${esc(lifelineWhat(st))}…</p>
+          <div class="update-row update-row-left"><span class="update-msg" data-ll-pct>0%</span><span class="update-bar"><i data-ll-bar style="width:0%"></i></span></div>
+          <p class="hint">LifeLine’s own folder stays as it is, as a backup.</p>`,
+          { locked: true }
+        );
+        let r;
+        try {
+          r = await Desk.lifeline.copy();
+        } catch {
+          r = { error: 'AllMyLife stopped answering' };
+        }
+        closeModal(true);
+        if (r && r.ok) {
+          st = await state();
+          break;
+        }
+        const why = String((r && r.error) || 'something went wrong');
+        if (!(await lifelineAsk(`<h2>Your LifeLine timeline couldn’t be copied</h2><p>${esc(why.charAt(0).toUpperCase() + why.slice(1))}. Nothing in LifeLine’s folder was changed.</p>${r && r.space ? '<p>Free up some space (empty the Recycle Bin, say), then choose Try again.</p>' : ''}`))) return;
+      }
+      st = await state();
+    }
+    if (st && st.step === 'welcome') lifelineWelcome = st;
+  }
+  if (Desk && Desk.lifeline) {
+    Desk.lifeline.onProgress((pct) => {
+      const t = $('[data-ll-pct]', modalCard);
+      const b = $('[data-ll-bar]', modalCard);
+      if (t) t.textContent = `${pct}%`;
+      if (b) b.style.width = `${pct}%`;
+    });
+  }
+  function openLifeLineWelcome(st) {
+    openModal(
+      `<h2>LifeLine is now AllMyLife</h2>
+      <p>Your timeline came across: ${esc(lifelineWhat(st))}.</p>
+      <p class="hint">LifeLine’s own folder is still on this computer, untouched, as a backup.</p>
+      <div class="modal-actions"><span class="sp"></span><button type="button" class="btn primary" data-close>Show my timeline</button></div>`
+    );
+    $('[data-close]', modalCard).focus();
+    Desk.lifeline.welcomed().catch(() => {});
+  }
+
   // ═══════════════════════════════════════════════════════════ start
   async function init() {
     let raw = null;
     let loadErr = null;
+    await fromLifeLine(); // first start after LifeLine: its timeline is copied in before it loads
     try {
       raw = await Store.load();
     } catch (err) {
@@ -15778,7 +15867,10 @@
         placeCountries();
         setTimeout(songIdsAtStart, 4000); // ISRCs that MusicBrainz was too busy to give last time
         setTimeout(titleDetailsAtStart, 5000); // movie and series details TMDB couldn't give last time
-        if (S.data.settings.tourDone === false) tourStartSoon(); // she closed AllMyLife mid-tour
+        if (lifelineWelcome) {
+          openLifeLineWelcome(lifelineWelcome);
+          maybeShowWhatsNew(true); // the welcome says what's new: only remember this version
+        } else if (S.data.settings.tourDone === false) tourStartSoon(); // she closed AllMyLife mid-tour
         else maybeShowWhatsNew(false);
         movePhotoPosts();
       }

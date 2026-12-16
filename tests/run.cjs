@@ -5,7 +5,7 @@
  *   npm test                         every check
  *   npm test -- --only server        one check (syntax, server, tidy, storage, missing, safety, undo, tour, flags,
  *                                    add, memform, dates, drag, undokeys, unsaved, keyboard, view, focus, search, startover, backup,
- *                                    reader, media, import, daysheet, daylayer, importscreen, instagram, x, desktop, health, dblclick, card, photoimport,
+ *                                    reader, media, import, daysheet, daylayer, importscreen, instagram, x, desktop, health, lifeline, dblclick, card, photoimport,
  *                                    bigsave, songs, titles, items, onthisday, scrub)
  *   node tests/import-reader.cjs     the Facebook reader, the media server and the import also run alone
  *   node tests/server-media.cjs      (import-flow.cjs --alone skips the part that needs the fixture)
@@ -319,7 +319,11 @@ async function bigSaveCheck() {
 }
 
 // ---------- desktop (Electron, quiet) ----------
-// Polls the window in front while the app runs, so we can prove AllMyLife never jumps forward.
+// Polls the window in front while the app runs, so we can prove AllMyLife never jumps forward. It records
+// each program's path: only this project's own Electron counts, not another Electron app Ali has open.
+// This project's own Electron (the test windows), among the program paths watchForeground saw.
+const OWN_ELECTRON = path.dirname(require('electron')).toLowerCase();
+const testWindowInFront = (seen) => seen.split('|').some((p) => p.trim().toLowerCase().startsWith(OWN_ELECTRON));
 function watchForeground(seconds) {
   const ps = `
 Add-Type @"
@@ -329,8 +333,8 @@ public class FG { [DllImport("user32.dll")] public static extern IntPtr GetForeg
 "@
 $end = (Get-Date).AddSeconds(${seconds}); $seen = @{}
 while ((Get-Date) -lt $end) { $p = 0; [void][FG]::GetWindowThreadProcessId([FG]::GetForegroundWindow(), [ref]$p)
-  try { $seen[(Get-Process -Id $p).ProcessName] = 1 } catch {}; Start-Sleep -Milliseconds 150 }
-$seen.Keys -join ','`;
+  try { $seen[(Get-Process -Id $p).Path] = 1 } catch {}; Start-Sleep -Milliseconds 150 }
+$seen.Keys -join '|'`;
   const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { stdio: 'pipe', windowsHide: true });
   let out = '';
   child.stdout.on('data', (d) => (out += d));
@@ -472,6 +476,123 @@ async function missing() {
   expect(r2.checks && r2.checks.dataDir && path.resolve(r2.checks.dataDir) === path.resolve(gone), `after the folder came back, AllMyLife opened ${r2.checks && r2.checks.dataDir}`);
 }
 
+// ---------- coming from LifeLine (the app's name up to 1.15.0) ----------
+// A made-up LifeLine on this "computer": its settings folder, its memories folder and search keys.
+function fakeLifeLine(root) {
+  const ud = path.join(root, 'LifeLine');
+  const data = path.join(ud, 'data');
+  fs.mkdirSync(path.join(data, 'photos'), { recursive: true });
+  fs.mkdirSync(path.join(data, 'backups'), { recursive: true });
+  const timeline = { app: 'LifeLine', version: 3, updatedAt: 'll1', settings: { name: 'Sample', tourDone: true, seenVersion: '1.15.0' }, layers: [{ id: 'l1', name: 'Home', color: '#e8892d', kind: 'period' }],
+    events: [{ id: 'e1', layerId: 'l1', title: 'First flat', start: '2001-05-01', end: '2004-09-01', photos: [{ id: 'p1', file: 'aa11.jpg', thumb: 'aa11.thumb.jpg' }] }, { id: 'e2', layerId: 'l1', title: 'Beach trip', start: '2010-07-01' }] };
+  fs.writeFileSync(path.join(data, 'lifeline.json'), JSON.stringify(timeline));
+  fs.writeFileSync(path.join(data, 'undo-history.json'), JSON.stringify({ version: 1, stamp: 'll1', past: [], future: [] }));
+  fs.writeFileSync(path.join(data, 'photos', 'aa11.jpg'), 'photo');
+  fs.writeFileSync(path.join(data, 'photos', 'aa11.thumb.jpg'), 'thumb');
+  fs.writeFileSync(path.join(data, 'photos', 'bb22.mp4'), 'video');
+  fs.writeFileSync(path.join(data, 'photos', 'bb22.thumb.jpg'), 'still');
+  fs.writeFileSync(path.join(data, 'backups', 'lifeline-2026-12-01.json'), JSON.stringify(timeline));
+  fs.writeFileSync(path.join(ud, 'search-keys.json'), JSON.stringify({ tmdb: 'made-up' }));
+  return { ud, data };
+}
+const listAll = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true }).map(String).sort() : []);
+
+async function lifelineCheck() {
+  const st = require('../electron/storage.cjs');
+  // 1. Storage: what's found, and the copy under AllMyLife's names.
+  const root = tmpDir('lifeline');
+  expect(st.lifelineFolder(path.join(root, 'nothing')) === null, 'no LifeLine on the computer should give null');
+  const ll = fakeLifeLine(root);
+  const before = listAll(ll.data).map((f) => [f, fs.statSync(path.join(ll.data, f)).mtimeMs]);
+  const found = st.lifelineFolder(ll.ud);
+  expect(found && found.dir === ll.data && found.memories === 2 && found.photos === 1 && found.videos === 1, `LifeLine's folder read as ${JSON.stringify(found)}`);
+  const to = path.join(root, 'allmylife');
+  let space = null;
+  await st.copyFromLifeLine(ll.data, to, { free: () => 1000 }).catch((e) => (space = e));
+  expect(space && space.code === 'SPACE' && /free space/.test(space.message) && !fs.existsSync(path.join(to, 'allmylife.json')), `a nearly full disk: ${space && space.message}`);
+  const r = await st.copyFromLifeLine(ll.data, to);
+  expect(r.files === 7, `copied ${r.files} files, expected 7`);
+  expect(JSON.stringify(listAll(to)) === JSON.stringify(['allmylife.json', 'backups', 'backups\\allmylife-2026-12-01.json', 'photos', 'photos\\aa11.jpg', 'photos\\aa11.thumb.jpg', 'photos\\bb22.mp4', 'photos\\bb22.thumb.jpg', 'undo-history.json']), `AllMyLife's folder after the copy: ${listAll(to)}`);
+  expect(JSON.stringify(before) === JSON.stringify(listAll(ll.data).map((f) => [f, fs.statSync(path.join(ll.data, f)).mtimeMs])), "LifeLine's folder changed during the copy");
+  let again = null;
+  await st.copyFromLifeLine(ll.data, to).catch((e) => (again = e));
+  expect(again && /already has a timeline/.test(again.message), 'a second copy over a timeline with memories was not refused');
+  // An empty AllMyLife timeline (opened once, Not now) may be replaced.
+  const empty = path.join(root, 'empty');
+  fs.mkdirSync(empty, { recursive: true });
+  fs.writeFileSync(path.join(empty, 'allmylife.json'), JSON.stringify({ version: 3, updatedAt: 'x', settings: {}, layers: [], events: [] }));
+  await st.copyFromLifeLine(ll.data, empty);
+  expect(JSON.parse(fs.readFileSync(path.join(empty, 'allmylife.json'), 'utf8')).events.length === 2, 'an empty AllMyLife timeline was not replaced');
+  expect(fs.readdirSync(path.join(empty, 'backups')).some((f) => /^replaced-.*\.json$/.test(f)), 'the empty AllMyLife timeline was not kept in backups/ before being replaced');
+  // A photos folder that is a junction to another drive is followed.
+  const linked = fakeLifeLine(path.join(root, 'linked'));
+  const elsewhere = path.join(root, 'other drive photos');
+  fs.renameSync(path.join(linked.data, 'photos'), elsewhere);
+  fs.symlinkSync(elsewhere, path.join(linked.data, 'photos'), 'junction');
+  const viaLink = path.join(root, 'via-link');
+  await st.copyFromLifeLine(linked.data, viaLink);
+  expect(fs.existsSync(path.join(viaLink, 'photos', 'bb22.mp4')) && !fs.lstatSync(path.join(viaLink, 'photos')).isSymbolicLink(), 'photos behind a junction were not copied');
+  let same = null;
+  await st.copyFromLifeLine(linked.data, linked.data).catch((e) => (same = e));
+  expect(same && /same folder/.test(same.message), 'copying a folder onto itself was not refused');
+  // A copy that fails half-way leaves nothing behind.
+  const broken = path.join(root, 'broken');
+  fs.mkdirSync(path.join(broken, 'undo-history.json'), { recursive: true }); // a folder where a file goes: that copy fails
+  let failed = null;
+  await st.copyFromLifeLine(ll.data, broken).catch((e) => (failed = e));
+  expect(failed && JSON.stringify(listAll(broken)) === JSON.stringify(['backups', 'photos', 'undo-history.json']), `a failed copy left ${listAll(broken)}`);
+  // A chosen folder that's gone, and an unreadable folder.json.
+  fs.writeFileSync(path.join(ll.ud, 'folder.json'), JSON.stringify({ dataDir: path.join(root, 'USB drive', 'LifeLine'), hasTimeline: true }));
+  const gone = st.lifelineFolder(ll.ud);
+  expect(gone && gone.missing && gone.dir === path.join(root, 'USB drive', 'LifeLine'), `an unplugged drive read as ${JSON.stringify(gone)}`);
+  fs.writeFileSync(path.join(ll.ud, 'folder.json'), '{oops');
+  expect(st.lifelineFolder(ll.ud).missing, 'an unreadable folder.json should count as missing');
+
+  // 2. The desktop app's first start: unplugged drive, full disk, the copy and the welcome, a second start.
+  const electronExe = require('electron');
+  const appPath = BUILT ? path.join(ROOT, 'release', 'win-unpacked', 'resources', 'app.asar') : ROOT;
+  const dir = tmpDir('lifeline-desktop');
+  const lld = fakeLifeLine(dir);
+  const data = path.join(dir, 'data');
+  const report = path.join(dir, 'report.json');
+  const start = async (act, extra = {}) => {
+    fs.rmSync(report, { force: true });
+    const child = spawn(electronExe, [appPath], {
+      env: { ...process.env, ALLMYLIFE_TEST_QUIET: '1', ALLMYLIFE_DATA_DIR: data, ALLMYLIFE_TEST_REPORT: report, ALLMYLIFE_TEST_LIFELINE_DIR: lld.ud, ALLMYLIFE_TEST_LIFELINE_ACT: act, ALLMYLIFE_TEST_LIFELINE_SHOT: `lifeline-${act}-${extra.ALLMYLIFE_TEST_LIFELINE_FREE ? 'space' : 'run'}`, ...(SHOTS ? { ALLMYLIFE_TEST_SHOTS: SHOTS } : {}), ...extra, ELECTRON_ENABLE_LOGGING: '' },
+      stdio: 'ignore',
+      windowsHide: true,
+    });
+    await new Promise((resolve) => {
+      const t = setTimeout(() => (child.kill(), resolve()), 45000);
+      child.on('exit', () => (clearTimeout(t), resolve()));
+    });
+    expect(fs.existsSync(report), 'the app wrote no report');
+    const out = JSON.parse(fs.readFileSync(report, 'utf8'));
+    if (out.error) throw new Error(out.error);
+    return out.checks.lifeline;
+  };
+  // An unplugged drive: say so, and Not now starts AllMyLife empty.
+  fs.writeFileSync(path.join(lld.ud, 'folder.json'), JSON.stringify({ dataDir: path.join(dir, 'USB drive', 'LifeLine'), hasTimeline: true }));
+  let c = await start('notnow');
+  expect(c.first && c.first.title === 'AllMyLife can’t reach your LifeLine memories' && c.first.text.includes(path.join(dir, 'USB drive', 'LifeLine')), `unplugged drive: ${JSON.stringify(c.first)}`);
+  expect(!c.record && !listAll(path.join(data, 'photos')).length, 'something was copied from an unplugged drive');
+  fs.rmSync(path.join(lld.ud, 'folder.json'));
+  // A full disk: say so, copy nothing.
+  c = await start('notnow', { ALLMYLIFE_TEST_LIFELINE_FREE: '1000' });
+  expect(c.first && c.first.title === 'Your LifeLine timeline couldn’t be copied' && /free space/.test(c.first.text) && /Nothing in LifeLine’s folder was changed/.test(c.first.text), `full disk: ${JSON.stringify(c.first)}`);
+  expect(!c.record && !listAll(path.join(data, 'photos')).length, 'something was copied onto a full disk');
+  // The copy, then the welcome with what came across.
+  c = await start('welcome');
+  expect(c.first && c.first.title === 'LifeLine is now AllMyLife' && /2 memories, 1 photo and 1 video/.test(c.first.text) && /untouched, as a backup/.test(c.first.text), `welcome: ${JSON.stringify(c.first)}`);
+  expect(c.events === 2 && c.keys && c.record && c.record.welcomed === true && !c.after, `after the welcome: ${JSON.stringify({ events: c.events, keys: c.keys, record: c.record, after: c.after })}`);
+  expect(fs.existsSync(path.join(data, 'photos', 'bb22.mp4')) && fs.existsSync(path.join(data, 'backups', 'allmylife-2026-12-01.json')), 'photos, videos or daily copies did not come across');
+  expect(fs.existsSync(path.join(lld.data, 'lifeline.json')) && fs.existsSync(path.join(lld.data, 'photos', 'aa11.jpg')), "LifeLine's folder lost files");
+  // The next start: no dialog, no second copy.
+  c = await start('none');
+  expect(!c.first && c.events === 2, `second start: ${JSON.stringify(c)}`);
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}
+
 // Snapshot → Save picture… in the desktop app: the file is saved and the toast says where, with Show.
 function desktopSnapshot(sn, pictures) {
   sn = sn || {};
@@ -590,8 +711,8 @@ async function desktop() {
   const realConfigAfter = fs.existsSync(realConfig) ? fs.readFileSync(realConfig, 'utf8') : null;
   expect(realConfigAfter === realConfigBefore, 'the test changed your real AllMyLife settings');
   expect(fs.existsSync(path.join(dir, 'data', 'allmylife.json')), 'nothing saved to disk');
-  // Only the test windows count (the dev Electron binary is "electron"); your own installed AllMyLife may be in front.
-  expect(!front.split(",").some((n) => /^electron$/i.test(n.trim())), `a test window came to the front (seen: ${front})`);
+  // Only the test windows count (this project's own Electron); your installed AllMyLife or another Electron app may be in front.
+  expect(!testWindowInFront(front), `a test window came to the front (seen: ${front})`);
 }
 
 // ---------- health: the problem log, the watch on the app, and "AllMyLife stopped responding" ----------
@@ -3118,7 +3239,7 @@ async function backupCheck() {
     fg.kill();
   }
   const front = (await fg.stop()).trim();
-  expect(!front.split(',').some((n) => /^electron$/i.test(n.trim())), `a test window came to the front (seen: ${front})`);
+  expect(!testWindowInFront(front), `a test window came to the front (seen: ${front})`);
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
 
@@ -3297,7 +3418,9 @@ async function scrubCheck() {
     instagram: () => require('./import-instagram.cjs').check(),
     // The X (Twitter) import: its reader, its layer, the screen in its X mode and the day sheet.
     x: () => require('./import-x.cjs').check(),
-    desktop, health: healthCheck, dblclick: dblclickFlow, photoimport: photoImportFlow,
+    desktop, health: healthCheck,
+    // Coming from LifeLine: its folder found, copied under AllMyLife's names, and the first start's dialogs.
+    lifeline: lifelineCheck, dblclick: dblclickFlow, photoimport: photoImportFlow,
     // A timeline near the limit: what saving it costs the server, and the start-up clean-up with many leftover photos.
     bigsave: bigSaveCheck,
     // Songs in memories: the search through the server (limits, stub), the form, Undo, the ISRC lookup, Your library.

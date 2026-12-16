@@ -46,6 +46,16 @@ contextBridge.exposeInMainWorld('allmylifeDesktop', {
       ipcRenderer.send('health-import', state);
     },
   },
+  // Coming from LifeLine (the app's old name): its timeline is copied across once, on the first start.
+  //   state() -> { step: 'copy' | 'missing' | 'welcome', dir, memories, photos, videos } | null
+  lifeline: {
+    state: () => ipcRenderer.invoke('lifeline-state'),
+    copy: () => ipcRenderer.invoke('lifeline-copy'),
+    welcomed: () => ipcRenderer.invoke('lifeline-welcomed'),
+    onProgress(cb) {
+      ipcRenderer.on('lifeline-progress', (_e, pct) => cb(pct));
+    },
+  },
   // Where memories are saved: { dataDir, custom, defaultDir, missing }
   storage: {
     get: () => ipcRenderer.invoke('storage-get'),

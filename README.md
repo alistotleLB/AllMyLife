@@ -121,7 +121,7 @@ The full list of everything you can do, with shortcuts, is in the **[user guide]
 
 **How do I move to a new computer?** Choose **Settings → Back up now** for one `.zip` file, then **Settings → Restore from backup…** on the new computer.
 
-**I used LifeLine. How do I move to AllMyLife?** AllMyLife is LifeLine's new name. Uninstall LifeLine and leave **Save a backup of my timeline first** ticked: the backup goes to your Documents folder. Then install AllMyLife and choose **⋯ → Settings → Restore from backup…** with that file. Everything comes back: memories, photos and videos.
+**I used LifeLine. How do I move to AllMyLife?** AllMyLife is LifeLine's new name, and you don't need to do anything: LifeLine updates itself to AllMyLife. The first time AllMyLife opens, it brings your memories, photos and videos across, and LifeLine's own folder stays on your computer, untouched, as a backup. Installing AllMyLife yourself does the same.
 
 **What if I don't remember the exact date?** Put in what you know. A year alone is fine; month and day are optional. Memories you can't date yet wait under **Unplaced**.
 

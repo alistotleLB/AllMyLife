@@ -1364,6 +1364,7 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .modal-card.wide { width: min(1180px, 100%); }
 .modal-card h2 { margin: 0 0 8px; font-size: 18px; letter-spacing: -0.01em; }
 .modal-card p { color: var(--muted); line-height: 1.55; }
+.modal-card > p.hint { padding: 0; } /* lines up with the dialog's other text */
 .modal-card .modal-actions { margin-top: 18px; }
 .modal-card code { font-size: 12px; background: var(--panel-2); border: 1px solid var(--border); padding: 1px 5px; border-radius: 5px; }
 

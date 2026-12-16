@@ -175,6 +175,7 @@ async function boot() {
 
   setUpStorage();
   setUpBackups();
+  setUpFromLifeLine();
   setUpSnapshots();
   setUpHealth();
   if (folderMissing) {
@@ -432,6 +433,75 @@ function setUpStorage() {
   });
 }
 let storageTestResult = null;
+
+// ---- coming from LifeLine (the app's name up to 1.15.0) ----
+// Updating LifeLine installs AllMyLife, and AllMyLife's installer removes the LifeLine app but never
+// its memories folder (build/installer.nsh). On AllMyLife's first start, while it has no timeline
+// of its own (an empty one counts as none), the page asks here to copy LifeLine's timeline, photos and videos across (storage.cjs,
+// copyFromLifeLine); LifeLine's folder is left as it was, as the backup. <userData>/from-lifeline.json
+// remembers the copy, so it happens once and the page says so once.
+// Only the installed app looks in the real %APPDATA%\LifeLine; a dev or test run only in the folder
+// ALLMYLIFE_TEST_LIFELINE_DIR names, so a test never copies someone's real LifeLine timeline.
+const LIFELINE_USER_DATA = app.isPackaged ? path.join(app.getPath('appData'), 'LifeLine') : process.env.ALLMYLIFE_TEST_LIFELINE_DIR || null;
+const FROM_LIFELINE = path.join(USER_DATA, 'from-lifeline.json');
+let lifelineBusy = false;
+// { step: 'copy', dir, memories, photos, videos } | { step: 'missing', dir } | { step: 'welcome', memories, photos, videos } | null
+function lifelineState() {
+  let done = null;
+  try {
+    done = JSON.parse(fs.readFileSync(FROM_LIFELINE, 'utf8'));
+  } catch {}
+  if (done) return done.welcomed ? null : { step: 'welcome', memories: done.memories || 0, photos: done.photos || 0, videos: done.videos || 0 };
+  if (folderMissing) return null;
+  const mine = storage.timelineInfo(folder.dataDir);
+  if (mine && (mine.memories > 0 || !mine.readable)) return null; // AllMyLife has a timeline of its own
+  const src = LIFELINE_USER_DATA && storage.lifelineFolder(LIFELINE_USER_DATA);
+  if (!src) return null;
+  if (src.missing) return { step: 'missing', dir: src.dir };
+  return { step: 'copy', dir: src.dir, memories: src.memories, photos: src.photos, videos: src.videos };
+}
+function setUpFromLifeLine() {
+  const fromSender = (e) => win && e.sender === win.webContents;
+  ipcMain.handle('lifeline-state', (e) => (fromSender(e) ? lifelineState() : null));
+  ipcMain.handle('lifeline-copy', async (e) => {
+    if (!fromSender(e) || lifelineBusy) return { error: 'Not now.' };
+    const st = lifelineState();
+    if (!st || st.step !== 'copy') return { error: 'There is nothing to copy.' };
+    lifelineBusy = true;
+    try {
+      await storage.copyFromLifeLine(st.dir, folder.dataDir, {
+        onProgress: (pct) => win && !win.isDestroyed() && win.webContents.send('lifeline-progress', pct),
+        ...(TEST_REPORT && process.env.ALLMYLIFE_TEST_LIFELINE_FREE ? { free: () => Number(process.env.ALLMYLIFE_TEST_LIFELINE_FREE) } : {}),
+      });
+      // The movie and game search keys come along too (they're kept with the app, not the memories).
+      try {
+        const keys = path.join(LIFELINE_USER_DATA, 'search-keys.json');
+        const mine = path.join(USER_DATA, 'search-keys.json');
+        if (fs.existsSync(keys) && !fs.existsSync(mine)) fs.copyFileSync(keys, mine);
+      } catch {}
+      const record = { copiedAt: new Date().toISOString(), from: st.dir, memories: st.memories, photos: st.photos, videos: st.videos, welcomed: false };
+      fs.writeFileSync(FROM_LIFELINE, JSON.stringify(record, null, 2));
+      hlog.write(`Copied the LifeLine timeline across (${st.memories} memories, ${st.photos} photos, ${st.videos} videos).`);
+      return { ok: true };
+    } catch (err) {
+      hlog.write(`Couldn't copy the LifeLine timeline across (${err.code || 'error'}).`); // never a path or a name
+      const why = err.code === 'SPACE' ? err.message : err instanceof SyntaxError ? 'LifeLine’s timeline file can’t be read' : err.code ? 'a file in LifeLine’s folder couldn’t be copied' : err.message;
+      return { error: why, space: err.code === 'SPACE' };
+    } finally {
+      lifelineBusy = false;
+    }
+  });
+  ipcMain.handle('lifeline-welcomed', (e) => {
+    if (!fromSender(e)) return false;
+    try {
+      const done = JSON.parse(fs.readFileSync(FROM_LIFELINE, 'utf8'));
+      fs.writeFileSync(FROM_LIFELINE, JSON.stringify({ ...done, welcomed: true }, null, 2));
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
 function restart() {
   closeChecked = true; // the page has already saved
   for (const k of ['ALLMYLIFE_DATA_DIR', 'ALLMYLIFE_TEST_DATA_DIR_SET']) delete process.env[k]; // the restart reads folder.json
@@ -862,6 +932,35 @@ async function healthSelfTest(js) {
   return out;
 }
 
+// The first start after LifeLine, as the page shows it. ALLMYLIFE_TEST_LIFELINE_ACT: 'notnow' or
+// 'welcome' says which button to press in the first dialog.
+async function lifelineSelfTest(js, shot) {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const dialog = () => js(`(() => { const m = document.querySelector('#modal'); const h = m && !m.hidden && m.querySelector('h2'); return h ? { title: h.textContent, text: m.innerText } : null; })()`);
+  const out = {};
+  let d = null;
+  for (let i = 0; i < 150; i++) {
+    d = await dialog();
+    if ((d && !/^Bringing/.test(d.title)) || (!d && i >= 20)) break;
+    await wait(100);
+  }
+  out.first = d;
+  await shot(process.env.ALLMYLIFE_TEST_LIFELINE_SHOT || 'lifeline');
+  const act = process.env.ALLMYLIFE_TEST_LIFELINE_ACT;
+  if (act === 'notnow') await js(`(() => { const b = document.querySelector('#modal [data-no]'); if (b) b.click(); return !!b; })()`);
+  if (act === 'welcome') await js(`(() => { const b = document.querySelector('#modal [data-close]'); if (b) b.click(); return !!b; })()`);
+  await wait(1500);
+  out.after = await dialog();
+  out.events = await js(`fetch('api/data', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((d) => (d ? d.events.length : null)).catch(() => null)`);
+  try {
+    out.record = JSON.parse(fs.readFileSync(FROM_LIFELINE, 'utf8'));
+  } catch {
+    out.record = null;
+  }
+  out.keys = fs.existsSync(path.join(USER_DATA, 'search-keys.json'));
+  return out;
+}
+
 // ---- self-test (dev runs only, used by tests/run.cjs) ----
 function runSelfTest(port) {
   const report = { checks: {}, error: null };
@@ -899,6 +998,12 @@ function runSelfTest(port) {
       // ALLMYLIFE_TEST_HEALTH: only the "stopped responding" handling (npm test -- --only health).
       if (process.env.ALLMYLIFE_TEST_HEALTH) {
         report.checks.health = await healthSelfTest(js);
+        clearTimeout(timer);
+        return done();
+      }
+      // ALLMYLIFE_TEST_LIFELINE_DIR: only the first start after LifeLine (npm test -- --only lifeline).
+      if (process.env.ALLMYLIFE_TEST_LIFELINE_DIR) {
+        report.checks.lifeline = await lifelineSelfTest(js, shotEarly);
         clearTimeout(timer);
         return done();
       }

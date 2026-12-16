@@ -9,6 +9,7 @@
 ; pictures are shown in their place. The button pictures can be clicked, and a timer steps them
 ; through their hover and press frames as the pointer moves over them.
 ; Silent installs and updates (--updated) skip the slides and the backup, and stay fast.
+; Installing over LifeLine (the app's old name) removes the LifeLine app first, never its memories.
 ; If the window is ever too small for the pictures, the standard pages show, in navy (llDress).
 ;
 ; The installer and the uninstaller are built separately: in the uninstaller every function needs
@@ -33,6 +34,9 @@
 ; These run before electron-builder's own section: the slides play before the files are copied, and
 ; the backup is saved before anything is removed.
 !ifndef BUILD_UNINSTALLER
+  Section "-llFromLifeLine"
+    Call llRemoveLifeLine
+  SectionEnd
   Section "-llSlides"
     Call llRunSlides
   SectionEnd
@@ -509,6 +513,50 @@ Var llF2
       StrCpy $1 "slide$0"
       StrCpy $0 $llPic
       Call llLoad
+    FunctionEnd
+
+    ; Coming from LifeLine (the app's name up to 1.15.0): LifeLine's own updater runs this installer
+    ; (silently, when LifeLine closes), or someone installs AllMyLife while LifeLine is still there.
+    ; The LifeLine app is removed, so it stops offering this update, but never its memories folder:
+    ; LifeLine's uninstaller keeps it, and run silently it skips its backup step. That folder is the
+    ; backup; AllMyLife copies the timeline from it on its first start (electron/main.cjs).
+    ; 62eceba1-… is the id electron-builder gave LifeLine (from com.alichehadefarhat.lifeline).
+    Function llRemoveLifeLine
+      ReadRegStr $R0 HKCU "Software\62eceba1-e073-502b-9a11-4a0f15ee7dd3" "InstallLocation"
+      ${If} $R0 == ""
+      ${OrIfNot} ${FileExists} "$R0\Uninstall LifeLine.exe"
+        Return
+      ${EndIf}
+      ; LifeLine has closed itself before its updater runs this; wait for it and its helpers to go
+      ; (up to 20 s). Still open after 2 s (installing by hand)? Ask it to close (no /F): it saves
+      ; first. If it is still open after that, LifeLine stays: removing it would close it by force.
+      StrCpy $R6 "open"
+      ${For} $R4 1 80
+        nsExec::Exec `"$SYSDIR\cmd.exe" /C tasklist /FI "USERNAME eq %USERNAME%" /FI "IMAGENAME eq LifeLine.exe" /FO CSV /NH | "$SYSDIR\findstr.exe" /B /I /C:"\"LifeLine.exe\""`
+        Pop $R5
+        ${If} $R5 = 1 ; findstr found no LifeLine.exe
+          StrCpy $R6 "closed"
+          ${Break}
+        ${EndIf}
+        ${If} $R4 = 8
+          nsExec::Exec `"$SYSDIR\cmd.exe" /C taskkill /FI "USERNAME eq %USERNAME%" /IM LifeLine.exe`
+          Pop $R5
+        ${EndIf}
+        Sleep 250
+      ${Next}
+      ${If} $R6 != "closed"
+        Return
+      ${EndIf}
+      ; _?= keeps the uninstaller in place, so ExecWait waits for it; it can't remove itself then, so
+      ; that is done here, but only once it has removed LifeLine (exit code 0, LifeLine.exe gone).
+      ClearErrors
+      ExecWait '"$R0\Uninstall LifeLine.exe" /currentuser /S _?=$R0' $R1
+      ${IfNot} ${Errors}
+      ${AndIf} $R1 = 0
+      ${AndIfNot} ${FileExists} "$R0\LifeLine.exe"
+        Delete "$R0\Uninstall LifeLine.exe"
+        RMDir "$R0"
+      ${EndIf}
     FunctionEnd
 
     ; Runs in the install section, before the files are copied: 3 slides x 5 s, the line to 90%.
