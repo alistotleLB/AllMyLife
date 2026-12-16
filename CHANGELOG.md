@@ -2,6 +2,11 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. A fix-only release raises the last number, new features raise the middle one, and a big change, such as a new saved-file layout that older versions can't open, raises the first. 1.0.0 is the first Windows app published on GitHub.
 
+## 2.1.0 (16 December 2026)
+
+- Backups of any size: Back up now, Start over and the uninstaller now save a timeline with more than 4 GB of photos and videos in one file, and Restore from backup reads it.
+- General performance and stability improvements.
+
 ## 2.0.0 (16 December 2026)
 
 - New name: LifeLine is now AllMyLife. Your memories, photos and videos come across by themselves, and LifeLine’s own folder stays as a backup.

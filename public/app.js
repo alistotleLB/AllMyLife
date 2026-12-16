@@ -12481,14 +12481,14 @@
   // ═══════════════════════════════════════════════════════════ export / import
   // Returns the blob: address, which main.cjs echoes back for a backup (so Start over knows its own).
   // keep: the caller revokes it (once the Save window is answered).
-  function download(blob, name, keep) {
+  function download(blob, name) {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = name;
     document.body.appendChild(a);
     a.click();
     a.remove();
-    if (!keep) setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     return a.href;
   }
   // One file with everything: the timeline and every photo (made by the server as a .zip).
@@ -12534,16 +12534,14 @@
       backupError = unreachable(err);
       return fail(`Couldn’t make a backup: ${backupError}.`);
     }
-    if (!info.ok && opts.wait) return fail('Your photos are too big for one backup file. Copy the AllMyLife\\data folder to another drive first, then untick the backup to start over.');
-    if (!info.ok) {
-      openModal(`<h2>Too big for one file</h2><p>Your photos add up to more than one backup file can hold. To back up everything, copy the whole <code>AllMyLife\\data</code> folder to another drive instead.</p><div class="modal-actions"><span class="sp"></span><button type="button" class="btn primary" data-close>OK</button></div>`);
-      return { ok: false, where: '', msg: '' };
-    }
     backupError = '';
     const mb = info.bytes / 1048576;
     const files = [info.photos ? plural(info.photos, 'photo', 'photos') : '', info.videos ? plural(info.videos, 'video', 'videos') : ''].filter(Boolean).join(' and ');
     const what = `your timeline${files ? ` and ${files}` : ''}`;
     const name = `AllMyLife backup ${backupFileStamp()}.zip`;
+    // Desktop: the Save window saves the file as the server writes it (a big backup is never held in
+    // the page); main.cjs reports how the download ended.
+    if (opts.wait && deskBackup) return waitForSave(new URL(`api/backup.zip?t=${Date.now()}`, location.href).href, name);
     if (opts.wait) {
       let blob;
       try {
@@ -12554,14 +12552,11 @@
         backupError = unreachable(err);
         return fail(`Couldn’t make a backup: ${backupError}.`);
       }
-      // Start over was closed while the backup was being made: don't open a Save window for it.
+      // Start over was closed while the backup was being made: don't save it.
       if (opts.stillWanted && !opts.stillWanted()) return { ok: false, where: '', msg: '' };
-      if (!deskBackup) {
-        download(blob, name);
-        handedOver();
-        return { ok: true, where: '', handed: true, msg: '' };
-      }
-      return waitForSave(blob, name);
+      download(blob, name);
+      handedOver();
+      return { ok: true, where: '', handed: true, msg: '' };
     }
     const a = document.createElement('a');
     a.href = `api/backup.zip?t=${Date.now()}`;
@@ -12570,19 +12565,23 @@
     a.click();
     a.remove();
     handedOver();
-    toast(`Backing up ${what} into one file (${mb < 1 ? 'under 1' : Math.round(mb)} MB)`);
+    toast(`Backing up ${what} into one file (${mb < 1 ? 'under 1 MB' : mb < 1000 ? `${Math.round(mb)} MB` : `${(mb / 1024).toFixed(1)} GB`})`);
     return { ok: true, where: '', msg: '' };
 
-    // Desktop: Windows' Save window asks where; erase only once this file (matched by its blob:
-    // address, since a Back up now may still be writing) is really written.
-    async function waitForSave(blob, name) {
+    // Desktop: Windows' Save window asks where; erase only once this file (matched by its address,
+    // which is its own, since a Back up now may still be writing) is really written.
+    async function waitForSave(url, name) {
       if (backupWaiter) backupWaiter.resolve({ outcome: 'cancelled', folder: '' }); // never two waiting at once
-      const waiter = { url: '', resolve: null };
+      const waiter = { url, resolve: null };
       const ended = new Promise((res) => (waiter.resolve = res));
       backupWaiter = waiter;
-      waiter.url = download(blob, name, true);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
       const d = await ended;
-      setTimeout(() => URL.revokeObjectURL(waiter.url), 1000);
       // Start over was closed while its Save window was open: nothing is erased, but say where the file went.
       if (opts.stillWanted && !opts.stillWanted()) {
         if (d.outcome === 'completed') toast(`Backup saved in ${shortPath(d.folder || '', 46)} · Nothing was erased`, { label: 'Show', fn: () => Desk.backup.show() });
@@ -12598,10 +12597,12 @@
     }
   }
 
-  // Reading a backup .zip in the browser, one piece at a time (no need to load it all).
+  // Reading a backup .zip in the browser, one piece at a time (no need to load it all). A backup past
+  // 4 GB or 65,535 files has ZIP64 records (writeZip in server.js; the server reads them in zipIndex).
   async function readZip(file) {
     const tailLen = Math.min(file.size, 65557);
-    const tail = new DataView(await file.slice(file.size - tailLen).arrayBuffer());
+    const tailAt = file.size - tailLen;
+    const tail = new DataView(await file.slice(tailAt).arrayBuffer());
     let eocd = -1;
     for (let i = tailLen - 22; i >= 0; i--) {
       if (tail.getUint32(i, true) === 0x06054b50) {
@@ -12610,9 +12611,20 @@
       }
     }
     if (eocd < 0) throw new Error('it isn’t a zip file');
-    const count = tail.getUint16(eocd + 10, true);
-    const cdSize = tail.getUint32(eocd + 12, true);
-    const cdOff = tail.getUint32(eocd + 16, true);
+    let count = tail.getUint16(eocd + 10, true);
+    let cdSize = tail.getUint32(eocd + 12, true);
+    let cdOff = tail.getUint32(eocd + 16, true);
+    if (tailAt + eocd >= 20) {
+      const loc = new DataView(await file.slice(tailAt + eocd - 20, tailAt + eocd).arrayBuffer());
+      if (loc.getUint32(0, true) === 0x07064b50) {
+        const at = Number(loc.getBigUint64(8, true));
+        const rec = new DataView(await file.slice(at, at + 56).arrayBuffer());
+        if (rec.byteLength < 56 || rec.getUint32(0, true) !== 0x06064b50) throw new Error('the zip file is damaged');
+        count = Number(rec.getBigUint64(32, true));
+        cdSize = Number(rec.getBigUint64(40, true));
+        cdOff = Number(rec.getBigUint64(48, true));
+      }
+    }
     const cd = new DataView(await file.slice(cdOff, cdOff + cdSize).arrayBuffer());
     const dec = new TextDecoder();
     const entries = [];
@@ -12620,13 +12632,30 @@
     for (let i = 0; i < count && p + 46 <= cd.byteLength; i++) {
       if (cd.getUint32(p, true) !== 0x02014b50) throw new Error('the zip file is damaged');
       const nlen = cd.getUint16(p + 28, true);
-      entries.push({
+      const xlen = cd.getUint16(p + 30, true);
+      const e = {
         method: cd.getUint16(p + 10, true),
         csize: cd.getUint32(p + 20, true),
+        usize: cd.getUint32(p + 24, true),
         lho: cd.getUint32(p + 42, true),
         name: dec.decode(new Uint8Array(cd.buffer, p + 46, nlen)).split('\\').join('/'),
-      });
-      p += 46 + nlen + cd.getUint16(p + 30, true) + cd.getUint16(p + 32, true);
+      };
+      // Values that read 0xffffffff are in the ZIP64 extra field (id 1), in this order.
+      const x0 = p + 46 + nlen;
+      for (let q = x0; q + 4 <= x0 + xlen && q + 4 <= cd.byteLength; q += 4 + cd.getUint16(q + 2, true)) {
+        if (cd.getUint16(q, true) !== 1) continue;
+        let r = q + 4;
+        const stop = Math.min(r + cd.getUint16(q + 2, true), cd.byteLength);
+        for (const k of ['usize', 'csize', 'lho']) {
+          if (e[k] === 0xffffffff && r + 8 <= stop) {
+            e[k] = Number(cd.getBigUint64(r, true));
+            r += 8;
+          }
+        }
+        break;
+      }
+      entries.push(e);
+      p += 46 + nlen + xlen + cd.getUint16(p + 32, true);
     }
     const blobOf = async (e, type = '') => {
       const h = new DataView(await file.slice(e.lho, e.lho + 30).arrayBuffer());
@@ -12662,9 +12691,13 @@
     }
     if (!picked || picked.canceled) return;
     if (picked.error) return toast(picked.error);
-    // The whole file is copied to the page before the confirm, so a big backup on a slow drive
-    // can take a while: after a short pause a locked "Reading your backup…" dialog says so.
-    let blob;
+    // The server reads the backup where it is: first the timeline inside it, then, after Replace,
+    // its photos and videos straight into the photos folder. A big backup on a slow drive can take a
+    // moment to open: after a short pause a locked "Reading your backup…" dialog says so.
+    const base = `api/restore/${encodeURIComponent(picked.token)}`;
+    const why = async (r) => (r.status === 422 ? (await r.text()) || 'AllMyLife couldn’t read it' : r.status === 404 ? 'it was chosen too long ago. Choose it again' : 'AllMyLife couldn’t read it');
+    let info;
+    let data;
     let busy = false;
     const slow = setTimeout(() => {
       if (!modal.hidden) return; // another dialog is open: don't cover it
@@ -12672,16 +12705,40 @@
       openModal('<div data-restore-busy><h2>Restoring your backup</h2><p>Reading your backup…</p></div>', { locked: true });
     }, 300);
     try {
-      const r = await fetch(`api/restore/${encodeURIComponent(picked.token)}`, { cache: 'no-store' });
-      if (!r.ok) throw new Error();
-      blob = await r.blob();
-    } catch {
-      return toast('That file couldn’t be restored: AllMyLife couldn’t read it');
+      const r = await fetch(`${base}/timeline`, { cache: 'no-store' });
+      if (!r.ok) throw new Error(await why(r));
+      info = await r.json();
+      data = normalize(info.timeline);
+    } catch (err) {
+      return toast(`That file couldn’t be restored: ${err.message === 'Failed to fetch' || !err.message ? 'AllMyLife couldn’t read it' : err.message}`);
     } finally {
       clearTimeout(slow);
       if (busy && $('[data-restore-busy]', modalCard)) closeModal(true);
     }
-    await restoreFile(new File([blob], picked.name, { lastModified: picked.modified }));
+    // One answer per line: { done, total } as it goes, then { failed, end } or { error }.
+    const putBack = async (prog) => {
+      const r = await fetch(`${base}/media`, { method: 'POST', cache: 'no-store' });
+      if (!r.ok) throw new Error(await why(r));
+      const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buf = '';
+      let last = null;
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += value;
+        for (let i; (i = buf.indexOf('\n')) >= 0; ) {
+          const line = buf.slice(0, i);
+          buf = buf.slice(i + 1);
+          if (!line) continue;
+          last = JSON.parse(line);
+          if (last.total) prog(last.done, last.total);
+        }
+      }
+      if (!last || (!last.end && !last.error)) throw new Error('AllMyLife stopped reading it');
+      // Stopped part-way (a full disk): the files not reached count as not put back.
+      return last.failed + (last.error ? last.total - last.done : 0);
+    };
+    await replaceWithBackup({ name: picked.name, data, nPhotos: info.photos, nVideos: info.videos, files: info.files, putBack });
   }
   $('#importFile').addEventListener('change', (e) => {
     const input = e.target;
@@ -12722,41 +12779,66 @@
     }
     const isVideo = (x) => VIDEO_NAME.test(x.name.split('/').pop());
     const nVideos = photoEntries.filter(isVideo).length;
-    const nPhotos = photoEntries.filter((x) => !x.name.includes('.thumb.') && !isVideo(x)).length;
+    // Uploaded one at a time (the browser version: the server can't open a file picked in the page).
+    const putBack = async (prog) => {
+      if (Store.mode !== 'server') {
+        toast(`The ${nVideos ? 'photos and videos' : 'photos'} in this backup need AllMyLife started with “Start AllMyLife.cmd” — only the timeline was restored.`);
+        return 0;
+      }
+      let failed = 0;
+      for (const [i, x] of photoEntries.entries()) {
+        const name = x.name.split('/').pop();
+        prog(i, photoEntries.length);
+        try {
+          if (await havePhoto(name)) continue; // already here (havePhoto reads each answer: see drained)
+          if (VIDEO_NAME.test(name)) {
+            // Streamed in (a video can be far bigger than a photo); blobOf gives a slice of the zip, not a copy.
+            const type = /\.webm$/.test(name) ? 'video/webm' : 'video/mp4';
+            const r = await drained(await fetch(`api/videos/${name}`, { method: 'PUT', headers: { 'Content-Type': type }, body: await zip.blobOf(x, type) }));
+            if (!r.ok) throw new Error(`the upload failed (${r.status})`);
+          } else {
+            const type = MIME_OF[name.split('.').pop().toLowerCase()] || 'image/jpeg';
+            await putPhoto(name, await zip.blobOf(x, type), type);
+          }
+        } catch {
+          failed++;
+        }
+      }
+      return failed;
+    };
+    await replaceWithBackup({
+      name: file.name,
+      data,
+      nPhotos: photoEntries.filter((x) => !x.name.includes('.thumb.') && !isVideo(x)).length,
+      nVideos,
+      files: photoEntries.length,
+      putBack,
+    });
+  }
+
+  // The confirm, then the photos and videos put back (putBack(prog) gives how many failed), then the timeline.
+  async function replaceWithBackup({ name, data, nPhotos, nVideos, files: nFiles, putBack }) {
     const files = [nPhotos ? plural(nPhotos, 'photo', 'photos') : '', nVideos ? plural(nVideos, 'video', 'videos') : ''].filter(Boolean).join(' and ');
     const ok = await confirmBox(
       'Replace your timeline with this backup?',
-      `${backupSavedText(file.name)}Your current timeline (${plural(S.data.events.length, 'memory', 'memories')}) will be replaced by the backup’s ${plural(data.events.length, 'memory', 'memories')}${files ? ` and ${files}` : ''}. You can undo right after.`,
+      `${backupSavedText(name)}Your current timeline (${plural(S.data.events.length, 'memory', 'memories')}) will be replaced by the backup’s ${plural(data.events.length, 'memory', 'memories')}${files ? ` and ${files}` : ''}. You can undo right after.`,
       'Replace',
       false
     );
     if (!ok) return;
     let failed = 0; // photos and videos that couldn't be put back
-    if (photoEntries.length) {
-      if (Store.mode !== 'server') toast(`The ${nVideos ? 'photos and videos' : 'photos'} in this backup need AllMyLife started with “Start AllMyLife.cmd” — only the timeline was restored.`);
-      else {
-        openModal(`<h2>Restoring your backup</h2><p data-prog>Putting your ${nVideos ? 'photos and videos' : 'photos'} back…</p>`, { locked: true });
-        const prog = $('[data-prog]', modalCard);
-        for (const [i, x] of photoEntries.entries()) {
-          const name = x.name.split('/').pop();
-          prog.textContent = `Putting your ${nVideos ? 'photos and videos' : 'photos'} back… ${i + 1} of ${photoEntries.length}`;
-          try {
-            if (await havePhoto(name)) continue; // already here (havePhoto reads each answer: see drained)
-            if (VIDEO_NAME.test(name)) {
-              // Streamed in (a video can be far bigger than a photo); blobOf gives a slice of the zip, not a copy.
-              const type = /\.webm$/.test(name) ? 'video/webm' : 'video/mp4';
-              const r = await drained(await fetch(`api/videos/${name}`, { method: 'PUT', headers: { 'Content-Type': type }, body: await zip.blobOf(x, type) }));
-              if (!r.ok) throw new Error(`the upload failed (${r.status})`);
-            } else {
-              const type = MIME_OF[name.split('.').pop().toLowerCase()] || 'image/jpeg';
-              await putPhoto(name, await zip.blobOf(x, type), type);
-            }
-          } catch {
-            failed++;
-          }
-        }
+    if (nFiles) {
+      const what = nVideos ? 'photos and videos' : 'photos';
+      openModal(`<h2>Restoring your backup</h2><p data-prog>Putting your ${what} back…</p>`, { locked: true });
+      const prog = $('[data-prog]', modalCard);
+      try {
+        failed = await putBack((done, total) => (prog.textContent = `Putting your ${what} back… ${Math.min(done + 1, total).toLocaleString()} of ${total.toLocaleString()}`));
+      } catch (err) {
         closeModal(true);
+        toast(`That file couldn’t be restored: ${err.message === 'Failed to fetch' || !err.message ? 'AllMyLife couldn’t read it' : err.message}`);
+        return; // nothing was replaced
       }
+      closeModal(true);
     }
     S.data = data;
     S.filter = null;

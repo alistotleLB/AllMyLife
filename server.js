@@ -18,6 +18,7 @@ const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
 const zlib = require('zlib');
+const stream = require('stream');
 const { pipeline } = require('stream/promises');
 const crypto = require('crypto');
 const { exec } = require('child_process');
@@ -572,7 +573,9 @@ function crc32Js(buf, crc = 0) {
 }
 const crc32 = typeof zlib.crc32 === 'function' ? (buf, crc = 0) => zlib.crc32(buf, crc) : crc32Js;
 const STREAM_OVER = 8 * 1024 * 1024; // bigger files go into a backup in pieces, never whole in memory
-const ZIP_LIMIT = 0xfff00000; // a plain zip file tops out at 4 GB
+// A plain zip tops out at 4 GB and 65,535 files; past either, the backup adds ZIP64 records (as
+// Windows, 7-Zip and macOS read them), so a timeline of any size fits in one file.
+const ZIP32 = 0xffffffff;
 const README_TXT = (day) =>
   `AllMyLife backup — ${day}\r\n\r\n` +
   'This file holds your whole timeline (allmylife.json) and all your photos and videos (the photos folder).\r\n\r\n' +
@@ -700,9 +703,7 @@ async function handleBackup(req, res, query) {
     if (err.code === 'ENOENT') return send(res, 404, 'Nothing has been saved yet');
     throw err;
   }
-  const fits = c.bytes < ZIP_LIMIT && c.names.length + 2 < 65535;
-  if (query.has('check')) return send(res, 200, JSON.stringify({ ok: fits, photos: c.photos, videos: c.videos, bytes: c.bytes }), MIME['.json']);
-  if (!fits) return send(res, 413, 'Too many photos and videos for one backup file — copy the data folder instead.');
+  if (query.has('check')) return send(res, 200, JSON.stringify({ ok: true, photos: c.photos, videos: c.videos, bytes: c.bytes }), MIME['.json']);
 
   const day = localDay();
   const now = new Date();
@@ -749,19 +750,29 @@ async function writeZip(c, day, rawWrite) {
   const addEntry = async (name, crc, csize, usize, method, writeBody) => {
     const nameBuf = Buffer.from(name, 'utf8');
     const entry = { nameBuf, crc, csize, usize, method, at: offset };
-    const h = Buffer.alloc(30);
+    // A file of 4 GB or more gives its sizes in a ZIP64 extra field (then both, in the local header).
+    const big = usize >= ZIP32 || csize >= ZIP32;
+    const h = Buffer.alloc(big ? 50 : 30);
     h.writeUInt32LE(0x04034b50, 0);
-    h.writeUInt16LE(20, 4);
+    h.writeUInt16LE(big ? 45 : 20, 4);
     h.writeUInt16LE(0x0800, 6); // names are UTF-8
     h.writeUInt16LE(entry.method, 8);
     h.writeUInt16LE(dosTime, 10);
     h.writeUInt16LE(dosDate, 12);
     h.writeUInt32LE(entry.crc, 14);
-    h.writeUInt32LE(entry.csize, 18);
-    h.writeUInt32LE(entry.usize, 22);
+    h.writeUInt32LE(big ? ZIP32 : entry.csize, 18);
+    h.writeUInt32LE(big ? ZIP32 : entry.usize, 22);
     h.writeUInt16LE(nameBuf.length, 26);
-    await write(h);
+    if (big) {
+      h.writeUInt16LE(20, 28);
+      h.writeUInt16LE(1, 30);
+      h.writeUInt16LE(16, 32);
+      h.writeBigUInt64LE(BigInt(usize), 34);
+      h.writeBigUInt64LE(BigInt(csize), 42);
+    }
+    await write(h.subarray(0, 30));
     await write(nameBuf);
+    if (big) await write(h.subarray(30));
     await writeBody();
     central.push(entry);
   };
@@ -799,40 +810,76 @@ async function writeZip(c, day, rawWrite) {
       if (c.sizes.get(n) > STREAM_OVER) await addBigFile(`photos/${n}`, file, c.sizes.get(n));
       else await addFile(`photos/${n}`, await fsp.readFile(file), false);
     }
+    // The table of contents, in pieces of about 1 MB (70,000 entries are a few MB).
     const cdStart = offset;
+    let pending = [];
+    let pendingLen = 0;
     for (const e of central) {
-      const h = Buffer.alloc(46);
+      // Sizes or a place past 4 GB go in a ZIP64 extra field, in this order, and read 0xffffffff here.
+      const wide = [e.usize, e.csize, e.at].filter((v) => v >= ZIP32);
+      const h = Buffer.alloc(46 + e.nameBuf.length + (wide.length ? 4 + wide.length * 8 : 0));
       h.writeUInt32LE(0x02014b50, 0);
-      h.writeUInt16LE(20, 4);
-      h.writeUInt16LE(20, 6);
+      h.writeUInt16LE(wide.length ? 45 : 20, 4);
+      h.writeUInt16LE(wide.length ? 45 : 20, 6);
       h.writeUInt16LE(0x0800, 8);
       h.writeUInt16LE(e.method, 10);
       h.writeUInt16LE(dosTime, 12);
       h.writeUInt16LE(dosDate, 14);
       h.writeUInt32LE(e.crc, 16);
-      h.writeUInt32LE(e.csize, 20);
-      h.writeUInt32LE(e.usize, 24);
+      h.writeUInt32LE(Math.min(e.csize, ZIP32), 20);
+      h.writeUInt32LE(Math.min(e.usize, ZIP32), 24);
       h.writeUInt16LE(e.nameBuf.length, 28);
-      h.writeUInt32LE(e.at, 42);
-      await write(h);
-      await write(e.nameBuf);
+      h.writeUInt16LE(wide.length ? 4 + wide.length * 8 : 0, 30);
+      h.writeUInt32LE(Math.min(e.at, ZIP32), 42);
+      e.nameBuf.copy(h, 46);
+      if (wide.length) {
+        let q = 46 + e.nameBuf.length;
+        h.writeUInt16LE(1, q);
+        h.writeUInt16LE(wide.length * 8, q + 2);
+        for (const v of wide) h.writeBigUInt64LE(BigInt(v), (q += 8) - 4);
+      }
+      pending.push(h);
+      pendingLen += h.length;
+      if (pendingLen > 1024 * 1024) {
+        await write(Buffer.concat(pending));
+        pending = [];
+        pendingLen = 0;
+      }
+    }
+    if (pending.length) await write(Buffer.concat(pending));
+    const cdSize = offset - cdStart;
+    const wideEnd = central.length >= 0xffff || cdSize >= ZIP32 || cdStart >= ZIP32;
+    if (wideEnd) {
+      // ZIP64 end of central directory record, then its locator.
+      const rec = Buffer.alloc(56 + 20);
+      rec.writeUInt32LE(0x06064b50, 0);
+      rec.writeBigUInt64LE(44n, 4);
+      rec.writeUInt16LE(45, 12);
+      rec.writeUInt16LE(45, 14);
+      rec.writeBigUInt64LE(BigInt(central.length), 24);
+      rec.writeBigUInt64LE(BigInt(central.length), 32);
+      rec.writeBigUInt64LE(BigInt(cdSize), 40);
+      rec.writeBigUInt64LE(BigInt(cdStart), 48);
+      rec.writeUInt32LE(0x07064b50, 56);
+      rec.writeBigUInt64LE(BigInt(offset), 64);
+      rec.writeUInt32LE(1, 72);
+      await write(rec);
     }
     const end = Buffer.alloc(22);
     end.writeUInt32LE(0x06054b50, 0);
-    end.writeUInt16LE(central.length, 8);
-    end.writeUInt16LE(central.length, 10);
-    end.writeUInt32LE(offset - cdStart, 12);
-    end.writeUInt32LE(cdStart, 16);
+    end.writeUInt16LE(Math.min(central.length, 0xffff), 8);
+    end.writeUInt16LE(Math.min(central.length, 0xffff), 10);
+    end.writeUInt32LE(Math.min(cdSize, ZIP32), 12);
+    end.writeUInt32LE(Math.min(cdStart, ZIP32), 16);
     await write(end);
   }
 }
 
 // Saves a backup .zip to a file: `AllMyLife.exe --backup-to <file>` (the uninstaller uses it).
-// Fails with code 'ENOENT' when nothing has been saved yet, and 'TOO_BIG' when it can't fit in one zip.
+// Fails with code 'ENOENT' when nothing has been saved yet.
 async function saveBackup(file) {
   await queue.catch(() => {});
   const c = await backupContents();
-  if (!(c.bytes < ZIP_LIMIT && c.names.length + 2 < 65535)) throw Object.assign(new Error('too many photos and videos for one backup file'), { code: 'TOO_BIG' });
   const part = `${file}.part`;
   const out = fs.createWriteStream(part);
   const write = (buf) => new Promise((resolve, reject) => out.write(buf, (err) => (err ? reject(err) : resolve())));
@@ -1069,39 +1116,243 @@ async function handleImportSource(req, res, pathname, query) {
   return sendFile(req, res, f, 200, { ...IMPORT_HEADERS, 'Content-Type': 'application/octet-stream' });
 }
 
-// A backup file the user picked in the desktop app's Open window (Restore from backup…). The page
-// reads it once from GET /api/restore/<token>, streamed from disk, so a big backup full of photos
-// never has to pass through the app's message channel. Only a file offered here can be read, the
-// token is random and works once, and it expires after a minute.
+// A backup file the user picked in the desktop app's Open window (Restore from backup…). The server
+// reads it where it is, so a backup of any size never has to be copied into the page: the page
+// asks GET /api/restore/<token>/timeline for the timeline inside it, and once the user says
+// Replace, POST /api/restore/<token>/media puts its photos and videos back. Only a file offered
+// here can be read, and the token is random and lasts half an hour.
+const RESTORE_FOR = 30 * 60000;
 const offered = new Map(); // token -> { file, until }
 function offerFile(file) {
   const token = crypto.randomBytes(24).toString('hex');
-  offered.set(token, { file, until: Date.now() + 60000 });
-  setTimeout(() => offered.delete(token), 61000).unref();
+  offered.set(token, { file, until: Date.now() + RESTORE_FOR });
+  setTimeout(() => offered.delete(token), RESTORE_FOR + 1000).unref();
   return token;
 }
-function handleRestoreFile(req, res, token) {
-  if (!fromThisMachine(req)) return send(res, 403, 'Forbidden');
-  if (req.method !== 'GET') return send(res, 405, 'Method not allowed');
-  const o = offered.get(token);
-  offered.delete(token);
-  if (!o || o.until < Date.now()) return send(res, 404, 'Not found');
-  return new Promise((resolve) => {
-    const rs = fs.createReadStream(o.file);
-    rs.once('error', () => {
-      if (!res.headersSent) send(res, 404, 'Not found');
-      else res.destroy();
-      resolve();
-    });
-    rs.once('open', () => {
-      res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
-      rs.pipe(res);
-    });
-    res.once('close', () => {
-      rs.destroy();
-      resolve();
-    });
+
+// The table of contents of a .zip on disk: plain, or ZIP64 for one past 4 GB or 65,535 files.
+const zipFault = (msg) => Object.assign(new Error(msg), { status: 422 });
+async function zipIndex(fh, size) {
+  const read = async (at, len) => {
+    const b = Buffer.alloc(len);
+    if (at < 0 || at + len > size || (await fh.read(b, 0, len, at)).bytesRead !== len) throw zipFault('the zip file is damaged');
+    return b;
+  };
+  const tailLen = Math.min(size, 65557);
+  const tail = await read(size - tailLen, tailLen);
+  let eocd = -1;
+  for (let i = tailLen - 22; i >= 0; i--) {
+    if (tail.readUInt32LE(i) === 0x06054b50) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) throw zipFault('it isn’t a zip file');
+  let count = tail.readUInt16LE(eocd + 10);
+  let cdSize = tail.readUInt32LE(eocd + 12);
+  let cdOff = tail.readUInt32LE(eocd + 16);
+  const locAt = size - tailLen + eocd - 20;
+  if (locAt >= 0) {
+    const loc = await read(locAt, 20);
+    if (loc.readUInt32LE(0) === 0x07064b50) {
+      const rec = await read(Number(loc.readBigUInt64LE(8)), 56);
+      if (rec.readUInt32LE(0) !== 0x06064b50) throw zipFault('the zip file is damaged');
+      count = Number(rec.readBigUInt64LE(32));
+      cdSize = Number(rec.readBigUInt64LE(40));
+      cdOff = Number(rec.readBigUInt64LE(48));
+    }
+  }
+  const cd = await read(cdOff, cdSize);
+  const entries = [];
+  let p = 0;
+  for (let i = 0; i < count && p + 46 <= cd.length; i++) {
+    if (cd.readUInt32LE(p) !== 0x02014b50) throw zipFault('the zip file is damaged');
+    const nlen = cd.readUInt16LE(p + 28);
+    const xlen = cd.readUInt16LE(p + 30);
+    const e = {
+      method: cd.readUInt16LE(p + 10),
+      crc: cd.readUInt32LE(p + 16),
+      csize: cd.readUInt32LE(p + 20),
+      usize: cd.readUInt32LE(p + 24),
+      lho: cd.readUInt32LE(p + 42),
+      name: cd.toString('utf8', p + 46, p + 46 + nlen).split('\\').join('/'),
+    };
+    zip64Sizes(cd, p + 46 + nlen, xlen, e);
+    entries.push(e);
+    p += 46 + nlen + xlen + cd.readUInt16LE(p + 32);
+  }
+  return entries;
+}
+// Values that read 0xffffffff are in the ZIP64 extra field (id 1), in this order.
+function zip64Sizes(buf, at, len, e) {
+  for (let q = at; q + 4 <= at + len; q += 4 + buf.readUInt16LE(q + 2)) {
+    if (buf.readUInt16LE(q) !== 1) continue;
+    let r = q + 4;
+    const stop = Math.min(r + buf.readUInt16LE(q + 2), buf.length);
+    for (const k of ['usize', 'csize', 'lho']) {
+      if (e[k] === ZIP32 && r + 8 <= stop) {
+        e[k] = Number(buf.readBigUInt64LE(r));
+        r += 8;
+      }
+    }
+    return;
+  }
+}
+// Where an entry's bytes start: after its local header, name and extra field.
+async function zipDataAt(fh, e) {
+  const h = Buffer.alloc(30);
+  if ((await fh.read(h, 0, 30, e.lho)).bytesRead !== 30 || h.readUInt32LE(0) !== 0x04034b50) throw zipFault('the zip file is damaged');
+  return e.lho + 30 + h.readUInt16LE(26) + h.readUInt16LE(28);
+}
+// A small entry, whole, checked against its checksum.
+async function zipRead(fh, e) {
+  if (e.method !== 0 && e.method !== 8) throw zipFault('it uses a kind of compression AllMyLife can’t read');
+  const at = await zipDataAt(fh, e);
+  const raw = Buffer.alloc(e.csize);
+  if ((await fh.read(raw, 0, e.csize, at)).bytesRead !== e.csize) throw zipFault('the zip file is damaged');
+  const data = e.method === 8 ? zlib.inflateRawSync(raw, { maxOutputLength: Math.max(1, e.usize) }) : raw;
+  if (data.length !== e.usize || crc32(data) !== e.crc) throw zipFault('the zip file is damaged');
+  return data;
+}
+// A big entry (a video), streamed into `file` and checked on the way: never whole in memory.
+async function zipCopy(file, e, zipFile, dataAt) {
+  const tmp = tmpName(file);
+  let crc = 0;
+  let size = 0;
+  const check = new stream.Transform({
+    transform(chunk, _enc, done) {
+      crc = crc32(chunk, crc);
+      size += chunk.length;
+      done(size > e.usize ? zipFault('the zip file is damaged') : null, chunk);
+    },
   });
+  const parts = [fs.createReadStream(zipFile, { start: dataAt, end: dataAt + e.csize - 1, highWaterMark: 1024 * 1024 })];
+  if (e.method === 8) parts.push(zlib.createInflateRaw());
+  try {
+    await stream.promises.pipeline(...parts, check, fs.createWriteStream(tmp));
+    if (size !== e.usize || crc !== e.crc) throw zipFault('the zip file is damaged');
+  } catch (err) {
+    await fsp.rm(tmp, { force: true }).catch(() => {});
+    throw err;
+  }
+  await swapIn(tmp, file);
+}
+
+// The backup's timeline and its photos and videos: { zip, entries, media, photos, videos }.
+// A .json file is a timeline on its own.
+async function openRestore(file) {
+  const fh = await fsp.open(file, 'r');
+  try {
+    const { size } = await fh.stat();
+    const head = Buffer.alloc(4);
+    await fh.read(head, 0, 4, 0);
+    if (head.readUInt32LE(0) !== 0x04034b50 && !/\.zip$/i.test(file)) {
+      if (size > 512 * 1024 * 1024) throw zipFault('it’s too big to be a timeline');
+      return { json: await fh.readFile(), media: [], photos: 0, videos: 0 };
+    }
+    const entries = await zipIndex(fh, size);
+    // Backups saved before the app was renamed (LifeLine, up to 1.15.0) hold lifeline.json instead.
+    const timelineIn = (re) => entries.find((x) => re.test(x.name) && !/(^|\/)backups\//i.test(x.name));
+    const je = timelineIn(/(^|\/)allmylife\.json$/i) || timelineIn(/(^|\/)lifeline\.json$/i);
+    if (!je) throw zipFault('there’s no timeline inside it');
+    if (je.usize > 512 * 1024 * 1024) throw zipFault('its timeline is too big to read');
+    const json = await zipRead(fh, je);
+    const seen = new Set();
+    const media = [];
+    for (const x of entries) {
+      const m = /(?:^|\/)photos\/([^/]+)$/.exec(x.name);
+      if (!m || seen.has(m[1]) || !(PHOTO_NAME.test(m[1]) || VIDEO_NAME.test(m[1]))) continue;
+      seen.add(m[1]);
+      media.push({ ...x, file: m[1] });
+    }
+    const videos = media.filter((x) => VIDEO_NAME.test(x.file)).length;
+    const photos = media.filter((x) => !x.file.includes('.thumb.') && !VIDEO_NAME.test(x.file)).length;
+    return { json, media, photos, videos };
+  } finally {
+    await fh.close().catch(() => {});
+  }
+}
+
+// GET /api/restore/<token>/timeline -> { photos, videos, files, timeline }
+// POST /api/restore/<token>/media -> one line of JSON per step: { done, total }, then
+// { done, total, failed, end: true }, or { error } when it had to stop (a full disk, say).
+async function handleRestore(req, res, rest) {
+  if (!fromThisMachine(req)) return send(res, 403, 'Forbidden');
+  const [token, what] = rest.split('/');
+  const o = offered.get(token);
+  if (!o || o.until < Date.now()) return send(res, 404, 'Not found');
+  if (what === 'timeline') {
+    if (req.method !== 'GET') return send(res, 405, 'Method not allowed');
+    let r;
+    try {
+      r = await openRestore(o.file);
+      JSON.parse(r.json.toString('utf8'));
+    } catch (err) {
+      if (err.status) return send(res, err.status, err.message);
+      if (err instanceof SyntaxError) return send(res, 422, 'its timeline is damaged');
+      if (err.code === 'ENOENT' || err.code === 'EACCES' || err.code === 'EPERM') return send(res, 422, 'AllMyLife couldn’t read it');
+      throw err;
+    }
+    const head = Buffer.from(`{"photos":${r.photos},"videos":${r.videos},"files":${r.media.length},"timeline":`);
+    return send(res, 200, Buffer.concat([head, r.json, Buffer.from('}')]), MIME['.json']);
+  }
+  if (what !== 'media') return send(res, 404, 'Not found');
+  if (req.method !== 'POST') return send(res, 405, 'Method not allowed');
+  if (frozen) return send(res, 503, 'AllMyLife is moving your memories to another folder');
+  offered.delete(token); // the photos are put back once
+  let r;
+  try {
+    r = await openRestore(o.file);
+  } catch (err) {
+    if (err.status) return send(res, err.status, err.message);
+    return send(res, 422, 'AllMyLife couldn’t read it');
+  }
+  res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+  let gone = false;
+  res.on('close', () => (gone = true));
+  const total = r.media.length;
+  let done = 0;
+  let failed = 0;
+  let told = 0;
+  const say = (o) => res.write(`${JSON.stringify(o)}\n`);
+  say({ done, total });
+  let stop = null;
+  const fh = await fsp.open(o.file, 'r');
+  try {
+    await fsp.mkdir(PHOTO_DIR, { recursive: true });
+    let next = 0;
+    // A few at a time: one by one, many small photos are slow on Windows.
+    const worker = async () => {
+      while (!stop && !gone && next < total) {
+        const e = r.media[next++];
+        const dest = path.join(PHOTO_DIR, e.file);
+        try {
+          const st = await fsp.stat(dest).catch(() => null);
+          if (!(st && st.isFile() && st.size > 0)) {
+            if (frozen) throw Object.assign(new Error('AllMyLife is moving your memories to another folder'), { stops: true });
+            if (e.csize > STREAM_OVER) await zipCopy(dest, e, o.file, await zipDataAt(fh, e));
+            else await writeAtomic(dest, await zipRead(fh, e));
+          }
+        } catch (err) {
+          if (err.code === 'ENOSPC') stop = 'The disk is full';
+          else if (err.stops) stop = err.message;
+          else failed++;
+        }
+        done++;
+        if (Date.now() - told > 150) {
+          told = Date.now();
+          say({ done, total });
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: 6 }, worker));
+  } finally {
+    await fh.close().catch(() => {});
+  }
+  if (gone) return;
+  if (stop) say({ error: stop, done, total, failed });
+  else say({ done, total, failed, end: true });
+  res.end();
 }
 
 // ---------- songs: Apple's song search and MusicBrainz, passed through ----------
@@ -1530,7 +1781,7 @@ const server = http.createServer(async (req, res) => {
     else if (pathname === '/api/titles/details') await handleTitleDetails(req, res, searchParams);
     else if (pathname === '/api/titles/keys') await handleTitleKeys(req, res);
     else if (pathname === '/api/backup.zip') await handleBackup(req, res, searchParams);
-    else if (pathname.startsWith('/api/restore/')) await handleRestoreFile(req, res, pathname.slice(13));
+    else if (pathname.startsWith('/api/restore/')) await handleRestore(req, res, pathname.slice(13));
     else if (pathname.startsWith('/api/photos/')) await handlePhotoUpload(req, res, pathname.slice(12));
     else if (pathname.startsWith('/api/videos/')) await handleVideoUpload(req, res, pathname.slice(12));
     else if (importRoot && (pathname === '/api/import-src/list' || pathname === '/api/import-src/file')) await handleImportSource(req, res, pathname, searchParams);

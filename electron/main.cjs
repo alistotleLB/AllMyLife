@@ -48,8 +48,8 @@ const opened = []; // links the page asked to open (recorded for tests)
 
 // `AllMyLife.exe --backup-to <file.zip>`: saves the same backup as Settings → Back up now, from
 // wherever the memories are kept, then quits without showing anything. The uninstaller uses it.
-// Exit codes: 0 saved, 2 nothing saved yet, 3 the memories folder can't be found, 4 too many
-// photos for one file, 1 anything else.
+// Exit codes: 0 saved, 2 nothing saved yet, 3 the memories folder can't be found, 1 anything else.
+// (Up to 2.0.0, 4 meant too big for one file; backups now use ZIP64 past 4 GB.)
 const backupArg = process.argv.indexOf('--backup-to');
 const backupTo = backupArg > 0 ? process.argv[backupArg + 1] : null;
 
@@ -61,7 +61,7 @@ if (backupTo) {
       try {
         await server.saveBackup(path.resolve(backupTo));
       } catch (err) {
-        code = err.code === 'ENOENT' ? 2 : err.code === 'TOO_BIG' ? 4 : 1;
+        code = err.code === 'ENOENT' ? 2 : 1;
       }
     }
     app.exit(code);
@@ -590,7 +590,7 @@ function setUpBackups() {
   });
   // Restore from backup…: the Open window starts in the folder of the last backup (Documents if
   // that folder has gone). The page then reads the chosen file once from the local server
-  // (GET /api/restore/<token>, streamed from disk), so a backup full of photos never has to be
+  // (GET /api/restore/<token>/timeline, then POST …/media), so a backup full of photos never has to be
   // copied through this message channel. Only the file picked in this window is offered.
   ipcMain.handle('backup-pick-restore', async (e) => {
     if (!fromSender(e)) return null;

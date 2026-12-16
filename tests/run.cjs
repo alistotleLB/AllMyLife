@@ -4,7 +4,7 @@
  *
  *   npm test                         every check
  *   npm test -- --only server        one check (syntax, server, tidy, storage, missing, safety, undo, tour, flags,
- *                                    add, memform, dates, drag, undokeys, unsaved, keyboard, view, focus, search, startover, backup,
+ *                                    add, memform, dates, drag, undokeys, unsaved, keyboard, view, focus, search, startover, backup, bigbackup,
  *                                    reader, media, import, daysheet, daylayer, importscreen, instagram, x, desktop, health, lifeline, dblclick, card, photoimport,
  *                                    bigsave, songs, titles, items, onthisday, scrub)
  *   node tests/import-reader.cjs     the Facebook reader, the media server and the import also run alone
@@ -44,7 +44,7 @@ function expect(cond, msg) {
 
 // ---------- syntax ----------
 async function syntax() {
-  for (const f of ['server.js', 'electron/main.cjs', 'electron/preload.cjs', 'electron/quiet.cjs', 'electron/storage.cjs', 'electron/health.cjs', 'public/app.js', 'public/fbimport.js', 'public/igimport.js', 'public/ximport.js', 'public/import.js', 'public/platforms.js', 'public/songs.js', 'public/titles.js', 'scripts/publish.cjs', 'tools/make-fb-fixture.cjs', 'tools/make-fb-stress.cjs', 'tools/stress-import.cjs', 'tools/bench-save.cjs', 'tools/bench-page.cjs', 'tests/browser.cjs', 'tests/edge.cjs', 'tests/import-reader.cjs', 'tests/server-media.cjs', 'tests/import-flow.cjs', 'tests/day-sheet.cjs', 'tests/day-layer.cjs', 'tests/import-screen.cjs', 'tests/import-instagram.cjs', 'tests/import-x.cjs', 'tests/songs.cjs', 'tests/titles.cjs', 'tests/items.cjs', 'tools/screenshot-shots.cjs']) {
+  for (const f of ['server.js', 'electron/main.cjs', 'electron/preload.cjs', 'electron/quiet.cjs', 'electron/storage.cjs', 'electron/health.cjs', 'public/app.js', 'public/fbimport.js', 'public/igimport.js', 'public/ximport.js', 'public/import.js', 'public/platforms.js', 'public/songs.js', 'public/titles.js', 'scripts/publish.cjs', 'tools/make-fb-fixture.cjs', 'tools/make-fb-stress.cjs', 'tools/stress-import.cjs', 'tools/bench-save.cjs', 'tools/bench-page.cjs', 'tests/browser.cjs', 'tests/edge.cjs', 'tests/import-reader.cjs', 'tests/server-media.cjs', 'tests/import-flow.cjs', 'tests/day-sheet.cjs', 'tests/day-layer.cjs', 'tests/import-screen.cjs', 'tests/import-instagram.cjs', 'tests/import-x.cjs', 'tests/songs.cjs', 'tests/titles.cjs', 'tests/items.cjs', 'tests/big-backup.cjs', 'tools/screenshot-shots.cjs']) {
     execFileSync(process.execPath, ['--check', path.join(ROOT, f)], { stdio: 'pipe' });
   }
   // Two functions with the same name in one scope pass --check, but the later one silently replaces the
@@ -3406,6 +3406,8 @@ async function scrubCheck() {
 
 (async () => {
   const checks = { syntax, server, tidy: tidyCheck, storage: storageCheck, missing, safety, undo: undoCheck, tour, flags, add: addFlow, memform: memFormCheck, dates: datesCheck, degree: degreeCheck, lanenames: laneNamesCheck, card: cardCheck, drag: dragFlow, undokeys: undoKeys, unsaved: unsavedFlow, keyboard: keyboardFlow, view: viewCheck, focus: focusFlow, search: searchFlow, startover: startOverFlow, backup: backupCheck,
+    // A 5 GB, 70,000-file backup (ZIP64): saved both ways, restored byte for byte, old backups still restore. Needs ~17 GB free.
+    bigbackup: () => require('./big-backup.cjs').check(),
     // The Facebook import: reader, video serving and the engine. Each module also runs alone.
     reader: () => require('./import-reader.cjs').check(), media: () => require('./server-media.cjs').check(), import: () => require('./import-flow.cjs').check(),
     // The day sheet for imported days, and the platform logos (Twitter → X on 24 July 2023).
