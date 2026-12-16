@@ -1,7 +1,7 @@
 /*
- * How much a save costs LifeLine's server, at today's size and bigger. By hand, not in `npm test`.
+ * How much a save costs AllMyLife's server, at today's size and bigger. By hand, not in `npm test`.
  *
- *   node tools/bench-save.cjs --data <lifeline.json> [--history <undo-history.json>] [--scale 1,2,4]
+ *   node tools/bench-save.cjs --data <allmylife.json> [--history <undo-history.json>] [--scale 1,2,4]
  *                             [--saves 6] [--limit-mb 64] [--server <another server.js>] [--unclaimed 1]
  *   (or `npx electron` with ELECTRON_RUN_AS_NODE=1, to use the desktop app's own Node)
  *
@@ -117,13 +117,13 @@ async function main() {
   const SCALES = String(arg('scale', '1,2,4')).split(',').map(Number);
   const SAVES = Number(arg('saves', 6));
   if (!DATA) {
-    console.error('Give --data <made-up lifeline.json>');
+    console.error('Give --data <made-up allmylife.json>');
     process.exit(1);
   }
   const base = JSON.parse(fs.readFileSync(DATA, 'utf8'));
   const hist = HISTORY && fs.existsSync(HISTORY) ? JSON.parse(fs.readFileSync(HISTORY, 'utf8')) : null;
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lifeline-bench-'));
-  const child = fork(__filename, ['--serve', '--limit-mb', String(arg('limit-mb', 0)), '--server', arg('server', '')], { env: { ...process.env, LIFELINE_DATA_DIR: dir } });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'allmylife-bench-'));
+  const child = fork(__filename, ['--serve', '--limit-mb', String(arg('limit-mb', 0)), '--server', arg('server', '')], { env: { ...process.env, ALLMYLIFE_DATA_DIR: dir } });
   const replies = [];
   let wake = null;
   child.on('message', (m) => {
@@ -150,7 +150,7 @@ async function main() {
     const d = scaled(base, n);
     let stamp = 'bench-0';
     d.updatedAt = stamp;
-    fs.writeFileSync(path.join(dir, 'lifeline.json'), JSON.stringify(d)); // the starting file
+    fs.writeFileSync(path.join(dir, 'allmylife.json'), JSON.stringify(d)); // the starting file
     const res = { saves: [], hist: [] };
     for (let i = 1; i <= SAVES; i++) {
       const prev = stamp;
@@ -159,7 +159,7 @@ async function main() {
       d.events[i % d.events.length].title = `Changed ${i}`;
       const body = Buffer.from(JSON.stringify(d));
       res.sent = body.length;
-      const s = await measured(() => request(port, 'PUT', '/api/data', body, { 'X-LifeLine-Base': prev }));
+      const s = await measured(() => request(port, 'PUT', '/api/data', body, { 'X-AllMyLife-Base': prev }));
       if (s.r.status !== 200) throw new Error(`save answered ${s.r.status}: ${s.r.body}`);
       res.saves.push(s);
       if (hist) {
@@ -170,7 +170,7 @@ async function main() {
         res.hist.push(h);
       }
     }
-    res.disk = fs.statSync(path.join(dir, 'lifeline.json')).size;
+    res.disk = fs.statSync(path.join(dir, 'allmylife.json')).size;
     res.load = await measured(() => request(port, 'GET', '/api/data'));
     const s = res.saves.slice(1); // the first save warms up
     const h = res.hist.slice(1);
@@ -181,14 +181,14 @@ async function main() {
   }
   // Start-up clean-up with 30 daily copies of the biggest timeline and one old photo that only the
   // middle copy names, so half of them are read.
-  const big = fs.readFileSync(path.join(dir, 'lifeline.json'), 'utf8');
+  const big = fs.readFileSync(path.join(dir, 'allmylife.json'), 'utf8');
   // --unclaimed N: N old photos (a cancelled import a week ago), all named by that copy only.
   const olds = Array.from({ length: Number(arg('unclaimed', 1)) }, (_, i) => `fbunclaimed${String(i).padStart(13, '0')}.jpg`);
   const bdir = path.join(dir, 'backups');
   for (const f of fs.readdirSync(bdir)) fs.rmSync(path.join(bdir, f));
   for (let i = 1; i <= 30; i++) {
     const text = i === 15 ? big.replace(/"events":\s*\[/, `"events":[{"id":"old","photos":[${olds.map((n) => `{"file":"${n}"}`).join(',')}]},`) : big;
-    fs.writeFileSync(path.join(bdir, `lifeline-2026-11-${String(i).padStart(2, '0')}.json`), text);
+    fs.writeFileSync(path.join(bdir, `allmylife-2026-11-${String(i).padStart(2, '0')}.json`), text);
   }
   const pdir = path.join(dir, 'photos');
   fs.mkdirSync(pdir, { recursive: true });

@@ -358,7 +358,7 @@ function expected(sizes) {
       mediaDaysWithoutStories: new Set(stored.filter((id) => !STORIES.some((s) => s.id === id)).map((id) => mediaDay[id])).size,
       onBothLayers: stored.filter((id) => posts.some((p) => (p.media || []).some((m) => m.id === id))).map(key),
     },
-    // The same numbers in the shape of LLImport.summary(), for `__lifelineImport.scan()`
+    // The same numbers in the shape of LLImport.summary(), for `__allmylifeImport.scan()`
     scan: {
       ok: true,
       problem: '',

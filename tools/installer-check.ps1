@@ -1,7 +1,7 @@
 # Runs an installer on a hidden Windows desktop, so no window ever appears on Ali's screen,
 # saves a picture of each page, clicks through, and reports what it saw.
 #   powershell -NoProfile -File tools/installer-check.ps1 -Installer <exe> -Out <folder>
-# Use it with the test build ("LifeLine Install Test", see docs/DEVELOPING.md), never the
+# Use it with the test build ("AllMyLife Install Test", see docs/DEVELOPING.md), never the
 # real installer: it really installs, and the caller removes it afterwards.
 #   -Cancel clicks Cancel on Welcome instead, and checks the installer closes without installing.
 #   -Uninstall: -Installer is the test copy's uninstaller. Clicks Remove (backup ticked), then Finish.
@@ -34,8 +34,8 @@ public static class HiddenDesk {
 
   public static IntPtr Desk; static PI proc;
   public static uint Start(string exe) {
-    Desk = CreateDesktop("LifeLineInstallCheck", IntPtr.Zero, IntPtr.Zero, 0, 0x10000000, IntPtr.Zero);
-    var si = new SI(); si.cb = Marshal.SizeOf(si); si.desk = "WinSta0\\LifeLineInstallCheck";
+    Desk = CreateDesktop("AllMyLifeInstallCheck", IntPtr.Zero, IntPtr.Zero, 0, 0x10000000, IntPtr.Zero);
+    var si = new SI(); si.cb = Marshal.SizeOf(si); si.desk = "WinSta0\\AllMyLifeInstallCheck";
     if (!CreateProcess(null, "\"" + exe + "\"", IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, null, ref si, out proc)) throw new Exception("start failed " + Marshal.GetLastWin32Error());
     return proc.pid;
   }
@@ -66,7 +66,7 @@ public static class HiddenDesk {
     return found;
   }
   [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
-  // LifeLine's clickable pictures (statics with SS_NOTIFY), top to bottom, then left to right.
+  // AllMyLife's clickable pictures (statics with SS_NOTIFY), top to bottom, then left to right.
   public static List<IntPtr> Pictures(IntPtr win) {
     var l = new List<IntPtr>();
     EnumChildWindows(win, (h, x) => { var c = new StringBuilder(64); GetClassName(h, c, 64);
@@ -143,21 +143,21 @@ try {
   # The install slides change every 5 seconds: take one picture of each.
   foreach ($n in 2, 3) {
     Start-Sleep -Milliseconds ([Math]::Max(0, ($n - 1) * 5000 + 600 - ((Get-Date) - $t0).TotalMilliseconds))
-    if ([HiddenDesk]::Child($w, 'Open LifeLine now') -eq [IntPtr]::Zero) { [void][HiddenDesk]::Shot($w, "$Out\2-installing-$n.png") }
+    if ([HiddenDesk]::Child($w, 'Open AllMyLife now') -eq [IntPtr]::Zero) { [void][HiddenDesk]::Shot($w, "$Out\2-installing-$n.png") }
   }
-  $run = Wait-For { $c = [HiddenDesk]::Child($w, 'Open LifeLine now'); if ($c -ne [IntPtr]::Zero) { $c } } 90000
+  $run = Wait-For { $c = [HiddenDesk]::Child($w, 'Open AllMyLife now'); if ($c -ne [IntPtr]::Zero) { $c } } 90000
   $report += "install took {0:N1} s" -f ((Get-Date) - $t0).TotalSeconds
   Start-Sleep -Milliseconds 900
   [HiddenDesk]::Shot($w, "$Out\3-finish.png"); $report += "finish: " + ([HiddenDesk]::Texts($w) -join ' | ')
   $pics = [HiddenDesk]::Pictures($w); $report += "finish pictures to click: $($pics.Count)"
   if ($pics.Count -ge 2) {
-    [HiddenDesk]::ClickPic($pics[0])  # untick "Open LifeLine now" by clicking its picture
+    [HiddenDesk]::ClickPic($pics[0])  # untick "Open AllMyLife now" by clicking its picture
     Start-Sleep -Milliseconds 500
     [HiddenDesk]::Shot($w, "$Out\3-finish-unticked.png")
-    $report += "open LifeLine now ticked after click: " + ([HiddenDesk]::SendMessage($run, 0x00F0, [IntPtr]::Zero, [IntPtr]::Zero) -ne [IntPtr]::Zero)
+    $report += "open AllMyLife now ticked after click: " + ([HiddenDesk]::SendMessage($run, 0x00F0, [IntPtr]::Zero, [IntPtr]::Zero) -ne [IntPtr]::Zero)
     [HiddenDesk]::ClickPic($pics[$pics.Count - 1])  # Finish
   } else {
-    [void][HiddenDesk]::SendMessage($run, 0x00F1, [IntPtr]::Zero, [IntPtr]::Zero)  # untick "Open LifeLine now"
+    [void][HiddenDesk]::SendMessage($run, 0x00F1, [IntPtr]::Zero, [IntPtr]::Zero)  # untick "Open AllMyLife now"
     [HiddenDesk]::Click($w, 1)
   }
   if (-not [HiddenDesk]::Exited(15000)) { throw 'installer did not close' }

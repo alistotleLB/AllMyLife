@@ -1,8 +1,8 @@
 'use strict';
 /*
- * Where LifeLine keeps your memories (desktop app).
- * The chosen folder is remembered in <userData>/folder.json; without it, LifeLine uses
- * <userData>/data. A folder holds lifeline.json, photos/ and backups/.
+ * Where AllMyLife keeps your memories (desktop app).
+ * The chosen folder is remembered in <userData>/folder.json; without it, AllMyLife uses
+ * <userData>/data. A folder holds allmylife.json, photos/ and backups/.
  * No Electron here, so tests/run.cjs can check it with plain Node.
  */
 const fs = require('fs');
@@ -17,7 +17,7 @@ function defaultDir(userData) {
 }
 
 /*
- * The folder LifeLine should use.
+ * The folder AllMyLife should use.
  *   { dataDir, custom }              the chosen (or standard) folder
  *   hasTimeline                       the chosen folder had a timeline when it was chosen
  *   broken                            folder.json exists but can't be read: don't guess
@@ -47,11 +47,11 @@ function writeConfig(userData, dataDir) {
   fs.renameSync(`${file}.tmp`, file);
 }
 
-// Should LifeLine refuse to start on this folder? (gone, or its timeline vanished, or the setting is unreadable)
+// Should AllMyLife refuse to start on this folder? (gone, or its timeline vanished, or the setting is unreadable)
 function isMissing(cfg) {
   if (!cfg.custom) return false;
   if (cfg.broken || !isFolder(cfg.dataDir)) return true;
-  return !!cfg.hasTimeline && !fs.existsSync(path.join(cfg.dataDir, 'lifeline.json'));
+  return !!cfg.hasTimeline && !fs.existsSync(path.join(cfg.dataDir, 'allmylife.json'));
 }
 
 function isFolder(dir) {
@@ -72,7 +72,7 @@ function inside(child, parent) {
 
 // What's in a folder's timeline, or null when it has none.
 function timelineInfo(dir) {
-  const file = path.join(dir, 'lifeline.json');
+  const file = path.join(dir, 'allmylife.json');
   if (!fs.existsSync(file)) return null;
   try {
     const d = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -93,25 +93,25 @@ function timelineInfo(dir) {
   }
 }
 
-// The folder the user picked, or a "LifeLine" folder inside it when it already holds other things.
+// The folder the user picked, or a "AllMyLife" folder inside it when it already holds other things.
 function resolveTarget(picked) {
   if (timelineInfo(picked)) return picked;
-  if (path.basename(picked).toLowerCase() === 'lifeline') return picked;
+  if (path.basename(picked).toLowerCase() === 'allmylife') return picked;
   let entries = [];
   try {
     entries = fs.readdirSync(picked).filter((n) => !IGNORED.has(n.toLowerCase()));
   } catch {}
-  return entries.length ? path.join(picked, 'LifeLine') : picked;
+  return entries.length ? path.join(picked, 'AllMyLife') : picked;
 }
 
 // Why a folder can't be used (plain words), or null when it's fine. `current` is null when
-// LifeLine couldn't find its folder (then only the app's own folder is refused).
+// AllMyLife couldn't find its folder (then only the app's own folder is refused).
 function problemWith(target, { current, appDirs = [] }) {
-  for (const d of appDirs) if (d && (samePath(target, d) || inside(target, d))) return 'That’s where the LifeLine app itself is installed, which is replaced on every update. Pick a folder of your own.';
+  for (const d of appDirs) if (d && (samePath(target, d) || inside(target, d))) return 'That’s where the AllMyLife app itself is installed, which is replaced on every update. Pick a folder of your own.';
   if (!current) return null;
-  if (samePath(target, current)) return 'LifeLine already saves your memories in that folder.';
-  if (inside(target, current)) return 'That folder is inside the one LifeLine uses now. Pick a folder somewhere else.';
-  if (inside(current, target) && !timelineInfo(target)) return 'That folder holds the one LifeLine uses now. Pick a different folder.';
+  if (samePath(target, current)) return 'AllMyLife already saves your memories in that folder.';
+  if (inside(target, current)) return 'That folder is inside the one AllMyLife uses now. Pick a folder somewhere else.';
+  if (inside(current, target) && !timelineInfo(target)) return 'That folder holds the one AllMyLife uses now. Pick a different folder.';
   return null;
 }
 
@@ -131,9 +131,9 @@ function listFiles(dir, base = dir) {
  * backups the target already has (replace mode keeps the other timeline's history).
  */
 async function copyData(from, to, { onProgress = () => {}, keepExisting = false } = {}) {
-  let files = listFiles(from).filter((f) => /^(lifeline|undo-history)\.json$/i.test(f) || /^(photos|backups)[\\/]/i.test(f));
+  let files = listFiles(from).filter((f) => /^(allmylife|undo-history)\.json$/i.test(f) || /^(photos|backups)[\\/]/i.test(f));
   if (keepExisting) files = files.filter((f) => !(/^backups[\\/]/i.test(f) && fs.existsSync(path.join(to, f))));
-  files.sort((a, b) => (/^lifeline\.json$/i.test(a) ? 1 : 0) - (/^lifeline\.json$/i.test(b) ? 1 : 0));
+  files.sort((a, b) => (/^allmylife\.json$/i.test(a) ? 1 : 0) - (/^allmylife\.json$/i.test(b) ? 1 : 0));
   const total = files.reduce((n, f) => n + fs.statSync(path.join(from, f)).size, 0);
   let done = 0;
   await fsp.mkdir(to, { recursive: true });
@@ -147,7 +147,7 @@ async function copyData(from, to, { onProgress = () => {}, keepExisting = false 
   for (const f of files) {
     if (fs.statSync(path.join(to, f)).size !== fs.statSync(path.join(from, f)).size) throw new Error(`${f} wasn’t copied completely`);
   }
-  JSON.parse(await fsp.readFile(path.join(to, 'lifeline.json'), 'utf8'));
+  JSON.parse(await fsp.readFile(path.join(to, 'allmylife.json'), 'utf8'));
   return { files: files.length, bytes: total };
 }
 
@@ -160,24 +160,24 @@ async function copyData(from, to, { onProgress = () => {}, keepExisting = false 
 async function switchTo({ from, to, mode, onProgress, allowEmpty = false }) {
   if (mode === 'use') {
     const info = timelineInfo(to);
-    if (!info && !allowEmpty) throw new Error('that folder has no LifeLine timeline any more');
+    if (!info && !allowEmpty) throw new Error('that folder has no AllMyLife timeline any more');
     if (info && !info.readable) throw new Error('the timeline in that folder can’t be read');
     await fsp.mkdir(to, { recursive: true });
     return { files: 0, bytes: 0 };
   }
-  // Nothing to move yet (a brand-new LifeLine): just start using the new folder.
-  if (!fs.existsSync(path.join(from, 'lifeline.json'))) {
+  // Nothing to move yet (a brand-new AllMyLife): just start using the new folder.
+  if (!fs.existsSync(path.join(from, 'allmylife.json'))) {
     if (mode === 'replace') throw new Error('there is no timeline here to replace it with');
     if (isFolder(from) && listFiles(from).length) throw new Error('the current folder can’t be read');
     await fsp.mkdir(to, { recursive: true });
     return { files: 0, bytes: 0 };
   }
-  JSON.parse(await fsp.readFile(path.join(from, 'lifeline.json'), 'utf8')); // the source must be readable
-  if (mode === 'move' && fs.existsSync(path.join(to, 'lifeline.json'))) throw new Error('a timeline appeared in that folder since you chose it. Choose it again');
-  if (mode === 'replace' && fs.existsSync(path.join(to, 'lifeline.json'))) {
+  JSON.parse(await fsp.readFile(path.join(from, 'allmylife.json'), 'utf8')); // the source must be readable
+  if (mode === 'move' && fs.existsSync(path.join(to, 'allmylife.json'))) throw new Error('a timeline appeared in that folder since you chose it. Choose it again');
+  if (mode === 'replace' && fs.existsSync(path.join(to, 'allmylife.json'))) {
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
     await fsp.mkdir(path.join(to, 'backups'), { recursive: true });
-    await fsp.copyFile(path.join(to, 'lifeline.json'), path.join(to, 'backups', `replaced-${stamp}.json`));
+    await fsp.copyFile(path.join(to, 'allmylife.json'), path.join(to, 'backups', `replaced-${stamp}.json`));
   }
   return copyData(from, to, { onProgress, keepExisting: mode === 'replace' });
 }

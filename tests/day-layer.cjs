@@ -121,13 +121,13 @@ function seed(dir) {
     { id: 'c2ig', layerId: 'fbp', title: '', start: D, end: '', photos: [], links: [], notes: '', tags: ['Instagram'], source: { kind: 'instagram', part: 'posts', day: D }, posts: [{ id: 'p1', key: '', time: `${D}T10:00:00`, cat: 'post', title: '', text: 'Midsummer on Instagram' }] },
   ];
   demo.events = demo.events.concat(days.filter((e) => !(e.layerId === 'fbp' && e.start === D)), mixed);
-  fs.writeFileSync(path.join(dir, 'lifeline.json'), JSON.stringify(demo));
+  fs.writeFileSync(path.join(dir, 'allmylife.json'), JSON.stringify(demo));
   return days;
 }
 
 async function check({ log = true, shots = null } = {}) {
   const browser = require('./browser.cjs');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lifeline-daylayer-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'allmylife-daylayer-'));
   const days = seed(dir);
   expect(days.length >= 4100 && days.length <= 4700, `the made-up backup should hold about 4,400 imported days; it has ${days.length}`);
   // What December 2014 holds on the posts layer, worked out here.
@@ -135,9 +135,9 @@ async function check({ log = true, shots = null } = {}) {
   const decPosts = dec.reduce((n, e) => n + e.posts.length, 0);
   const b = await browser.open({ dataDir: dir, width: 1440, height: 900 });
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const lane = (id) => b.ev(`__lifelineDayLayer.lanes().find((l) => l.id === '${id}')`);
+  const lane = (id) => b.ev(`__allmylifeDayLayer.lanes().find((l) => l.id === '${id}')`);
   const tipText = () => b.ev(`document.querySelector('#tooltip').hidden ? '' : document.querySelector('#tooltip').textContent`);
-  const show = (a, z) => b.ev(`__lifelineDayLayer.show(${a}, ${z})`);
+  const show = (a, z) => b.ev(`__allmylifeDayLayer.show(${a}, ${z})`);
   const K = 2014 * 12 + 11;
   // The imported layers sit under the demo's eight: scroll them into view before pointing at them.
   const into = async (sel) => {
@@ -146,12 +146,12 @@ async function check({ log = true, shots = null } = {}) {
     return sel;
   };
   try {
-    await b.waitFor(`window.__lifelineDayLayer && document.querySelectorAll('#lanes [data-ev], #lanes [data-dlm]').length > 20`, 15000).catch(() => { throw new Error('the timeline with the made-up days did not draw'); });
+    await b.waitFor(`window.__allmylifeDayLayer && document.querySelectorAll('#lanes [data-ev], #lanes [data-dlm]').length > 20`, 15000).catch(() => { throw new Error('the timeline with the made-up days did not draw'); });
 
     // ── Whole life: one row per layer, month columns, the strip draws columns too.
     await show(Date.UTC(1988, 0, 1), Date.UTC(2026, 0, 1));
     const whole = await b.ev(`(() => ({
-      p: __lifelineDayLayer.lanes().find((l) => l.id === 'fbp'), m: __lifelineDayLayer.lanes().find((l) => l.id === 'fbm'),
+      p: __allmylifeDayLayer.lanes().find((l) => l.id === 'fbp'), m: __allmylifeDayLayer.lanes().find((l) => l.id === 'fbm'),
       cols: document.querySelectorAll('#lanes [data-dl="fbp"]').length, beads: document.querySelectorAll('#lanes [data-ev^="d2"]').length,
       ov: [...document.querySelectorAll('#overview rect')].filter((r) => r.getAttribute('fill') === '#5468c4').length,
       label: (document.querySelector('#lanes [data-dl="fbp"][data-dlm="${K}"]') || {}).getAttribute && document.querySelector('#lanes [data-dl="fbp"][data-dlm="${K}"]').getAttribute('aria-label'),
@@ -175,7 +175,7 @@ async function check({ log = true, shots = null } = {}) {
     expect(decDates < decM.length, 'the made-up December 2014 should have a date with two days on the photos layer');
     expect((await tipText()) === `Dec 2014${decPh} photos and 1 video on ${decDates} days`, `the photos layer's month should say "${decPh} photos and 1 video on ${decDates} days": "${await tipText()}"`);
     // Imported days on one date are one mark, whatever order they were saved in.
-    const c2 = (await b.ev(`__lifelineDayLayer.marks('fbp')`)).filter((m) => m.some((id) => id.startsWith('c2')));
+    const c2 = (await b.ev(`__allmylifeDayLayer.marks('fbp')`)).filter((m) => m.some((id) => id.startsWith('c2')));
     expect(c2.length === 2 && c2.some((m) => m.length === 2 && m.includes('c2fb') && m.includes('c2ig')) && c2.some((m) => m.join() === 'c2own'), `18 June 2016 should be one mark for its Facebook and Instagram days and one for the picnic: ${JSON.stringify(c2)}`);
 
     // Search fades the months that don't match.
@@ -193,7 +193,7 @@ async function check({ log = true, shots = null } = {}) {
     await b.click(await into(`#lanes [data-dl="fbp"][data-dlm="${K}"]`));
     await sleep(900);
     const pm = await lane('fbp');
-    const view = await b.ev(`({ ...__lifelineUndo.data() && {}, s: document.querySelector('#lanes [data-ev="d20141201"], #lanes [data-ev="d20141231"]') ? 1 : 0 })`);
+    const view = await b.ev(`({ ...__allmylifeUndo.data() && {}, s: document.querySelector('#lanes [data-ev="d20141201"], #lanes [data-ev="d20141231"]') ? 1 : 0 })`);
     expect(pm.mode === 'beads' && pm.ppd >= 30 && pm.h <= 64, `clicking a month should zoom to it and show each day: ${JSON.stringify(pm)}`);
     expect(view.s, 'the zoomed view should hold the first or last days of December 2014');
     const beads = await b.ev(`(() => {
@@ -249,7 +249,7 @@ async function check({ log = true, shots = null } = {}) {
     // ── Squeezed: at 3 px a day the busy days keep their numbers only where they don't overlap.
     await show(Date.UTC(2013, 0, 1), Date.UTC(2014, 0, 1));
     const sq = await b.ev(`(() => {
-      const l = __lifelineDayLayer.lanes().find((x) => x.id === 'fbp');
+      const l = __allmylifeDayLayer.lanes().find((x) => x.id === 'fbp');
       const nums = [...document.querySelectorAll('#lanes .dl-top text')].map((t) => t.getBBox()).sort((a, b) => a.x - b.x);
       let overlap = 0;
       for (let i = 1; i < nums.length; i++) if (nums[i].x < nums[i - 1].x + nums[i - 1].width) overlap++;
@@ -261,10 +261,10 @@ async function check({ log = true, shots = null } = {}) {
     // ── Keyboard: Enter on a month zooms to it.
     await show(Date.UTC(1988, 0, 1), Date.UTC(2026, 0, 1));
     await b.ev(`document.querySelector('#lanes [data-dl="fbp"][data-dlm="${2013 * 12 + 5}"]').focus(); 1`);
-    await b.ev(`__lifelineDayLayer.renderMs(), 1`); // a redraw keeps the keyboard on the month
+    await b.ev(`__allmylifeDayLayer.renderMs(), 1`); // a redraw keeps the keyboard on the month
     expect(await b.ev(`document.activeElement && document.activeElement.getAttribute('data-dlm') === '${2013 * 12 + 5}'`), 'a redraw took the keyboard off the month column');
     await b.key('Enter');
-    await b.waitFor(`__lifelineDayLayer.lanes().find((x) => x.id === 'fbp').mode === 'beads'`, 4000).catch(() => {});
+    await b.waitFor(`__allmylifeDayLayer.lanes().find((x) => x.id === 'fbp').mode === 'beads'`, 4000).catch(() => {});
     await sleep(400);
     const kv = await lane('fbp');
     expect(kv.mode === 'beads' && kv.ppd >= 30, `Enter on a month should zoom to it: ${JSON.stringify(kv)}`);
@@ -279,23 +279,23 @@ async function check({ log = true, shots = null } = {}) {
       const sizes = (sel) => [...document.querySelectorAll(sel)].map((i) => +i.getAttribute('width'));
       const m = sizes('#lanes [data-ev^="m2014"] image, #lanes [data-ev^="k2014"] image');
       const v = document.querySelector('#lanes [data-ev="k20141202"]');
-      return { m: __lifelineDayLayer.lanes().find((x) => x.id === 'fbm').h, p: __lifelineDayLayer.lanes().find((x) => x.id === 'fbp').h, max: Math.max(0, ...m), n: m.length,
+      return { m: __allmylifeDayLayer.lanes().find((x) => x.id === 'fbm').h, p: __allmylifeDayLayer.lanes().find((x) => x.id === 'fbp').h, max: Math.max(0, ...m), n: m.length,
         posts: sizes('#lanes [data-ev^="d2014"] image').length, busy: !!document.querySelector('#lanes [data-ev="d20141213"] image'),
         video: v && v.querySelector('image') ? +v.querySelector('image').getAttribute('width') : 0, play: !!(v && v.querySelector('path')) };
     })()`);
     const tall = await tallOf();
     if (shots) await b.shot(path.join(shots, 'dl-tall-photos.png'));
     expect(tall.m >= 170 && tall.m <= 200 && tall.p === 64 && tall.n >= 10 && tall.max > 30 && tall.video > 22 && tall.play, `dragging the photos layer's grip down should make it taller with bigger thumbnails and a bigger video still: ${JSON.stringify(tall)}`);
-    await b.ev(`__lifelineUndo.undo()`);
+    await b.ev(`__allmylifeUndo.undo()`);
     expect((await tallOf()).m === 64, 'Undo did not put the photos layer back to its usual height');
-    await b.ev(`__lifelineUndo.change((d) => { d.layers.find((l) => l.id === 'fbp').size = 80; }, 'Resize posts')`);
+    await b.ev(`__allmylifeUndo.change((d) => { d.layers.find((l) => l.id === 'fbp').size = 80; }, 'Resize posts')`);
     await sleep(300); // the redraw comes on the next frame
     const tp = await tallOf();
     if (shots) await b.shot(path.join(shots, 'dl-tall-posts.png'));
     expect(tp.p === 160 && tp.posts >= 3 && tp.busy, `a taller posts layer should show the photo of each day's photos day: ${JSON.stringify(tp)}`);
     // A posts day without a photo of its own shows the photo of that date's photos day.
     const borrow = await b.ev(`(() => {
-      const evs = __lifelineUndo.data().events;
+      const evs = __allmylifeUndo.data().events;
       const day = evs.find((e) => e.layerId === 'fbp' && /^2014-12/.test(e.start) && !e.photos.length && !(e.videos || []).length && evs.some((m) => m.id === 'm' + e.start.replace(/-/g, '')));
       const g = day && document.querySelector('#lanes [data-ev="' + day.id + '"]');
       return { id: day && day.id, img: !!(g && g.querySelector('image')) };
@@ -305,9 +305,9 @@ async function check({ log = true, shots = null } = {}) {
     const at = await b.ev(`(() => { const r = document.querySelector('#lanes [data-ev="d20141213"]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
     await b.drag(at, { x: at.x + 160, y: at.y });
     await sleep(300);
-    const kept = await b.ev(`(() => ({ start: __lifelineUndo.data().events.find((e) => e.id === 'd20141213').start, toast: document.body.textContent.includes('stay on the date they happened') }))()`);
+    const kept = await b.ev(`(() => ({ start: __allmylifeUndo.data().events.find((e) => e.id === 'd20141213').start, toast: document.body.textContent.includes('stay on the date they happened') }))()`);
     expect(kept.start === '2014-12-13' && kept.toast, `dragging an imported day should leave its date alone and say why: ${JSON.stringify(kept)}`);
-    await b.ev(`__lifelineUndo.undo()`);
+    await b.ev(`__allmylifeUndo.undo()`);
 
     // ── Speed: redraws while scrolling and zooming, with the demo and the made-up days.
     const times = await b.ev(`(() => {
@@ -316,8 +316,8 @@ async function check({ log = true, shots = null } = {}) {
       for (const [a, z] of spans) {
         const step = (z - a) * 0.04;
         for (let i = 0; i < 12; i++) {
-          __lifelineDayLayer.show(a + i * step, z + i * step);
-          out.push(__lifelineDayLayer.renderMs());
+          __allmylifeDayLayer.show(a + i * step, z + i * step);
+          out.push(__allmylifeDayLayer.renderMs());
         }
       }
       out.sort((x, y) => x - y);

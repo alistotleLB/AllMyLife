@@ -8,10 +8,10 @@ const menu = async (t, act) => {
 
 // Imports the made-up Facebook backup (tests/fixtures, Maya Okafor) and opens one of its days in the day sheet.
 const fbDay = (day, part = 'posts', then) => async (t) => {
-  await t.ev(`__lifelineImport.run(null, { categories: 'all' }).then((r) => r.ok)`);
+  await t.ev(`__allmylifeImport.run(null, { categories: 'all' }).then((r) => r.ok)`);
   await t.sleep(600);
-  const id = await t.ev(`__lifelineUndo.data().events.filter((e) => e.source && e.source.day === '${day}').sort((a, b) => (b.source.part === '${part}') - (a.source.part === '${part}') || ('${part}' === 'media') * ((b.source.pics ? 1 : 0) - (a.source.pics ? 1 : 0)))[0].id`);
-  const title = await t.ev(`__lifelineUndo.data().events.find((e) => e.id === ${JSON.stringify(id)}).title`);
+  const id = await t.ev(`__allmylifeUndo.data().events.filter((e) => e.source && e.source.day === '${day}').sort((a, b) => (b.source.part === '${part}') - (a.source.part === '${part}') || ('${part}' === 'media') * ((b.source.pics ? 1 : 0) - (a.source.pics ? 1 : 0)))[0].id`);
+  const title = await t.ev(`__allmylifeUndo.data().events.find((e) => e.id === ${JSON.stringify(id)}).title`);
   await t.ev(`(() => { const s = document.querySelector('#search'); s.focus(); s.value = ${JSON.stringify(title.slice(0, 18))}; s.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
   await t.sleep(500);
   await t.click(`#searchResults [data-id="${id}"]`, { wait: 1200 });
@@ -44,7 +44,7 @@ const peekCard = (id, { photos = 2, cover = false, note = null, title = null } =
       for (const f of [name + '.jpg', name + '.thumb.jpg']) await fetch('api/photos/' + f, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: blob });
       list.push({ id: 'ph' + i, file: name + '.jpg', thumb: name + '.thumb.jpg', w: 640, h: 400 });
     }
-    __lifelineUndo.change((d) => {
+    __allmylifeUndo.change((d) => {
       const e = d.events.find((x) => x.id === ${JSON.stringify(id)});
       e.photos = list; e.cover = null; e.noCover = ${!cover};
       ${note != null ? `e.notes = ${JSON.stringify(note)};` : ''}
@@ -55,7 +55,7 @@ const peekCard = (id, { photos = 2, cover = false, note = null, title = null } =
     if (bar) { bar.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); return 1; }
     // Off screen in a small window: open it from the search instead.
     const s = document.querySelector('#search');
-    s.focus(); s.value = __lifelineUndo.data().events.find((x) => x.id === ${JSON.stringify(id)}).title.slice(0, 12);
+    s.focus(); s.value = __allmylifeUndo.data().events.find((x) => x.id === ${JSON.stringify(id)}).title.slice(0, 12);
     s.dispatchEvent(new Event('input', { bubbles: true }));
     await new Promise((r) => setTimeout(r, 500));
     document.querySelector('#searchResults button[data-id="${id}"]').click();
@@ -71,8 +71,8 @@ const fbScreen = (then, folder = 'backup') => async (t) => {
   await t.ev(`(async () => { for (let i = 0; i < 20; i++) { const m = document.querySelector('#modal'); if (m && !m.hidden) { const b = [...m.querySelectorAll('button')].find((x) => /^Done$/.test(x.textContent.trim())); if (b) b.click(); return 1; } await new Promise((r) => setTimeout(r, 150)); } return 0; })()`);
   await menu(t, 'social');
   await t.ev(folder === 'backup'
-    ? `(async () => { const dev = await LLImport.devSource(); const files = []; for (const x of await dev.list()) { const f = new File([await dev.file(x.path)], x.path.split('/').pop()); Object.defineProperty(f, 'webkitRelativePath', { value: 'facebook-mayaokafor-2025/' + x.path }); files.push(f); } __lifelineImportScreen.files(files); for (let i = 0; i < 80 && !(__lifelineImportScreen.state().step === 'choose' && __lifelineImportScreen.state().calc); i++) await new Promise((r) => setTimeout(r, 100)); return 1; })()`
-    : `(() => { const f = new File(['hello'], 'list.txt'); Object.defineProperty(f, 'webkitRelativePath', { value: 'Holiday notes/list.txt' }); __lifelineImportScreen.files([f]); return 1; })()`);
+    ? `(async () => { const dev = await LLImport.devSource(); const files = []; for (const x of await dev.list()) { const f = new File([await dev.file(x.path)], x.path.split('/').pop()); Object.defineProperty(f, 'webkitRelativePath', { value: 'facebook-mayaokafor-2025/' + x.path }); files.push(f); } __allmylifeImportScreen.files(files); for (let i = 0; i < 80 && !(__allmylifeImportScreen.state().step === 'choose' && __allmylifeImportScreen.state().calc); i++) await new Promise((r) => setTimeout(r, 100)); return 1; })()`
+    : `(() => { const f = new File(['hello'], 'list.txt'); Object.defineProperty(f, 'webkitRelativePath', { value: 'Holiday notes/list.txt' }); __allmylifeImportScreen.files([f]); return 1; })()`);
   await t.sleep(900);
   if (then) await then(t);
 };
@@ -128,7 +128,7 @@ module.exports = [
   { name: '45-day-sheet-small', check: true, small: true, steps: fbDay('2019-03-02') },
   // One post's own details, and its Edit post form (pictures and More details only).
   { name: '46-day-sheet-edit-post', check: true, steps: fbDay('2019-03-02', 'posts', async (t) => {
-    await t.ev(`__lifelineUndo.change((d) => { const ev = d.events.find((e) => e.source && e.source.part === 'posts' && e.source.day === '2019-03-02'); const p = ev.posts[0]; p.colorId = d.colors[0].id; p.people = d.people.slice(0, 2).map((x) => x.id); p.tags = ['lagos']; }, 'Details'); 1`);
+    await t.ev(`__allmylifeUndo.change((d) => { const ev = d.events.find((e) => e.source && e.source.part === 'posts' && e.source.day === '2019-03-02'); const p = ev.posts[0]; p.colorId = d.colors[0].id; p.people = d.people.slice(0, 2).map((x) => x.id); p.tags = ['lagos']; }, 'Details'); 1`);
     await t.sleep(400);
     await t.click('#daySheet .ds-post:nth-child(2) [data-ds-post-edit]', { wait: 900 });
   }) },
@@ -137,26 +137,26 @@ module.exports = [
   // The guided Facebook import (⋯ → Import from Facebook…), on the made-up backup.
   { name: '49-fb-import-choose', check: true, steps: fbScreen() },
   { name: '50-fb-import-importing', check: true, dark: true, steps: fbScreen(async (t) => { await t.ev(slowUploads); await t.click('#fbiGo', { wait: 3500 }); }) },
-  { name: '51-fb-import-done', check: true, steps: fbScreen(async (t) => { await t.click('#fbiGo'); await t.ev(`(async () => { for (let i = 0; i < 150 && __lifelineImportScreen.state().step !== 'done'; i++) await new Promise((r) => setTimeout(r, 100)); return 1; })()`); }) },
+  { name: '51-fb-import-done', check: true, steps: fbScreen(async (t) => { await t.click('#fbiGo'); await t.ev(`(async () => { for (let i = 0; i < 150 && __allmylifeImportScreen.state().step !== 'done'; i++) await new Promise((r) => setTimeout(r, 100)); return 1; })()`); }) },
   { name: '52-fb-import-error', check: true, dark: true, steps: fbScreen(null, 'other') },
   // The crowded day layer: about 3,600 made-up imported days as month columns (whole life) and beads (four months).
   { name: '60-day-layer-months', check: true, steps: dayLayer(Date.UTC(1988, 0, 1), Date.UTC(2026, 0, 1)) },
   { name: '61-day-layer-beads', check: true, steps: dayLayer(Date.UTC(2014, 8, 1), Date.UTC(2015, 0, 1)) },
   { name: '62-day-layer-dark', check: true, dark: true, steps: dayLayer(Date.UTC(2014, 10, 28), Date.UTC(2015, 0, 3)) },
   // On this day (1.11.0): the panel beside the timeline, its empty state, a small window, and imported posts.
-  { name: '63-on-this-day', check: true, steps: async (t) => { await t.key('f'); await t.ev(`__lifelineOnThisDay.open('03-14')`); await t.sleep(900); } },
-  { name: '64-on-this-day-empty', check: true, steps: async (t) => { await t.key('f'); await t.ev(`__lifelineOnThisDay.open('08-08')`); await t.sleep(900); } },
-  { name: '67-on-this-day-dark', check: true, dark: true, steps: async (t) => { await t.key('f'); await t.ev(`__lifelineOnThisDay.open('03-14')`); await t.sleep(900); } },
+  { name: '63-on-this-day', check: true, steps: async (t) => { await t.key('f'); await t.ev(`__allmylifeOnThisDay.open('03-14')`); await t.sleep(900); } },
+  { name: '64-on-this-day-empty', check: true, steps: async (t) => { await t.key('f'); await t.ev(`__allmylifeOnThisDay.open('08-08')`); await t.sleep(900); } },
+  { name: '67-on-this-day-dark', check: true, dark: true, steps: async (t) => { await t.key('f'); await t.ev(`__allmylifeOnThisDay.open('03-14')`); await t.sleep(900); } },
   // Today beside the date boxes of a new memory, and a picked import folder while it opens.
   // Where the backup is from, in dark mode, Facebook chosen and the pointer over Instagram (each in its colour).
   { name: '70-fb-import-platforms', check: true, dark: true, steps: async (t) => { await t.ev("(async () => { for (let i = 0; i < 20; i++) { const m = document.querySelector('#modal'); if (m && !m.hidden) { const b = [...m.querySelectorAll('button')].find((x) => /^Done$/.test(x.textContent.trim())); if (b) b.click(); return 1; } await new Promise((r) => setTimeout(r, 150)); } return 0; })()"); await menu(t, 'social'); await t.click('#fbDrawer [data-kind="facebook"]'); const r = await t.ev("(() => { const b = document.querySelector('#fbDrawer [data-kind=\"instagram\"]').getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()"); await t.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: r.x, y: r.y }); await t.sleep(400); } },
   { name: '69-fb-import-opening', check: true, steps: async (t) => { await t.ev("(async () => { for (let i = 0; i < 20; i++) { const m = document.querySelector('#modal'); if (m && !m.hidden) { const b = [...m.querySelectorAll('button')].find((x) => /^Done$/.test(x.textContent.trim())); if (b) b.click(); return 1; } await new Promise((r) => setTimeout(r, 150)); } return 0; })()"); await menu(t, 'social'); await t.ev("(() => { document.querySelector('#fbFolderInput').click = () => {}; document.querySelector('#fbDrawer [data-fbi=\"choose\"]').click(); window.dispatchEvent(new Event('focus')); return 1; })()"); await t.sleep(900); } },
-  { name: '65-on-this-day-small', check: true, small: true, steps: async (t) => { await t.key('f'); await t.ev(`__lifelineOnThisDay.open('03-14')`); await t.sleep(900); } },
+  { name: '65-on-this-day-small', check: true, small: true, steps: async (t) => { await t.key('f'); await t.ev(`__allmylifeOnThisDay.open('03-14')`); await t.sleep(900); } },
   { name: '66-on-this-day-posts', check: true, steps: async (t) => {
-    await t.ev(`__lifelineImport.run(null, { categories: 'all' }).then((r) => r.ok)`);
+    await t.ev(`__allmylifeImport.run(null, { categories: 'all' }).then((r) => r.ok)`);
     await t.sleep(600);
     await t.key('f');
-    await t.ev(`(() => { let best = ['01-01', 0]; for (let m = 1; m <= 12; m++) for (let d = 1; d <= 31; d++) { const md = String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0'); const r = __lifelineOnThisDay.find(md); if (r.years.length > best[1]) best = [md, r.years.length]; } __lifelineOnThisDay.open(best[0]); return best; })()`);
+    await t.ev(`(() => { let best = ['01-01', 0]; for (let m = 1; m <= 12; m++) for (let d = 1; d <= 31; d++) { const md = String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0'); const r = __allmylifeOnThisDay.find(md); if (r.years.length > best[1]) best = [md, r.years.length]; } __allmylifeOnThisDay.open(best[0]); return best; })()`);
     await t.sleep(1200);
   } },
 ];
@@ -182,11 +182,11 @@ function dayLayer(a, z) {
       }
       const days = (${makeDays.toString()})({ posts: 'fbp', media: 'fbm', photo: (i) => stems[i % 4], poster: 'fbdlposter1' });
       const L = (id, name, color, glyph) => ({ id, name, icon: '', glyph, color, kind: 'moment', places: '', size: 32, hidden: false, folded: false, locked: false });
-      __lifelineUndo.change((d) => { d.layers.push(L('fbp', 'Facebook posts', '#5468c4', ''), L('fbm', 'Facebook photos', '#1d7f97', 'camera')); d.events.push(...days); }, 'Made-up imported days');
+      __allmylifeUndo.change((d) => { d.layers.push(L('fbp', 'Facebook posts', '#5468c4', ''), L('fbm', 'Facebook photos', '#1d7f97', 'camera')); d.events.push(...days); }, 'Made-up imported days');
       return 1;
     })()`);
     await t.sleep(500);
-    await t.ev(`(__lifelineDayLayer.show(${a}, ${z}), document.querySelector('#lanesWrap').scrollTop = 99999, 1)`);
+    await t.ev(`(__allmylifeDayLayer.show(${a}, ${z}), document.querySelector('#lanesWrap').scrollTop = 99999, 1)`);
     await t.sleep(500);
   };
 }
@@ -224,7 +224,7 @@ async function filledForm(t) {
     const name = 'formshot' + Date.now().toString(36);
     for (const f of [name + '.jpg', name + '.thumb.jpg']) await fetch('api/photos/' + f, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: blob });
     const song = { id: 'so_dogdays', ...LLSongs.byHand('Dog Days Are Over', 'Florence + The Machine'), year: '2008' };
-    __lifelineUndo.change((d) => {
+    __allmylifeUndo.change((d) => {
       const e = d.events.find((x) => x.id === 'e12');
       e.title = 'First apartment in Hackney';
       e.notes = 'Tiny kitchen, loud neighbours, best two years.';

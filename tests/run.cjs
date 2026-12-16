@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /*
- * LifeLine checks. Nothing opens on screen and your real data is never touched.
+ * AllMyLife checks. Nothing opens on screen and your real data is never touched.
  *
  *   npm test                         every check
  *   npm test -- --only server        one check (syntax, server, tidy, storage, missing, safety, undo, tour, flags,
@@ -36,7 +36,7 @@ const VERSION = require('../package.json').version;
 
 const results = [];
 function tmpDir(name) {
-  return fs.mkdtempSync(path.join(os.tmpdir(), `lifeline-test-${name}-`));
+  return fs.mkdtempSync(path.join(os.tmpdir(), `allmylife-test-${name}-`));
 }
 function expect(cond, msg) {
   if (!cond) throw new Error(msg);
@@ -83,13 +83,13 @@ function request(port, method, url, { body, headers = {} } = {}) {
 async function tidyCheck() {
   const port = 4797;
   const run = async (dir) => {
-    const child = spawn(process.execPath, [path.join(ROOT, 'server.js')], { env: { ...process.env, LIFELINE_PORT: String(port), LIFELINE_DATA_DIR: dir }, stdio: 'pipe', windowsHide: true });
+    const child = spawn(process.execPath, [path.join(ROOT, 'server.js')], { env: { ...process.env, ALLMYLIFE_PORT: String(port), ALLMYLIFE_DATA_DIR: dir }, stdio: 'pipe', windowsHide: true });
     let out = '';
     try {
       await new Promise((resolve, reject) => {
         child.stdout.on('data', (d) => {
           out += String(d);
-          if (out.includes('LifeLine is running')) resolve();
+          if (out.includes('AllMyLife is running')) resolve();
         });
         child.on('exit', () => reject(new Error('server stopped')));
         setTimeout(() => reject(new Error('server did not start')), 8000);
@@ -104,9 +104,9 @@ async function tidyCheck() {
     const photos = path.join(dir, 'photos');
     fs.mkdirSync(photos, { recursive: true });
     fs.mkdirSync(path.join(dir, 'backups'), { recursive: true });
-    fs.writeFileSync(path.join(dir, 'lifeline.json'), timeline);
+    fs.writeFileSync(path.join(dir, 'allmylife.json'), timeline);
     if (history != null) fs.writeFileSync(path.join(dir, 'undo-history.json'), history);
-    if (copy != null) fs.writeFileSync(path.join(dir, 'backups', 'lifeline-2026-12-01.json'), copy);
+    if (copy != null) fs.writeFileSync(path.join(dir, 'backups', 'allmylife-2026-12-01.json'), copy);
     const old = (Date.now() - 8 * 24 * 3600 * 1000) / 1000;
     const files = {
       'fbaaaaaaaaaaaaaaaaaaaaaa.jpg': old, 'fbaaaaaaaaaaaaaaaaaaaaaa.thumb.jpg': old, // named by the timeline (its thumbnail by the same id)
@@ -149,10 +149,10 @@ async function tidyCheck() {
 async function server() {
   const port = 4791;
   const dir = tmpDir('server');
-  const child = spawn(process.execPath, [path.join(ROOT, 'server.js')], { env: { ...process.env, LIFELINE_PORT: String(port), LIFELINE_DATA_DIR: dir }, stdio: 'pipe', windowsHide: true });
+  const child = spawn(process.execPath, [path.join(ROOT, 'server.js')], { env: { ...process.env, ALLMYLIFE_PORT: String(port), ALLMYLIFE_DATA_DIR: dir }, stdio: 'pipe', windowsHide: true });
   try {
     await new Promise((resolve, reject) => {
-      child.stdout.on('data', (d) => String(d).includes('LifeLine is running') && resolve());
+      child.stdout.on('data', (d) => String(d).includes('AllMyLife is running') && resolve());
       child.on('exit', () => reject(new Error('server stopped')));
       setTimeout(() => reject(new Error('server did not start')), 8000);
     });
@@ -163,22 +163,22 @@ async function server() {
     expect(wn.version === VERSION && wn.items.length >= 1 && wn.items.length <= 6, `What's new for ${VERSION} missing in CHANGELOG.md: ${JSON.stringify(wn)}`);
     expect((await request(port, 'GET', '/api/data')).status === 204, 'new data folder should be empty');
     const t1 = { updatedAt: 'a', layers: [], events: [] };
-    expect((await request(port, 'PUT', '/api/data', { body: JSON.stringify(t1), headers: { ...json, 'x-lifeline-base': '' } })).status === 200, 'first save failed');
+    expect((await request(port, 'PUT', '/api/data', { body: JSON.stringify(t1), headers: { ...json, 'x-allmylife-base': '' } })).status === 200, 'first save failed');
     expect(JSON.parse((await request(port, 'GET', '/api/data')).body).updatedAt === 'a', 'save not read back');
     const t2 = { updatedAt: 'b', layers: [], events: [] };
-    expect((await request(port, 'PUT', '/api/data', { body: JSON.stringify(t2), headers: { ...json, 'x-lifeline-base': 'stale' } })).status === 409, 'stale save not refused');
+    expect((await request(port, 'PUT', '/api/data', { body: JSON.stringify(t2), headers: { ...json, 'x-allmylife-base': 'stale' } })).status === 409, 'stale save not refused');
     expect((await request(port, 'PUT', '/api/data', { body: '{"x":1}', headers: json })).status === 400, 'bad timeline accepted');
     expect((await request(port, 'GET', '/api/data', { headers: { Host: 'evil.example' } })).status === 403, 'foreign host allowed');
     expect((await request(port, 'GET', '/../package.json')).status !== 200, 'path escape allowed');
-    expect(fs.existsSync(path.join(dir, 'lifeline.json')), 'no file written');
+    expect(fs.existsSync(path.join(dir, 'allmylife.json')), 'no file written');
     expect(fs.readdirSync(path.join(dir, 'backups')).length === 1, 'no daily backup');
-    // The page may only run LifeLine's own scripts.
+    // The page may only run AllMyLife's own scripts.
     const home = await new Promise((resolve) => http.get({ host: '127.0.0.1', port, path: '/', headers: { Host: `localhost:${port}` } }, (res) => { res.resume(); resolve(res.headers); }));
     expect(/script-src 'self'/.test(home['content-security-policy'] || ''), 'the page has no content security policy');
     // A stamp saved as a number still matches the same stamp sent back as text.
     const t3 = { updatedAt: 5, layers: [], events: [] };
-    expect((await request(port, 'PUT', '/api/data', { body: JSON.stringify(t3), headers: { ...json, 'x-lifeline-force': '1' } })).status === 200, 'forced save failed');
-    expect((await request(port, 'PUT', '/api/data', { body: JSON.stringify({ ...t3, updatedAt: 'c' }), headers: { ...json, 'x-lifeline-base': '5' } })).status === 200, 'a numeric stamp was taken for another window');
+    expect((await request(port, 'PUT', '/api/data', { body: JSON.stringify(t3), headers: { ...json, 'x-allmylife-force': '1' } })).status === 200, 'forced save failed');
+    expect((await request(port, 'PUT', '/api/data', { body: JSON.stringify({ ...t3, updatedAt: 'c' }), headers: { ...json, 'x-allmylife-base': '5' } })).status === 200, 'a numeric stamp was taken for another window');
     // The close-time save may name two versions (one confirmed, one still on its way): either counts.
     expect((await request(port, 'POST', '/api/data?base=old&base=c', { body: JSON.stringify({ ...t3, updatedAt: 'c' }), headers: json })).status === 200, 'a close-time save with two versions was refused');
     expect((await request(port, 'POST', '/api/data?base=old&base=older', { body: JSON.stringify({ ...t3, updatedAt: 'z' }), headers: json })).status === 409, 'a stale close-time save was accepted');
@@ -188,7 +188,7 @@ async function server() {
       expect((await request(port, 'PUT', `/api/photos/${n}`, { body: 'x'.repeat(50), headers: img })).status === 200, `photo ${n} not stored`);
     }
     const t4 = { updatedAt: 'd', layers: [], events: [{ id: 'e1', photos: [{ id: 'p1', file: 'keep01.jpg', thumb: 'keep01.thumb.jpg' }] }] };
-    expect((await request(port, 'PUT', '/api/data', { body: JSON.stringify(t4), headers: { ...json, 'x-lifeline-base': 'c' } })).status === 200, 'save with a photo failed');
+    expect((await request(port, 'PUT', '/api/data', { body: JSON.stringify(t4), headers: { ...json, 'x-allmylife-base': 'c' } })).status === 200, 'save with a photo failed');
     // The undo history is kept only for the timeline as it is on disk.
     const hist = (stamp) => JSON.stringify({ version: 1, stamp, past: [], future: [] });
     expect((await request(port, 'PUT', '/api/history', { body: hist('d'), headers: json })).status === 200, 'the undo history was not saved');
@@ -225,7 +225,7 @@ async function bigSaveCheck() {
   fs.writeFileSync(tick, "const seen = []; let last = Date.now(); setInterval(() => { const now = Date.now(); if (now - last > 40) seen.push([now - last, now]); last = now; }, 5).unref(); process.stdin.on('data', () => process.stderr.write(`stalls ${JSON.stringify(seen)}\\n`));\n");
   const startServer = async (dir, port) => {
     const t0 = Date.now();
-    const child = spawn(process.execPath, ['--require', tick, path.join(ROOT, 'server.js')], { env: { ...process.env, LIFELINE_PORT: String(port), LIFELINE_DATA_DIR: dir }, stdio: 'pipe', windowsHide: true });
+    const child = spawn(process.execPath, ['--require', tick, path.join(ROOT, 'server.js')], { env: { ...process.env, ALLMYLIFE_PORT: String(port), ALLMYLIFE_DATA_DIR: dir }, stdio: 'pipe', windowsHide: true });
     child.stdin.on('error', () => {});
     let err = '';
     child.stderr.on('data', (d) => (err += d));
@@ -238,7 +238,7 @@ async function bigSaveCheck() {
       return JSON.parse(m[1]).map(([ms, at]) => ({ ms, at }));
     };
     await new Promise((resolve, reject) => {
-      child.stdout.on('data', (d) => String(d).includes('LifeLine is running') && resolve());
+      child.stdout.on('data', (d) => String(d).includes('AllMyLife is running') && resolve());
       child.on('exit', () => reject(new Error('server stopped')));
       setTimeout(() => reject(new Error('server did not start')), 60000);
     });
@@ -262,9 +262,9 @@ async function bigSaveCheck() {
       size += JSON.stringify(ev).length + 1;
       events.push(ev);
     }
-    const body = Buffer.from(JSON.stringify({ app: 'LifeLine', version: 3, updatedAt: 'big1', settings: {}, layers: [{ id: 'l1', name: 'Days', color: '#336699', kind: 'moment' }], events }));
+    const body = Buffer.from(JSON.stringify({ app: 'AllMyLife', version: 3, updatedAt: 'big1', settings: {}, layers: [{ id: 'l1', name: 'Days', color: '#336699', kind: 'moment' }], events }));
     const t0 = Date.now();
-    const r = await request(4796, 'PUT', '/api/data', { body, headers: { ...json, 'x-lifeline-base': '' } });
+    const r = await request(4796, 'PUT', '/api/data', { body, headers: { ...json, 'x-allmylife-base': '' } });
     const t1 = Date.now();
     expect(r.status === 200, `a ${(body.length / 1048576).toFixed(0)} MB timeline wasn't saved: ${r.status} ${r.body}`);
     const during = (await s.stalls()).filter((x) => x.at >= t0 && x.at - x.ms <= t1 + 50).map((x) => x.ms);
@@ -272,22 +272,22 @@ async function bigSaveCheck() {
     const held = during.reduce((a, b) => a + b, 0);
     expect(worst < 100 && held < 150, `saving ${(body.length / 1048576).toFixed(0)} MB held the server's process for ${held} ms (${worst} ms in one go)`);
     // Written as it came (compact), the daily copy too: still plain JSON, so older versions open it.
-    expect(fs.readFileSync(path.join(dir, 'lifeline.json')).equals(body), 'the saved file is not the timeline as the page sent it');
+    expect(fs.readFileSync(path.join(dir, 'allmylife.json')).equals(body), 'the saved file is not the timeline as the page sent it');
     const copies = fs.readdirSync(path.join(dir, 'backups'));
     expect(copies.length === 1 && fs.readFileSync(path.join(dir, 'backups', copies[0])).equals(body), 'the daily copy is not the timeline as saved');
     expect((await request(4796, 'GET', '/api/data')).buf.equals(body), 'the large timeline did not read back');
     // The server remembers the version it saved, but not when the file changed behind its back.
     const small = (stamp) => JSON.stringify({ updatedAt: stamp, layers: [], events: [] });
-    fs.writeFileSync(path.join(dir, 'lifeline.json'), small('outside'));
-    expect((await request(4796, 'PUT', '/api/data', { body: small('mine'), headers: { ...json, 'x-lifeline-base': 'big1' } })).status === 409, 'a save over a file changed by someone else was accepted');
+    fs.writeFileSync(path.join(dir, 'allmylife.json'), small('outside'));
+    expect((await request(4796, 'PUT', '/api/data', { body: small('mine'), headers: { ...json, 'x-allmylife-base': 'big1' } })).status === 409, 'a save over a file changed by someone else was accepted');
     expect((await request(4796, 'PUT', '/api/history', { body: JSON.stringify({ version: 1, stamp: 'big1', past: [], future: [] }), headers: json })).status === 409, 'an Undo history for a version no longer on disk was accepted');
-    expect((await request(4796, 'PUT', '/api/data', { body: small('mine'), headers: { ...json, 'x-lifeline-base': 'outside' } })).status === 200, 'a save over the version on disk was refused');
+    expect((await request(4796, 'PUT', '/api/data', { body: small('mine'), headers: { ...json, 'x-allmylife-base': 'outside' } })).status === 200, 'a save over the version on disk was refused');
     expect((await request(4796, 'PUT', '/api/history', { body: JSON.stringify({ version: 1, stamp: 'mine', past: [], future: [] }), headers: json })).status === 200, 'the Undo history of the version on disk was refused');
     expect((await request(4796, 'PUT', '/api/history', { body: '{"version":1,"stamp":"mine","past":[]', headers: json })).status === 400, 'an Undo history cut short was accepted');
-    expect((await request(4796, 'PUT', '/api/data', { body: '{"updatedAt":"x","layers":[],"events":[]', headers: { ...json, 'x-lifeline-force': '1' } })).status === 400, 'a timeline cut short was accepted');
-    const over = await request(4796, 'PUT', '/api/data', { body: Buffer.alloc(limit + 10, 32), headers: { ...json, 'x-lifeline-force': '1' } }).catch(() => ({ status: 413 }));
+    expect((await request(4796, 'PUT', '/api/data', { body: '{"updatedAt":"x","layers":[],"events":[]', headers: { ...json, 'x-allmylife-force': '1' } })).status === 400, 'a timeline cut short was accepted');
+    const over = await request(4796, 'PUT', '/api/data', { body: Buffer.alloc(limit + 10, 32), headers: { ...json, 'x-allmylife-force': '1' } }).catch(() => ({ status: 413 }));
     expect(over.status === 413, `a timeline over the limit got ${over.status}`);
-    expect(JSON.parse(fs.readFileSync(path.join(dir, 'lifeline.json'), 'utf8')).updatedAt === 'mine', 'a refused save changed the file');
+    expect(JSON.parse(fs.readFileSync(path.join(dir, 'allmylife.json'), 'utf8')).updatedAt === 'mine', 'a refused save changed the file');
   } finally {
     s.child.kill();
   }
@@ -308,18 +308,18 @@ async function bigSaveCheck() {
   const filler = Array.from({ length: 16000 }, (_, i) => ({ id: `e${i}`, title: `Day ${i}`, notes: 'A made-up walk by the sea. '.repeat(10), photos: [0, 1].map((j) => ({ id: `q${i}x${j}`, file: `fb${hex(i * 2 + j)}.jpg`, thumb: `fb${hex(i * 2 + j)}.thumb.jpg` })) }));
   const kept = names.slice(0, 100).map((n, i) => ({ id: `k${i}`, photos: [{ id: `p${i}`, file: `${n}.jpg`, thumb: `${n}.jpg` }] }));
   const tl = JSON.stringify({ updatedAt: 'a', layers: [], events: [...filler, ...kept] });
-  fs.writeFileSync(path.join(dir2, 'lifeline.json'), tl);
+  fs.writeFileSync(path.join(dir2, 'allmylife.json'), tl);
   fs.writeFileSync(path.join(dir2, 'undo-history.json'), JSON.stringify({ version: 1, stamp: 'a', past: [{ label: 'x', diff: { lists: { events: { ch: [['e1', JSON.stringify(filler)]] } } } }], future: [] }));
   const s2 = await startServer(dir2, 4797);
   s2.child.kill();
   const left = new Set(fs.readdirSync(photos));
   expect(left.size === 100 && names.slice(0, 100).every((n) => left.has(`${n}.jpg`)), `the clean-up left ${left.size} photos instead of the 100 the timeline names`);
-  expect(s2.startMs < 2000, `with 2,000 leftover photos LifeLine took ${s2.startMs} ms to start (about 0.5 s expected; searching each file once per photo took 4.5 s)`);
+  expect(s2.startMs < 2000, `with 2,000 leftover photos AllMyLife took ${s2.startMs} ms to start (about 0.5 s expected; searching each file once per photo took 4.5 s)`);
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
 
 // ---------- desktop (Electron, quiet) ----------
-// Polls the window in front while the app runs, so we can prove LifeLine never jumps forward.
+// Polls the window in front while the app runs, so we can prove AllMyLife never jumps forward.
 function watchForeground(seconds) {
   const ps = `
 Add-Type @"
@@ -343,11 +343,11 @@ async function storageCheck() {
   const cur = path.join(root, 'current');
   fs.mkdirSync(path.join(cur, 'photos'), { recursive: true });
   fs.mkdirSync(path.join(cur, 'backups'), { recursive: true });
-  fs.writeFileSync(path.join(cur, 'lifeline.json'), JSON.stringify({ updatedAt: 'x', layers: [], events: [{ id: 'a' }, { id: 'b' }] }));
+  fs.writeFileSync(path.join(cur, 'allmylife.json'), JSON.stringify({ updatedAt: 'x', layers: [], events: [{ id: 'a' }, { id: 'b' }] }));
   fs.writeFileSync(path.join(cur, 'photos', 'abc123.jpg'), Buffer.alloc(5000, 1));
   fs.writeFileSync(path.join(cur, 'photos', 'abc123.thumb.jpg'), Buffer.alloc(500, 2));
-  fs.writeFileSync(path.join(cur, 'backups', 'lifeline-2026-11-30.json'), '{}');
-  fs.writeFileSync(path.join(cur, 'lifeline.json.tmp'), 'half');
+  fs.writeFileSync(path.join(cur, 'backups', 'allmylife-2026-11-30.json'), '{}');
+  fs.writeFileSync(path.join(cur, 'allmylife.json.tmp'), 'half');
   // Which folder a pick turns into
   const empty = path.join(root, 'empty');
   fs.mkdirSync(empty);
@@ -355,13 +355,13 @@ async function storageCheck() {
   fs.mkdirSync(busy);
   fs.writeFileSync(path.join(busy, 'letter.docx'), 'x');
   expect(st.resolveTarget(empty) === empty, 'an empty folder should be used as it is');
-  expect(st.resolveTarget(busy) === path.join(busy, 'LifeLine'), 'a busy folder should get a LifeLine folder inside');
+  expect(st.resolveTarget(busy) === path.join(busy, 'AllMyLife'), 'a busy folder should get an AllMyLife folder inside');
   expect(st.resolveTarget(cur) === cur, 'a folder with a timeline should be used as it is');
   expect(st.timelineInfo(cur).memories === 2 && st.timelineInfo(cur).photos === 1, 'timeline info is wrong');
   // Videos share the photos folder but are counted apart (and their stills not at all).
   const withVideo = path.join(root, 'with-video');
   fs.mkdirSync(path.join(withVideo, 'photos'), { recursive: true });
-  fs.writeFileSync(path.join(withVideo, 'lifeline.json'), JSON.stringify({ updatedAt: 'v', layers: [], events: [] }));
+  fs.writeFileSync(path.join(withVideo, 'allmylife.json'), JSON.stringify({ updatedAt: 'v', layers: [], events: [] }));
   for (const n of ['abc123.jpg', 'abc123.thumb.jpg', 'fbaa11.mp4', 'fbaa11.thumb.jpg', 'fbbb22.webm', 'fbcc33.mp4.1-1.tmp']) fs.writeFileSync(path.join(withVideo, 'photos', n), 'x');
   const vi = st.timelineInfo(withVideo);
   expect(vi.photos === 1 && vi.videos === 2, `videos were counted as photos: ${JSON.stringify(vi)}`);
@@ -371,20 +371,20 @@ async function storageCheck() {
   expect(st.problemWith(path.join(root, 'app', 'x'), { current: cur, appDirs: [path.join(root, 'app')] }), 'the app folder should be refused');
   expect(!st.problemWith(empty, { current: cur }), 'an empty folder should be fine');
   // Move: everything copied and checked, the old folder untouched, the half-written file left out
-  const to = path.join(busy, 'LifeLine');
+  const to = path.join(busy, 'AllMyLife');
   let last = 0;
   const r = await st.switchTo({ from: cur, to, mode: 'move', onProgress: (p) => (last = p) });
   expect(r.files === 4 && last === 100, `move copied ${r.files} files, progress ${last}`);
-  for (const f of ['lifeline.json', 'photos/abc123.jpg', 'photos/abc123.thumb.jpg', 'backups/lifeline-2026-11-30.json']) {
+  for (const f of ['allmylife.json', 'photos/abc123.jpg', 'photos/abc123.thumb.jpg', 'backups/allmylife-2026-11-30.json']) {
     expect(fs.existsSync(path.join(to, f)), `${f} missing after the move`);
     expect(fs.existsSync(path.join(cur, f)), `${f} gone from the old folder`);
   }
-  expect(!fs.existsSync(path.join(to, 'lifeline.json.tmp')), 'a half-written file was copied');
+  expect(!fs.existsSync(path.join(to, 'allmylife.json.tmp')), 'a half-written file was copied');
   // Replace: the other timeline is kept in its backups
   const other = path.join(root, 'other');
   fs.mkdirSync(path.join(other, 'backups'), { recursive: true });
-  fs.writeFileSync(path.join(other, 'lifeline.json'), JSON.stringify({ updatedAt: 'theirs', layers: [], events: [] }));
-  fs.writeFileSync(path.join(other, 'backups', 'lifeline-2026-11-30.json'), 'their backup');
+  fs.writeFileSync(path.join(other, 'allmylife.json'), JSON.stringify({ updatedAt: 'theirs', layers: [], events: [] }));
+  fs.writeFileSync(path.join(other, 'backups', 'allmylife-2026-11-30.json'), 'their backup');
   // Move refuses a folder where a timeline appeared after it was chosen
   let refused = false;
   try {
@@ -392,10 +392,10 @@ async function storageCheck() {
   } catch {
     refused = true;
   }
-  expect(refused && JSON.parse(fs.readFileSync(path.join(other, 'lifeline.json'), 'utf8')).updatedAt === 'theirs', 'move overwrote a timeline');
+  expect(refused && JSON.parse(fs.readFileSync(path.join(other, 'allmylife.json'), 'utf8')).updatedAt === 'theirs', 'move overwrote a timeline');
   await st.switchTo({ from: cur, to: other, mode: 'replace' });
-  expect(fs.readFileSync(path.join(other, 'backups', 'lifeline-2026-11-30.json'), 'utf8') === 'their backup', 'replace overwrote their daily backup');
-  expect(JSON.parse(fs.readFileSync(path.join(other, 'lifeline.json'), 'utf8')).updatedAt === 'x', 'replace did not copy ours');
+  expect(fs.readFileSync(path.join(other, 'backups', 'allmylife-2026-11-30.json'), 'utf8') === 'their backup', 'replace overwrote their daily backup');
+  expect(JSON.parse(fs.readFileSync(path.join(other, 'allmylife.json'), 'utf8')).updatedAt === 'x', 'replace did not copy ours');
   const kept = fs.readdirSync(path.join(other, 'backups')).filter((n) => n.startsWith('replaced-'));
   expect(kept.length === 1 && JSON.parse(fs.readFileSync(path.join(other, 'backups', kept[0]), 'utf8')).updatedAt === 'theirs', 'replace lost their timeline');
   // The remembered choice
@@ -406,12 +406,12 @@ async function storageCheck() {
   st.writeConfig(ud, path.join(ud, 'data'));
   expect(st.readConfig(ud).custom === false, 'going back to the standard folder did not stick');
   expect(!st.isFolder(path.join(root, 'nope')) && st.isFolder(cur), 'isFolder is wrong');
-  // When LifeLine must not start on the chosen folder
+  // When AllMyLife must not start on the chosen folder
   st.writeConfig(ud, to);
   expect(st.readConfig(ud).hasTimeline && !st.isMissing(st.readConfig(ud)), 'a folder with its timeline should open');
-  fs.renameSync(path.join(to, 'lifeline.json'), path.join(to, 'gone.json'));
+  fs.renameSync(path.join(to, 'allmylife.json'), path.join(to, 'gone.json'));
   expect(st.isMissing(st.readConfig(ud)), 'a folder whose timeline vanished (OneDrive not synced) should count as missing');
-  fs.renameSync(path.join(to, 'gone.json'), path.join(to, 'lifeline.json'));
+  fs.renameSync(path.join(to, 'gone.json'), path.join(to, 'allmylife.json'));
   fs.writeFileSync(path.join(ud, 'folder.json'), '{ broken');
   expect(st.readConfig(ud).broken && st.isMissing(st.readConfig(ud)), 'an unreadable folder setting should not fall back silently');
   expect(!fs.existsSync(path.join(ud, 'folder.json.tmp')), 'folder setting left a temporary file');
@@ -424,10 +424,10 @@ async function storageCheck() {
   }
   expect(noUse, "'use' accepted a folder without a timeline");
   await st.switchTo({ from: cur, to: path.join(root, 'standard'), mode: 'use', allowEmpty: true });
-  // A brand-new LifeLine with nothing saved yet can still switch folders
+  // A brand-new AllMyLife with nothing saved yet can still switch folders
   const fresh = path.join(root, 'fresh');
   const r2 = await st.switchTo({ from: fresh, to: path.join(root, 'fresh-target'), mode: 'move' });
-  expect(r2.files === 0 && st.isFolder(path.join(root, 'fresh-target')), 'a new LifeLine could not switch folders');
+  expect(r2.files === 0 && st.isFolder(path.join(root, 'fresh-target')), 'a new AllMyLife could not switch folders');
 }
 
 // The missing-folder screen: a chosen folder that's gone must not get an empty timeline.
@@ -435,12 +435,12 @@ async function missing() {
   const electronExe = require('electron');
   const appPath = BUILT ? path.join(ROOT, 'release', 'win-unpacked', 'resources', 'app.asar') : ROOT;
   const dir = tmpDir('missing');
-  const gone = path.join(dir, 'USB drive', 'LifeLine');
+  const gone = path.join(dir, 'USB drive', 'AllMyLife');
   fs.mkdirSync(path.join(dir, 'userdata'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'userdata', 'folder.json'), JSON.stringify({ dataDir: gone }));
   const report = path.join(dir, 'report.json');
   const child = spawn(electronExe, [appPath], {
-    env: { ...process.env, LIFELINE_TEST_QUIET: '1', LIFELINE_DATA_DIR: path.join(dir, 'data'), LIFELINE_TEST_USE_CONFIG: '1', LIFELINE_TEST_REPORT: report },
+    env: { ...process.env, ALLMYLIFE_TEST_QUIET: '1', ALLMYLIFE_DATA_DIR: path.join(dir, 'data'), ALLMYLIFE_TEST_USE_CONFIG: '1', ALLMYLIFE_TEST_REPORT: report },
     stdio: 'ignore',
     windowsHide: true,
   });
@@ -454,13 +454,13 @@ async function missing() {
   const m = r.checks.missing || {};
   expect(/can’t find your memories folder/.test(m.text) && m.text.includes(gone), `missing-folder screen says: ${m.text}`);
   expect(/Try again/.test(m.text) && /Find the folder/.test(m.text) && /Use the standard folder/.test(m.text), 'missing-folder screen lacks its buttons');
-  expect(!m.serverStarted && !m.folderCreated, 'LifeLine started a timeline in the missing folder');
+  expect(!m.serverStarted && !m.folderCreated, 'AllMyLife started a timeline in the missing folder');
   // Plug the "drive" back in: the next start must open that folder.
   fs.mkdirSync(gone, { recursive: true });
-  fs.writeFileSync(path.join(gone, 'lifeline.json'), JSON.stringify({ version: 2, updatedAt: 'usb', settings: { seenVersion: VERSION }, layers: [{ id: 'l1', name: 'Home', color: '#e8892d', kind: 'period' }], events: [] }));
+  fs.writeFileSync(path.join(gone, 'allmylife.json'), JSON.stringify({ version: 2, updatedAt: 'usb', settings: { seenVersion: VERSION }, layers: [{ id: 'l1', name: 'Home', color: '#e8892d', kind: 'period' }], events: [] }));
   fs.rmSync(report, { force: true });
   const again = spawn(electronExe, [appPath], {
-    env: { ...process.env, LIFELINE_TEST_QUIET: '1', LIFELINE_DATA_DIR: path.join(dir, 'data'), LIFELINE_TEST_USE_CONFIG: '1', LIFELINE_TEST_REPORT: report },
+    env: { ...process.env, ALLMYLIFE_TEST_QUIET: '1', ALLMYLIFE_DATA_DIR: path.join(dir, 'data'), ALLMYLIFE_TEST_USE_CONFIG: '1', ALLMYLIFE_TEST_REPORT: report },
     stdio: 'ignore',
     windowsHide: true,
   });
@@ -469,13 +469,13 @@ async function missing() {
     again.on('exit', () => (clearTimeout(t), resolve()));
   });
   const r2 = JSON.parse(fs.readFileSync(report, 'utf8'));
-  expect(r2.checks && r2.checks.dataDir && path.resolve(r2.checks.dataDir) === path.resolve(gone), `after the folder came back, LifeLine opened ${r2.checks && r2.checks.dataDir}`);
+  expect(r2.checks && r2.checks.dataDir && path.resolve(r2.checks.dataDir) === path.resolve(gone), `after the folder came back, AllMyLife opened ${r2.checks && r2.checks.dataDir}`);
 }
 
 // Snapshot → Save picture… in the desktop app: the file is saved and the toast says where, with Show.
 function desktopSnapshot(sn, pictures) {
   sn = sn || {};
-  const pngs = fs.readdirSync(pictures).filter((f) => /^LifeLine snapshot .*\.png$/.test(f));
+  const pngs = fs.readdirSync(pictures).filter((f) => /^AllMyLife snapshot .*\.png$/.test(f));
   expect(sn.label === 'Save picture…', `Snapshot button: "${sn.label}"`);
   expect(pngs.length === 1 && fs.statSync(path.join(pictures, pngs[0])).size > 1000, `snapshot file: ${pngs.join(', ') || 'none'}`);
   expect(sn.last && path.resolve(sn.last) === path.resolve(pictures, pngs[0] || ''), `snapshot path main recorded: ${sn.last}`);
@@ -489,7 +489,7 @@ async function desktop() {
   const dir = tmpDir('desktop');
   const report = path.join(dir, 'report.json');
   // "Change folder…" picks this (instead of opening the folder picker). It has a file in it,
-  // so LifeLine should make a LifeLine folder inside.
+  // so AllMyLife should make an AllMyLife folder inside.
   const picked = path.join(dir, 'My Documents');
   fs.mkdirSync(picked);
   fs.writeFileSync(path.join(picked, 'notes.txt'), 'x');
@@ -499,14 +499,14 @@ async function desktop() {
   // Snapshot → Save picture… saves here (instead of opening the Save window).
   const pictures = path.join(dir, 'Pictures');
   fs.mkdirSync(pictures);
-  const realConfig = path.join(process.env.APPDATA || '', 'LifeLine', 'folder.json');
+  const realConfig = path.join(process.env.APPDATA || '', 'AllMyLife', 'folder.json');
   const realConfigBefore = fs.existsSync(realConfig) ? fs.readFileSync(realConfig, 'utf8') : null;
   // A timeline last opened in 1.0.0, so this version's What's new should open by itself.
   fs.mkdirSync(path.join(dir, 'data'));
-  fs.writeFileSync(path.join(dir, 'data', 'lifeline.json'), JSON.stringify({ version: 2, updatedAt: 'seed', settings: { seenVersion: '1.0.0' }, layers: [{ id: 'l1', name: 'Home', color: '#e8892d', kind: 'period' }], events: [{ id: 'seed1', layerId: 'l1', title: 'First flat', start: '2001-05-01', end: '2004-09-01' }] }));
+  fs.writeFileSync(path.join(dir, 'data', 'allmylife.json'), JSON.stringify({ version: 2, updatedAt: 'seed', settings: { seenVersion: '1.0.0' }, layers: [{ id: 'l1', name: 'Home', color: '#e8892d', kind: 'period' }], events: [{ id: 'seed1', layerId: 'l1', title: 'First flat', start: '2001-05-01', end: '2004-09-01' }] }));
   const fg = watchForeground(12);
   const child = spawn(electronExe, [appPath], {
-    env: { ...process.env, LIFELINE_TEST_QUIET: '1', LIFELINE_DATA_DIR: path.join(dir, 'data'), LIFELINE_TEST_REPORT: report, LIFELINE_TEST_PICK: picked, LIFELINE_TEST_BACKUP_TO: backups, LIFELINE_TEST_SNAPSHOT_TO: pictures, ELECTRON_ENABLE_LOGGING: '' },
+    env: { ...process.env, ALLMYLIFE_TEST_QUIET: '1', ALLMYLIFE_DATA_DIR: path.join(dir, 'data'), ALLMYLIFE_TEST_REPORT: report, ALLMYLIFE_TEST_PICK: picked, ALLMYLIFE_TEST_BACKUP_TO: backups, ALLMYLIFE_TEST_SNAPSHOT_TO: pictures, ELECTRON_ENABLE_LOGGING: '' },
     stdio: 'ignore',
     windowsHide: true,
   });
@@ -519,16 +519,17 @@ async function desktop() {
   const r = JSON.parse(fs.readFileSync(report, 'utf8'));
   if (r.error) throw new Error(r.error);
   const c = r.checks;
-  expect(c.quiet.quietMode && !c.quiet.focusable && c.quiet.opacity === 0 && !c.quiet.focused, `window not quiet: ${JSON.stringify(c.quiet)}`);
-  expect(c.page.title === 'LifeLine' || /LifeLine/.test(c.page.title), `unexpected title ${c.page.title}`);
+  // Test windows open at full size behind Ali's windows (fully drawn), never taking focus.
+  expect(c.quiet.quietMode && c.quiet.opacity === 1 && !c.quiet.focused, `the test window took focus or stayed see-through: ${JSON.stringify(c.quiet)}`);
+  expect(c.page.title === 'AllMyLife' || /AllMyLife/.test(c.page.title), `unexpected title ${c.page.title}`);
   expect(c.page.hasTimeline, 'timeline did not load');
   expect(c.page.desktopBridge, 'update bridge missing');
   expect(c.page.safeClose, 'save-before-close step missing');
   expect(c.page.updateState && c.page.updateState.status === 'dev', `update state: ${JSON.stringify(c.page.updateState)}`);
   expect(c.page.updateRowInAbout, 'About shows no update row');
-  expect(c.whatsNewOnStart === `What’s new in LifeLine ${VERSION}`, `What's new after updating: "${c.whatsNewOnStart}"`);
+  expect(c.whatsNewOnStart === `What’s new in AllMyLife ${VERSION}`, `What's new after updating: "${c.whatsNewOnStart}"`);
   const d = c.updateDialog || '';
-  expect(/LifeLine 9\.9\.9 is available/.test(d) && d.includes(`You have ${VERSION}`) && /LifeLine 9\.9\.9\s+Test item: it works/.test(d) && /LifeLine 9\.8\.0\s+Older item: also listed/.test(d) && !/not this/.test(d) && /Update later/.test(d) && /Update now/.test(d), `Update dialog: "${d}"`);
+  expect(/AllMyLife 9\.9\.9 is available/.test(d) && d.includes(`You have ${VERSION}`) && /AllMyLife 9\.9\.9\s+Test item: it works/.test(d) && /AllMyLife 9\.8\.0\s+Older item: also listed/.test(d) && !/not this/.test(d) && /Update later/.test(d) && /Update now/.test(d), `Update dialog: "${d}"`);
   expect(/Downloading in the background… 60%/.test(c.updateDialogDownloading || ''), `Update dialog while downloading: "${c.updateDialogDownloading}"`);
   expect(/is ready/.test(c.whatsNewBeforeUpdate) && /Older item/.test(c.whatsNewBeforeUpdate) && /saves your timeline and restarts/.test(c.whatsNewBeforeUpdate), `Update dialog when ready: "${c.whatsNewBeforeUpdate}"`);
   const rows = c.updateRows || {};
@@ -539,11 +540,11 @@ async function desktop() {
   const st = c.settings || {};
   expect(!st.hasX && st.heads && st.heads.join('|') === 'Profile|Timeline|Appearance|Social media layers|Search keys|Your files|Backup|Updates|Start over', `Settings rows: ${JSON.stringify(st.heads)}, × shown: ${st.hasX}`);
   expect(/All changes saved/.test(st.status || ''), `Settings header: "${st.status}"`);
-  expect(st.update && st.update.includes(`LifeLine ${VERSION} is up to date`) && /Checked 5 minutes ago/.test(st.update) && /Check for updates/.test(st.update), `Settings, updates: "${st.update}"`);
+  expect(st.update && st.update.includes(`AllMyLife ${VERSION} is up to date`) && /Checked 5 minutes ago/.test(st.update) && /Check for updates/.test(st.update), `Settings, updates: "${st.update}"`);
   expect(/No backup yet/.test(st.backupBefore || '') && /Back up now/.test(st.backupBefore), `Settings, backup before: "${st.backupBefore}"`);
   expect(/Last backup: today at/.test(st.backupAfter || '') && (st.backupAfter || '').includes('Backups'), `Settings, backup after: "${st.backupAfter}"`);
   expect(/All changes saved .*Last backup: today at/.test(st.pillTitle || ''), `the Saved chip's tooltip after a backup: "${st.pillTitle}"`);
-  const zips = fs.readdirSync(backups).filter((f) => /^LifeLine backup \d{4}-\d\d-\d\d \d\d\.\d\d\.zip$/.test(f));
+  const zips = fs.readdirSync(backups).filter((f) => /^AllMyLife backup \d{4}-\d\d-\d\d \d\d\.\d\d\.zip$/.test(f));
   expect(zips.length === 1 && st.backupFile && path.resolve(st.backupFile.path) === path.resolve(backups, zips[0]), `backup file: ${zips.join(', ')} / backup.json ${JSON.stringify(st.backupFile)}`);
   expect(/Today’s backup wasn’t made/.test(st.failed || '') && /Plug the drive in/.test(st.failed) && /Last good backup: today at/.test(st.failed) && /Try again/.test(st.failed), `Settings, failed backup: "${st.failed}"`);
   // Start over erases only once its backup file is written (the Save window faked as Cancel, a failed save, a saved one).
@@ -552,8 +553,8 @@ async function desktop() {
   expect(sc.ticked && sc.open && sc.kept && /No backup was saved/.test(sc.msg) && /Nothing was erased/.test(sc.msg) && sc.yes === 'Back up and erase', `Start over, Save window cancelled: ${JSON.stringify(sc)}`);
   expect(sf.ticked && sf.open && sf.kept && /couldn’t be saved/.test(sf.msg) && /not-a-folder/.test(sf.msg) && /Plug the drive in, or pick another place/.test(sf.msg), `Start over, backup failed: ${JSON.stringify(sf)}`);
   expect(ss.ticked && !ss.open && !ss.kept && /^Backup saved in .*Start over · Your timeline is empty again\s*Undo$/.test(ss.toast) && !/Downloads/.test(ss.toast), `Start over, backup saved: ${JSON.stringify(ss)}`);
-  const soZips = fs.existsSync(path.join(backups, 'Start over')) ? fs.readdirSync(path.join(backups, 'Start over')).filter((f) => /^LifeLine backup .*\.zip$/.test(f)) : [];
-  expect(soZips.length === 1 && zipEntries(fs.readFileSync(path.join(backups, 'Start over', soZips[0]))).some((e) => e.startsWith('lifeline.json ')), `Start over's backup file: ${soZips.join(', ') || 'none'}`);
+  const soZips = fs.existsSync(path.join(backups, 'Start over')) ? fs.readdirSync(path.join(backups, 'Start over')).filter((f) => /^AllMyLife backup .*\.zip$/.test(f)) : [];
+  expect(soZips.length === 1 && zipEntries(fs.readFileSync(path.join(backups, 'Start over', soZips[0]))).some((e) => e.startsWith('allmylife.json ')), `Start over's backup file: ${soZips.join(', ') || 'none'}`);
   expect(so.undo && so.undo.clicked && so.undo.kept, `Undo after Start over: ${JSON.stringify(so.undo)}`);
   desktopSnapshot(c.snapshot, pictures);
   const rs = c.restore || {};
@@ -563,7 +564,7 @@ async function desktop() {
   expect(rs.askedIn && path.resolve(rs.askedIn) === path.resolve(lastBackupDir), `Restore from backup: asked in "${rs.askedIn}"`);
   expect(/Replace your timeline with this backup\?/.test(rs.confirm || '') && /Saved [^.]*\d{4}\./.test(rs.confirm) && /You can undo right after/.test(rs.confirm), `Restore from backup, confirm: "${rs.confirm}"`);
   expect(/Backup restored/.test(rs.done || '') && /Undo/.test(rs.done) && rs.saved, `Restore from backup, after Replace: "${rs.done}"`);
-  expect(/LifeLine 9\.9\.9 is ready to install/.test(st.ready || '') && st.ready.includes(`You have ${VERSION}`) && /Restart to update/.test(st.ready), `Settings, update ready: "${st.ready}"`);
+  expect(/AllMyLife 9\.9\.9 is ready to install/.test(st.ready || '') && st.ready.includes(`You have ${VERSION}`) && /Restart to update/.test(st.ready), `Settings, update ready: "${st.ready}"`);
   // A download that fails after "Update now": the dialog says so, "Update available" stays, Settings
   // doesn't say "Couldn't check", and keyboard focus stays on the update buttons.
   const uf = c.updateFailed || {};
@@ -576,24 +577,24 @@ async function desktop() {
   expect(a.file && a.file.autoDownload === false && a.fileBack && a.fileBack.autoDownload === true, `updates.json: ${JSON.stringify(a)}`);
   expect(c.version.version === VERSION, `version ${c.version.version} ≠ ${VERSION}`);
   expect(c.save.putStatus === 200 && c.save.savedBack, `save failed: ${JSON.stringify(c.save)}`);
-  expect(c.linksOpenOutside.includes('https://github.com/alistotleLB/LifeLine'), 'links do not open in the normal browser');
+  expect(c.linksOpenOutside.includes('https://github.com/alistotleLB/AllMyLife'), 'links do not open in the normal browser');
   expect(path.resolve(c.dataDir) === path.resolve(dir, 'data'), 'wrong data folder');
   const s = c.storage || {};
   expect(s.shown && path.resolve(s.shown.path) === path.resolve(dir, 'data'), `Settings shows the folder as "${s.shown && s.shown.path}"`);
   expect(s.shown.buttons.join('|') === 'Show in File Explorer|Move to another folder…', `Settings folder buttons: ${s.shown.buttons}`);
-  const target = path.join(picked, 'LifeLine');
+  const target = path.join(picked, 'AllMyLife');
   expect(/Move your memories here\?/.test(s.confirm) && s.confirm.includes(target), `Change folder asked: ${s.confirm}`);
   expect(/Restarting/.test(s.after) && s.result && s.result.files >= 1, `Move did not finish: ${s.after}`);
-  expect(fs.existsSync(path.join(target, 'lifeline.json')) && fs.existsSync(path.join(dir, 'data', 'lifeline.json')), 'the move lost or did not copy lifeline.json');
+  expect(fs.existsSync(path.join(target, 'allmylife.json')) && fs.existsSync(path.join(dir, 'data', 'allmylife.json')), 'the move lost or did not copy allmylife.json');
   expect(s.config && s.config.custom && path.resolve(s.config.dataDir) === path.resolve(target), 'the new folder was not remembered');
   const realConfigAfter = fs.existsSync(realConfig) ? fs.readFileSync(realConfig, 'utf8') : null;
-  expect(realConfigAfter === realConfigBefore, 'the test changed your real LifeLine settings');
-  expect(fs.existsSync(path.join(dir, 'data', 'lifeline.json')), 'nothing saved to disk');
-  // Only the test windows count (the dev Electron binary is "electron"); your own installed LifeLine may be in front.
+  expect(realConfigAfter === realConfigBefore, 'the test changed your real AllMyLife settings');
+  expect(fs.existsSync(path.join(dir, 'data', 'allmylife.json')), 'nothing saved to disk');
+  // Only the test windows count (the dev Electron binary is "electron"); your own installed AllMyLife may be in front.
   expect(!front.split(",").some((n) => /^electron$/i.test(n.trim())), `a test window came to the front (seen: ${front})`);
 }
 
-// ---------- health: the problem log, the watch on the app, and "LifeLine stopped responding" ----------
+// ---------- health: the problem log, the watch on the app, and "AllMyLife stopped responding" ----------
 async function healthCheck() {
   const h = require('../electron/health.cjs');
   const dir = tmpDir('health');
@@ -601,7 +602,7 @@ async function healthCheck() {
   const log = h.createLog(dir, { max: 400 });
   for (let i = 0; i < 12; i++) log.write(`line ${i}\nsecond half`);
   const text = fs.readFileSync(log.file, 'utf8');
-  expect(fs.existsSync(path.join(dir, h.OLD_NAME)), 'the log was not moved to lifeline-log.old.txt when full');
+  expect(fs.existsSync(path.join(dir, h.OLD_NAME)), 'the log was not moved to allmylife-log.old.txt when full');
   expect(text.split('\n').filter(Boolean).every((l) => /^\d{4}-\d\d-\d\dT[\d:.]+Z  line \d+ second half$/.test(l)), `log lines: ${text}`);
   // Only known steps and numbers from the page.
   expect(h.describeImport({ phase: 'photos', done: 2345, total: 10000 }) === 'import: copying photos, file 2,345 of 10,000', h.describeImport({ phase: 'photos', done: 2345, total: 10000 }));
@@ -618,13 +619,13 @@ async function healthCheck() {
   const watched = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
   expect(/The app stopped answering .*Last known: import: copying photos, file 7 of 9/.test(watched) && /The app answered again after [12] s/.test(watched), `the watch wrote: "${watched}"`);
 
-  // The desktop app: the window stopping (faked) and the page quitting (really), with LifeLine's own message.
+  // The desktop app: the window stopping (faked) and the page quitting (really), with AllMyLife's own message.
   const electronExe = require('electron');
   const report = path.join(dir, 'report.json');
   fs.mkdirSync(path.join(dir, 'data'));
-  fs.writeFileSync(path.join(dir, 'data', 'lifeline.json'), JSON.stringify({ version: 2, updatedAt: 'seed', settings: { seenVersion: VERSION, tourDone: true }, layers: [{ id: 'l1', name: 'Home', color: '#e8892d', kind: 'period' }], events: [] }));
+  fs.writeFileSync(path.join(dir, 'data', 'allmylife.json'), JSON.stringify({ version: 2, updatedAt: 'seed', settings: { seenVersion: VERSION, tourDone: true }, layers: [{ id: 'l1', name: 'Home', color: '#e8892d', kind: 'period' }], events: [] }));
   const child = spawn(electronExe, [ROOT], {
-    env: { ...process.env, LIFELINE_TEST_QUIET: '1', LIFELINE_DATA_DIR: path.join(dir, 'data'), LIFELINE_TEST_REPORT: report, LIFELINE_TEST_HEALTH: '1', ELECTRON_ENABLE_LOGGING: '' },
+    env: { ...process.env, ALLMYLIFE_TEST_QUIET: '1', ALLMYLIFE_DATA_DIR: path.join(dir, 'data'), ALLMYLIFE_TEST_REPORT: report, ALLMYLIFE_TEST_HEALTH: '1', ELECTRON_ENABLE_LOGGING: '' },
     stdio: 'ignore',
     windowsHide: true,
   });
@@ -636,15 +637,15 @@ async function healthCheck() {
   const r = JSON.parse(fs.readFileSync(report, 'utf8'));
   if (r.error) throw new Error(r.error);
   const c = r.checks.health || {};
-  expect(c.hangShown && c.hangParent && /LifeLine stopped responding/.test(c.hangText) && /Wait/.test(c.hangText) && /Reopen/.test(c.hangText), `the message when the window stops responding: ${JSON.stringify(c.hangText)}`);
+  expect(c.hangShown && c.hangParent && /AllMyLife stopped responding/.test(c.hangText) && /Wait/.test(c.hangText) && /Reopen/.test(c.hangText), `the message when the window stops responding: ${JSON.stringify(c.hangText)}`);
   expect(c.hangClosedWhenBack, 'the message stayed when the window responded again');
   expect(c.waitCloses, 'Wait did not close the message');
   // While an import runs, a covered or minimised window isn't slowed down (it was 45 photos a second against 3).
   expect(c.throttledBefore === true && c.throttledWhileImporting === false && c.throttledAfterReopen === false && c.throttledAfter === true, `slowing down a hidden window: ${JSON.stringify([c.throttledBefore, c.throttledWhileImporting, c.throttledAfterReopen, c.throttledAfter])}`);
-  expect(c.goneShown && /LifeLine stopped/.test(c.goneText) && /Close LifeLine/.test(c.goneText) && /Reopen/.test(c.goneText) && !/responding|Wait/.test(c.goneText), `the message when the page stops: ${JSON.stringify(c.goneText)}`);
-  expect(c.reopened && c.messageGone, `Reopen did not bring LifeLine back: ${JSON.stringify({ reopened: c.reopened, messageGone: c.messageGone })}`);
+  expect(c.goneShown && /AllMyLife stopped/.test(c.goneText) && /Close AllMyLife/.test(c.goneText) && /Reopen/.test(c.goneText) && !/responding|Wait/.test(c.goneText), `the message when the page stops: ${JSON.stringify(c.goneText)}`);
+  expect(c.reopened && c.messageGone, `Reopen did not bring AllMyLife back: ${JSON.stringify({ reopened: c.reopened, messageGone: c.messageGone })}`);
   const l = c.log || '';
-  expect(/LifeLine \d+\.\d+\.\d+ started/.test(l), `log: no start line\n${l}`);
+  expect(/AllMyLife \d+\.\d+\.\d+ started/.test(l), `log: no start line\n${l}`);
   expect(/Import started\. import: copying photos, file 1,234 of 10,000; memory: app \d+ MB/.test(l), `log: no import start\n${l}`);
   expect(/The window stopped responding\. import: copying photos, file 1,234 of 10,000; memory: .*page \d+ MB/.test(l), `log: no hang line\n${l}`);
   expect(/The window responds again/.test(l) && /Chose Wait\./.test(l), `log: no "responds again" or Wait\n${l}`);
@@ -661,7 +662,7 @@ async function tour() {
   const TITLE = 'Our first flat';
   const YEAR = '1999';
   const readSaved = (dir) => {
-    try { return JSON.parse(fs.readFileSync(path.join(dir, 'lifeline.json'), 'utf8')); } catch { return null; }
+    try { return JSON.parse(fs.readFileSync(path.join(dir, 'allmylife.json'), 'utf8')); } catch { return null; }
   };
   const waitSaved = async (dir, test, what, ms = 6000) => {
     const end = Date.now() + ms;
@@ -838,11 +839,11 @@ async function tour() {
 // Called from tour() with the form open, empty, at the title step.
 async function tourEscInForm(b, { visibleStep, typeTitle, title }) {
   const browser = require('./browser.cjs');
-  const count = `__lifelineUndo.data().events.filter((e) => e.title === ${JSON.stringify(title)}).length`;
+  const count = `__allmylifeUndo.data().events.filter((e) => e.title === ${JSON.stringify(title)}).length`;
   await b.key('Escape');
   await b.waitFor(`!document.querySelector('form.ev-form')`, 3000).catch(() => { throw new Error('Esc in the memory form during the tour did not close the form'); });
   await visibleStep(b, 'add');
-  expect(await b.ev(`window.__lifelineTour.step === 'add'`), 'Esc in the empty memory form ended the whole tour');
+  expect(await b.ev(`window.__allmylifeTour.step === 'add'`), 'Esc in the empty memory form ended the whole tour');
   expect((await b.ev(count)) === 0, 'Esc in the empty memory form saved a memory');
   // Again, with a title typed: the memory is kept and the tour moves on to it, not back to a new form.
   await b.click('#addBtn');
@@ -863,8 +864,8 @@ async function safety() {
   const dir = tmpDir('safety');
   const lid = bad('layer');
   const odd = '__ODD__';
-  fs.writeFileSync(path.join(dir, 'lifeline.json'), JSON.stringify({
-    app: 'LifeLine', version: 2, updatedAt: 5,
+  fs.writeFileSync(path.join(dir, 'allmylife.json'), JSON.stringify({
+    app: 'AllMyLife', version: 2, updatedAt: 5,
     settings: { name: 'Sample', birth: '1990', theme: 'auto', tourDone: true, seenVersion: VERSION },
     layers: [{ id: lid, name: 'Life', color: '#336699', kind: 'moment' }, { id: 'l2', name: 'Work', color: '#2aa7bf', kind: 'period' }, { id: 'l3', name: odd, icon: odd, glyph: odd, from: odd, size: odd, color: '#555555', kind: 'moment' }],
     colors: [{ id: bad('color'), name: 'Code', hex: '#e05577' }, { id: 'c2', name: odd, hex: '#123456' }],
@@ -892,14 +893,14 @@ async function safety() {
     expect(twins === 1, `a repeated id was kept (${twins} memories have it)`);
     const labels = await b.ev(`document.querySelector('#lanes').textContent`);
     expect(!/undefined/.test(labels), 'a bad date was drawn as "undefined"');
-    const oddEv = await b.ev(`(() => { const d = __lifelineUndo.data(); const e = d.events.find((x) => x.id === 'odd2'); return { title: e.title, notes: e.notes, degree: e.degree, place: e.place, layer: d.layers.find((l) => l.id === 'l3').name, untitled: (d.events.find((x) => x.id === 'odd') || {}).title, drawn: !!document.querySelector('#lanes [data-ev="odd2"]') }; })()`);
+    const oddEv = await b.ev(`(() => { const d = __allmylifeUndo.data(); const e = d.events.find((x) => x.id === 'odd2'); return { title: e.title, notes: e.notes, degree: e.degree, place: e.place, layer: d.layers.find((l) => l.id === 'l3').name, untitled: (d.events.find((x) => x.id === 'odd') || {}).title, drawn: !!document.querySelector('#lanes [data-ev="odd2"]') }; })()`);
     expect(oddEv.title === 'Odd values' && oddEv.notes === '' && oddEv.degree === undefined && oddEv.place && oddEv.place.name === 'Lagos' && oddEv.place.lat === null && oddEv.place.cc === '' && oddEv.layer === 'Layer' && oddEv.untitled === 'Untitled' && oddEv.drawn, `values that can't be text were not read as empty: ${JSON.stringify(oddEv)}`);
     // The first change saves normally: a numeric stamp is not "changed in another window".
     await b.click('#lanes .lane-hide');
     await browser.sleep(900);
     const modalText = await b.ev(`document.querySelector('#modal').hidden ? '' : document.querySelector('#modal').innerText`);
     expect(!/another window/.test(modalText), 'the first save was refused as changed in another window');
-    const saved = JSON.parse(fs.readFileSync(path.join(dir, 'lifeline.json'), 'utf8'));
+    const saved = JSON.parse(fs.readFileSync(path.join(dir, 'allmylife.json'), 'utf8'));
     expect(typeof saved.updatedAt === 'string' && saved.updatedAt !== '5', 'the change was not saved');
     expect(saved.events.find((e) => e.title === 'Hello').people.length === 1, 'a fixed id lost its link to a person');
     expect(saved.events.find((e) => e.title === 'Hello').colorId, 'a fixed id lost its link to a color code');
@@ -930,7 +931,7 @@ async function safety() {
   }
   // 3. A timeline the server can't read shows a warning, never a fresh "Welcome".
   const dir2 = tmpDir('safety-read');
-  fs.mkdirSync(path.join(dir2, 'lifeline.json')); // a folder where the file should be: reading it fails
+  fs.mkdirSync(path.join(dir2, 'allmylife.json')); // a folder where the file should be: reading it fails
   b = await browser.open({ dataDir: dir2, width: 1200, height: 800 });
   try {
     await b.waitFor(`!document.querySelector('#modal').hidden`, 8000).catch(() => { throw new Error('no dialog after a failed read'); });
@@ -952,14 +953,14 @@ async function undoCheck() {
   const extra = [];
   for (let i = 0; i < 1000; i++) extra.push({ ...demo.events[i % demo.events.length], id: `x${i}`, title: `Extra memory ${i}` });
   demo.events = demo.events.concat(extra);
-  fs.writeFileSync(path.join(dir, 'lifeline.json'), JSON.stringify(demo));
-  const fullSize = fs.statSync(path.join(dir, 'lifeline.json')).size;
+  fs.writeFileSync(path.join(dir, 'allmylife.json'), JSON.stringify(demo));
+  const fullSize = fs.statSync(path.join(dir, 'allmylife.json')).size;
   const b = await browser.open({ dataDir: dir, width: 1400, height: 900 });
   // The timeline as text with sorted keys and no save stamp, to compare states exactly.
-  const state = () => b.ev(`(() => { const sort = (v) => Array.isArray(v) ? v.map(sort) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sort(v[k])])) : v; return JSON.stringify(sort({ ...__lifelineUndo.data(), updatedAt: '' })); })()`);
-  const change = (code, label, group) => b.ev(`__lifelineUndo.change((d) => { ${code} }, ${JSON.stringify(label)}${group ? `, ${JSON.stringify(group)}` : ''}); 1`);
+  const state = () => b.ev(`(() => { const sort = (v) => Array.isArray(v) ? v.map(sort) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sort(v[k])])) : v; return JSON.stringify(sort({ ...__allmylifeUndo.data(), updatedAt: '' })); })()`);
+  const change = (code, label, group) => b.ev(`__allmylifeUndo.change((d) => { ${code} }, ${JSON.stringify(label)}${group ? `, ${JSON.stringify(group)}` : ''}); 1`);
   try {
-    await b.waitFor(`window.__lifelineUndo && document.querySelectorAll('#lanes [data-ev]').length > 5`, 10000).catch(() => { throw new Error('the timeline did not draw'); });
+    await b.waitFor(`window.__allmylifeUndo && document.querySelectorAll('#lanes [data-ev]').length > 5`, 10000).catch(() => { throw new Error('the timeline did not draw'); });
     const states = [await state()];
     const steps = [
       ['d.events[0].title = "Renamed"', 'Rename'],
@@ -980,78 +981,78 @@ async function undoCheck() {
     for (const t of ['A', 'Ab', 'Abc']) await change(`d.events[4].title = "${t}"`, 'Edit a memory', 'form-1');
     states.push(await state());
     const n = states.length - 1;
-    const st = await b.ev('__lifelineUndo.steps()');
+    const st = await b.ev('__allmylifeUndo.steps()');
     expect(st.past === n, `expected ${n} undo steps, found ${st.past}`);
     expect(st.bytes < fullSize / 4, `the history is too big: ${st.bytes} bytes for ${n} steps of a ${fullSize}-byte timeline`);
     for (let i = n - 1; i >= 0; i--) {
-      await b.ev('__lifelineUndo.undo(); 1');
+      await b.ev('__allmylifeUndo.undo(); 1');
       expect((await state()) === states[i], `undo did not bring back the state before step ${i + 1}`);
     }
     for (let i = 1; i <= n; i++) {
-      await b.ev('__lifelineUndo.redo(); 1');
+      await b.ev('__allmylifeUndo.redo(); 1');
       expect((await state()) === states[i], `redo did not bring back the state after step ${i}`);
     }
     // Undoing one thing never tidies away something else: a person left in no memory stays,
     // so undoing the unlink brings the link back.
-    const withPerson = await b.ev(`(() => { const d = __lifelineUndo.data(); const e = d.events.find((x) => x.people && x.people.length); return e ? { id: e.id, person: e.people[0] } : null; })()`);
+    const withPerson = await b.ev(`(() => { const d = __allmylifeUndo.data(); const e = d.events.find((x) => x.people && x.people.length); return e ? { id: e.id, person: e.people[0] } : null; })()`);
     expect(withPerson, 'the demo has no memory with a person');
-    await b.ev(`(() => { const d = __lifelineUndo.data(); const p = '${withPerson.person}'; __lifelineUndo.change(() => { for (const e of d.events) e.people = (e.people || []).filter((x) => x !== p); }, 'Unlink'); return 1; })()`);
+    await b.ev(`(() => { const d = __allmylifeUndo.data(); const p = '${withPerson.person}'; __allmylifeUndo.change(() => { for (const e of d.events) e.people = (e.people || []).filter((x) => x !== p); }, 'Unlink'); return 1; })()`);
     const linked = await state();
     await change('d.events[0].title = "Another rename"', 'Rename again');
-    await b.ev('__lifelineUndo.undo(); 1');
+    await b.ev('__allmylifeUndo.undo(); 1');
     expect((await state()) === linked, 'undoing a rename changed something else (a person was tidied away)');
-    await b.ev('__lifelineUndo.undo(); 1');
-    expect(await b.ev(`__lifelineUndo.data().events.find((x) => x.id === '${withPerson.id}').people.includes('${withPerson.person}')`), 'undoing the unlink did not bring the person back');
+    await b.ev('__allmylifeUndo.undo(); 1');
+    expect(await b.ev(`__allmylifeUndo.data().events.find((x) => x.id === '${withPerson.id}').people.includes('${withPerson.person}')`), 'undoing the unlink did not bring the person back');
     expect((await state()) === states[n], 'undoing the unlink did not restore the timeline exactly');
     // A form edit that ends where it began leaves no step, and the next change is a step of its own.
-    const stepsBefore = (await b.ev('__lifelineUndo.steps()')).past;
-    const t0 = await b.ev('__lifelineUndo.data().events[7].title');
+    const stepsBefore = (await b.ev('__allmylifeUndo.steps()')).past;
+    const t0 = await b.ev('__allmylifeUndo.data().events[7].title');
     await change('d.events[7].title = "Typing"', 'Edit', 'form-2');
     await change(`d.events[7].title = ${JSON.stringify(t0)}`, 'Edit', 'form-2');
-    expect((await b.ev('__lifelineUndo.steps()')).past === stepsBefore, 'an edit that changed nothing left a step');
+    expect((await b.ev('__allmylifeUndo.steps()')).past === stepsBefore, 'an edit that changed nothing left a step');
     await change('d.events[8].title = "Separate"', 'Edit', 'form-2');
-    expect((await b.ev('__lifelineUndo.steps()')).past === stepsBefore + 1, 'a change joined an unrelated earlier step');
-    await b.ev('__lifelineUndo.undo(); 1');
+    expect((await b.ev('__allmylifeUndo.steps()')).past === stepsBefore + 1, 'a change joined an unrelated earlier step');
+    await b.ev('__allmylifeUndo.undo(); 1');
     expect((await state()) === states[n], 'undo after a cancelled edit went too far');
     // Undo shows what it changed: a memory moved far out of view comes back into view and glows.
-    await b.ev(`(() => { const d = __lifelineUndo.data(); const e = d.events.find((x) => x.id === 'x5'); __lifelineUndo.change(() => { e.start = '1850'; e.end = '1851'; }, 'Move “Extra memory 5”'); return 1; })()`);
-    await b.ev('__lifelineUndo.undo(); 1');
+    await b.ev(`(() => { const d = __allmylifeUndo.data(); const e = d.events.find((x) => x.id === 'x5'); __allmylifeUndo.change(() => { e.start = '1850'; e.end = '1851'; }, 'Move “Extra memory 5”'); return 1; })()`);
+    await b.ev('__allmylifeUndo.undo(); 1');
     const toastText = await b.ev(`document.querySelector('#toast').textContent`);
     expect(/Undid: Move “Extra memory 5” — now /.test(toastText), `the undo message doesn't say where the memory is now: ${toastText}`);
-    expect((await b.ev('__lifelineUndo.flash()')).includes('x5'), 'the memory an undo changed does not glow');
+    expect((await b.ev('__allmylifeUndo.flash()')).includes('x5'), 'the memory an undo changed does not glow');
     await browser.sleep(700);
     const onScreen = await b.ev(`(() => { const el = document.querySelector('#lanes [data-ev="x5"] .shape'); if (!el) return false; const r = el.getBoundingClientRect(); const w = document.querySelector('#lanesWrap').getBoundingClientRect(); return r.right > w.left && r.left < w.right && r.bottom > w.top && r.top < w.bottom; })()`);
     expect(onScreen, 'the memory an undo changed is not brought into view');
     // Closing and opening again: Undo carries on.
-    await b.ev('__lifelineUndo.save()');
-    const before = await b.ev('__lifelineUndo.steps()');
+    await b.ev('__allmylifeUndo.save()');
+    const before = await b.ev('__allmylifeUndo.steps()');
     expect(fs.existsSync(path.join(dir, 'undo-history.json')), 'the undo history was not saved');
     await b.reload();
-    await b.waitFor(`window.__lifelineUndo && __lifelineUndo.steps().past > 0`, 8000).catch(() => { throw new Error('Undo was forgotten after reopening'); });
-    const after = await b.ev('__lifelineUndo.steps()');
+    await b.waitFor(`window.__allmylifeUndo && __allmylifeUndo.steps().past > 0`, 8000).catch(() => { throw new Error('Undo was forgotten after reopening'); });
+    const after = await b.ev('__allmylifeUndo.steps()');
     expect(after.past === before.past && after.future === before.future, `reopening changed the history: ${JSON.stringify(before)} → ${JSON.stringify(after)}`);
     expect((await state()) === states[n], 'reopening did not load the same timeline');
-    await b.ev('__lifelineUndo.undo(); 1');
+    await b.ev('__allmylifeUndo.undo(); 1');
     expect((await state()) === states[n - 1], 'undo after reopening did not bring back the right state');
     // A damaged history file never loses a memory: a step that doesn't fit is refused.
-    await b.ev('__lifelineUndo.save()');
-    const saved = JSON.parse(fs.readFileSync(path.join(dir, 'lifeline.json'), 'utf8'));
+    await b.ev('__allmylifeUndo.save()');
+    const saved = JSON.parse(fs.readFileSync(path.join(dir, 'allmylife.json'), 'utf8'));
     const count = saved.events.length;
     fs.writeFileSync(path.join(dir, 'undo-history.json'), JSON.stringify({ version: 1, stamp: saved.updatedAt, future: [],
       past: [{ label: 'Damaged', diff: { lists: { events: { ch: [], order: [['x1'], ['x1']] } } } }] }));
     await b.reload();
-    await b.waitFor(`window.__lifelineUndo && __lifelineUndo.steps().past === 1`, 8000).catch(() => { throw new Error('the test history was not loaded'); });
-    await b.ev('__lifelineUndo.undo(); 1');
-    expect((await b.ev('__lifelineUndo.data().events.length')) === count, 'a damaged undo step lost memories');
+    await b.waitFor(`window.__allmylifeUndo && __allmylifeUndo.steps().past === 1`, 8000).catch(() => { throw new Error('the test history was not loaded'); });
+    await b.ev('__allmylifeUndo.undo(); 1');
+    expect((await b.ev('__allmylifeUndo.data().events.length')) === count, 'a damaged undo step lost memories');
     expect(/can’t be undone/.test(await b.ev(`document.querySelector('#toast').textContent`)), 'a damaged undo step gave no message');
     // A timeline changed somewhere else since: the old steps no longer apply and are dropped.
-    await b.ev('__lifelineUndo.save()');
-    const file = JSON.parse(fs.readFileSync(path.join(dir, 'lifeline.json'), 'utf8'));
+    await b.ev('__allmylifeUndo.save()');
+    const file = JSON.parse(fs.readFileSync(path.join(dir, 'allmylife.json'), 'utf8'));
     file.updatedAt = 'changed-elsewhere';
-    fs.writeFileSync(path.join(dir, 'lifeline.json'), JSON.stringify(file));
+    fs.writeFileSync(path.join(dir, 'allmylife.json'), JSON.stringify(file));
     await b.reload();
     await browser.sleep(1200);
-    expect((await b.ev('__lifelineUndo.steps()')).past === 0, 'old undo steps were kept for a timeline changed elsewhere');
+    expect((await b.ev('__allmylifeUndo.steps()')).past === 0, 'old undo steps were kept for a timeline changed elsewhere');
     expect(!b.errors.length, `the page reported errors: ${b.errors.join(' | ').slice(0, 400)}`);
   } finally {
     await b.close();
@@ -1074,8 +1075,8 @@ async function flags() {
   const browser = require('./browser.cjs');
   const dir = tmpDir('flags');
   const ev = (id, title, cc, start, end) => ({ id, layerId: 'l_c', title, start, end, ongoing: false, photos: [], place: { name: title, cc } });
-  fs.writeFileSync(path.join(dir, 'lifeline.json'), JSON.stringify({
-    app: 'LifeLine', version: 2,
+  fs.writeFileSync(path.join(dir, 'allmylife.json'), JSON.stringify({
+    app: 'AllMyLife', version: 2,
     settings: { name: 'Sample', birth: '1990-01-01', theme: 'dark', tourDone: true, seenVersion: VERSION },
     layers: [{ id: 'l_c', name: 'Countries', kind: 'period', places: 'country', size: 64, color: '#4f86e8' }, { id: 'l_w', name: 'Work', kind: 'period', size: 64, color: '#2aa7bf' }],
     events: [ev('e1', 'Lebanon', 'LB', '1990-01-01', '2009-08-02'), ev('e2', 'France', 'FR', '2009-09-01', '2010-09-01'), ev('e3', 'Canada', 'CA', '2010-09-02', '2020-01-01'),
@@ -1132,13 +1133,13 @@ function demoDir(name, tweak) {
   const demo = JSON.parse(fs.readFileSync(path.join(ROOT, 'demo/demo-timeline.json'), 'utf8'));
   demo.settings = { ...demo.settings, tourDone: true, seenVersion: VERSION };
   if (tweak) tweak(demo);
-  fs.writeFileSync(path.join(dir, 'lifeline.json'), JSON.stringify(demo));
+  fs.writeFileSync(path.join(dir, 'allmylife.json'), JSON.stringify(demo));
   return dir;
 }
-const savedFile = (dir, file = 'lifeline.json') => {
+const savedFile = (dir, file = 'allmylife.json') => {
   try { return JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')); } catch { return null; }
 };
-async function waitSavedFile(dir, test, what, ms = 8000, file = 'lifeline.json') {
+async function waitSavedFile(dir, test, what, ms = 8000, file = 'allmylife.json') {
   const end = Date.now() + ms;
   while (Date.now() < end) {
     const d = savedFile(dir, file);
@@ -1153,7 +1154,7 @@ async function withDemo(name, fn, opts = {}) {
   const dir = demoDir(name, opts.tweak);
   const b = await browser.open({ dataDir: dir, width: 1400, height: 900 });
   try {
-    await b.waitFor(`window.__lifelineUndo && document.querySelectorAll('#lanes [data-ev]').length > 5`, 10000).catch(() => { throw new Error('the timeline did not draw'); });
+    await b.waitFor(`window.__allmylifeUndo && document.querySelectorAll('#lanes [data-ev]').length > 5`, 10000).catch(() => { throw new Error('the timeline did not draw'); });
     await browser.sleep(300);
     await fn(b, dir);
     if (!opts.allowErrors) expect(!b.errors.length, `the page reported errors: ${b.errors.join(' | ').slice(0, 400)}`);
@@ -1166,7 +1167,7 @@ const evIn = (d, id) => (d.events || []).find((e) => e.id === id);
 const dayMs = (s) => Date.parse(`${s}-01-01`.slice(0, 10));
 // The widest bar with an end date that sits fully on screen, clear of the layer names on the left.
 const WIDE_BAR = `(() => {
-  const d = __lifelineUndo.data();
+  const d = __allmylifeUndo.data();
   const w = document.querySelector('#lanesWrap').getBoundingClientRect();
   let best = null;
   for (const e of d.events) {
@@ -1186,7 +1187,7 @@ async function wideBar(b) {
   return bar;
 }
 const toastText = (b) => b.ev(`document.querySelector('#toast').hidden ? '' : document.querySelector('#toast').textContent`);
-const memoryCount = (b) => b.ev('__lifelineUndo.data().events.length');
+const memoryCount = (b) => b.ev('__allmylifeUndo.data().events.length');
 
 // Adding a memory with the Add button and its form.
 async function addFlow() {
@@ -1206,7 +1207,7 @@ async function addFlow() {
     await b.click('.ev-form [name="title"]');
     await b.type('Learned to sail');
     // Layer: one button in the layer's own color that opens the form's own list (never a native select) of every layer but Countries.
-    const lp = `(() => { const f = document.querySelector('.ev-form'); const btn = f.querySelector('[data-layer-btn]'); const m = f.querySelector('[data-layer-menu]'); const os = [...m.querySelectorAll('[role="option"]')]; const ae = document.activeElement; const layer = f.querySelector('[name="layer"]').value; return { pop: btn.getAttribute('aria-haspopup'), exp: btn.getAttribute('aria-expanded'), open: !m.hidden, role: m.getAttribute('role'), ids: os.map((x) => x.dataset.layerPick), on: os.filter((x) => x.getAttribute('aria-selected') === 'true').map((x) => x.dataset.layerPick), name: btn.textContent.trim(), lname: __lifelineUndo.data().layers.find((l) => l.id === layer).name, layer, kind: f.dataset.kind, focus: ae ? ae.dataset.layerPick || (ae.matches('[data-layer-btn]') ? 'button' : ae.name || ae.tagName) : null, natives: f.querySelectorAll('select[name="layer"], .layer-pick').length, h: Math.round(btn.getBoundingClientRect().height) }; })()`;
+    const lp = `(() => { const f = document.querySelector('.ev-form'); const btn = f.querySelector('[data-layer-btn]'); const m = f.querySelector('[data-layer-menu]'); const os = [...m.querySelectorAll('[role="option"]')]; const ae = document.activeElement; const layer = f.querySelector('[name="layer"]').value; return { pop: btn.getAttribute('aria-haspopup'), exp: btn.getAttribute('aria-expanded'), open: !m.hidden, role: m.getAttribute('role'), ids: os.map((x) => x.dataset.layerPick), on: os.filter((x) => x.getAttribute('aria-selected') === 'true').map((x) => x.dataset.layerPick), name: btn.textContent.trim(), lname: __allmylifeUndo.data().layers.find((l) => l.id === layer).name, layer, kind: f.dataset.kind, focus: ae ? ae.dataset.layerPick || (ae.matches('[data-layer-btn]') ? 'button' : ae.name || ae.tagName) : null, natives: f.querySelectorAll('select[name="layer"], .layer-pick').length, h: Math.round(btn.getBoundingClientRect().height) }; })()`;
     let st = await b.ev(lp);
     expect(st.pop === 'listbox' && st.exp === 'false' && !st.open && st.role === 'listbox' && st.ids.length === 7 && !st.ids.includes('l_countries') && !st.natives, `the Layer button and its list are not right: ${JSON.stringify(st)}`);
     expect(st.on.length === 1 && st.on[0] === st.layer && st.name === st.lname && st.h >= 30 && st.h <= 38, `the Layer button does not show the one chosen layer: ${JSON.stringify(st)}`);
@@ -1233,7 +1234,7 @@ async function addFlow() {
     expect(st.layer === 'l_hobby' && !st.open && st.focus === 'button' && st.kind === 'moment', `Enter on Hobbies left ${JSON.stringify(st)}`);
     // The button keeps the layer's own color (Hobbies is a light one), and its name reads on it at 4.5:1.
     await new Promise((r) => setTimeout(r, 250)); // past the color transition
-    const fill = await b.ev(`(() => { const x = document.querySelector('.ev-form [data-layer-btn]'); const rgb = (c) => c.match(/\\d+/g).slice(0, 3).map(Number); const lum = (c) => { const [r, g, bl] = rgb(c).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * bl; }; const cs = getComputedStyle(x); const a = lum(cs.backgroundColor); const t = lum(cs.color); const hex = '#' + rgb(cs.backgroundColor).map((v) => v.toString(16).padStart(2, '0')).join(''); return { hex, color: __lifelineUndo.data().layers.find((l) => l.id === 'l_hobby').color, ratio: Math.round(((Math.max(a, t) + 0.05) / (Math.min(a, t) + 0.05)) * 100) / 100 }; })()`);
+    const fill = await b.ev(`(() => { const x = document.querySelector('.ev-form [data-layer-btn]'); const rgb = (c) => c.match(/\\d+/g).slice(0, 3).map(Number); const lum = (c) => { const [r, g, bl] = rgb(c).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * bl; }; const cs = getComputedStyle(x); const a = lum(cs.backgroundColor); const t = lum(cs.color); const hex = '#' + rgb(cs.backgroundColor).map((v) => v.toString(16).padStart(2, '0')).join(''); return { hex, color: __allmylifeUndo.data().layers.find((l) => l.id === 'l_hobby').color, ratio: Math.round(((Math.max(a, t) + 0.05) / (Math.min(a, t) + 0.05)) * 100) / 100 }; })()`);
     expect(fill.hex === fill.color.toLowerCase() && fill.ratio >= 4.5, `the Layer button is not in Hobbies' own color with readable text: ${JSON.stringify(fill)}`);
     await b.key('ArrowDown');
     await b.key('ArrowUp');
@@ -1293,7 +1294,7 @@ async function addFormSteady() {
     let st = await b.ev(formState);
     expect(st.layer === 'l_events' && st.kind === 'moment', `Add memory opened on ${JSON.stringify(st)}, not Events as a moment`);
     const names = await b.ev(`[...document.querySelectorAll('.ev-form [data-layer-menu] [data-layer-pick]')].map((o) => [o.title, o.dataset.layerPick])`);
-    const d0 = await b.ev(`__lifelineUndo.data().layers.map((l) => [l.id, l.name])`);
+    const d0 = await b.ev(`__allmylifeUndo.data().layers.map((l) => [l.id, l.name])`);
     const bad = names.filter(([t, v]) => { const l = d0.find((x) => x[0] === v); return !l || t !== l[1]; });
     expect(names.length && !bad.length, `Layer list rows whose title isn't the layer's name: ${bad.map((x) => x[0]).join(' / ')}`);
     const top0 = await b.ev(`document.querySelector('#popover').getBoundingClientRect().top`);
@@ -1337,16 +1338,16 @@ async function addFormSteady() {
     expect(said.includes('Added “Moved to the coast” to Home') && /Undo$|Show me$/.test(said), `after Done the message said "${said}"`);
     // A message's Undo must never take back a later change: a new step takes an Undo message away.
     await b.ev(`(() => { const t = document.querySelector('#toast'); t.innerHTML = ''; return 1; })()`);
-    await b.ev(`__lifelineUndo.undo(), 1`);
+    await b.ev(`__allmylifeUndo.undo(), 1`);
     await browser.sleep(100);
-    await b.ev(`__lifelineUndo.redo(), 1`); // "Redid …" with Undo, and the memory is back
+    await b.ev(`__allmylifeUndo.redo(), 1`); // "Redid …" with Undo, and the memory is back
     await browser.sleep(150);
     const redoShown = await toastText(b);
-    await b.ev(`__lifelineUndo.change((d) => { d.events[0].title += ' (renamed)'; }, 'Rename'), 1`);
+    await b.ev(`__allmylifeUndo.change((d) => { d.events[0].title += ' (renamed)'; }, 'Rename'), 1`);
     await browser.sleep(150);
     const afterChange = await b.ev(`(() => { const t = document.querySelector('#toast'); return t.hidden ? '' : t.textContent; })()`);
     expect(/Undo$/.test(redoShown) && !/Redo|Undo/.test(afterChange), `an Undo message stayed after a new change: "${redoShown}" then "${afterChange}"`);
-    await b.ev(`__lifelineUndo.undo(), 1`); // take the rename back so the rest of the check starts as before
+    await b.ev(`__allmylifeUndo.undo(), 1`); // take the rename back so the rest of the check starts as before
     // Adding to Home does not change where the next Add memory starts.
     await openAdd();
     st = await b.ev(formState);
@@ -1359,7 +1360,7 @@ async function addFormSteady() {
     await browser.sleep(200);
     await b.click('#unplacedBtn');
     await b.waitFor(`document.querySelector('#popover .lens-pop [data-id]')`, 3000).catch(() => { throw new Error('the Unplaced list did not open'); });
-    const id = await b.ev(`__lifelineUndo.data().events.find((e) => e.title === 'A day at the fair').id`);
+    const id = await b.ev(`__allmylifeUndo.data().events.find((e) => e.title === 'A day at the fair').id`);
     await b.click(`#popover [data-id="${id}"] button`);
     await b.waitFor(`document.querySelector('#popover form.ev-form')`, 3000).catch(() => { throw new Error('Add date did not open the memory'); });
     expect(await b.ev(`document.activeElement && document.activeElement.name === 'sy'`), 'Add date did not put the cursor in the Year box');
@@ -1379,7 +1380,7 @@ async function addFormFitsAfterRender(b) {
   // The lowest memory on screen gets three links (a memory's links show as a field of their own).
   const low = await b.ev(`(() => { const els = [...document.querySelectorAll('#lanes [data-ev]')].map((el) => ({ id: el.dataset.ev, r: el.getBoundingClientRect() })).filter((x) => x.r.width > 6 && x.r.height > 4 && x.r.top > 0 && x.r.bottom < innerHeight && x.r.left > 0 && x.r.right < innerWidth); els.sort((p, q) => q.r.bottom - p.r.bottom); const x = els[0]; return x && { id: x.id, x: x.r.left + Math.min(x.r.width / 2, 20), y: x.r.top + x.r.height / 2 }; })()`);
   expect(low, 'no memory is on screen to open');
-  await b.ev(`__lifelineUndo.change((d) => { d.events.find((e) => e.id === ${JSON.stringify(low.id)}).links = Array.from({ length: 3 }, (_, i) => ({ url: 'https://example.com/page' + i, label: 'Example page ' + i })); }, 'Test links')`);
+  await b.ev(`__allmylifeUndo.change((d) => { d.events.find((e) => e.id === ${JSON.stringify(low.id)}).links = Array.from({ length: 3 }, (_, i) => ({ url: 'https://example.com/page' + i, label: 'Example page ' + i })); }, 'Test links')`);
   await browser.sleep(300);
   // Right-click it and choose Edit: the form opens anchored where the menu was asked for.
   await b.ev(`document.querySelector('#lanes [data-ev="${low.id}"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: ${low.x}, clientY: ${low.y} }))`);
@@ -1472,7 +1473,7 @@ async function memFormCheck() {
     expect(cs.name === 'None' && !cs.open && cs.row, `the Color button: ${JSON.stringify(cs)}`);
     await b.click('.ev-form [data-color-btn]');
     cs = await b.ev(colorSt);
-    const codes = await b.ev(`__lifelineUndo.data().colors.map((c) => c.name)`);
+    const codes = await b.ev(`__allmylifeUndo.data().colors.map((c) => c.name)`);
     expect(cs.open && cs.exp === 'true' && cs.opts.join('|') === ['None', ...codes, 'Own fill color…'].join('|') && cs.on.join() === 'None' && cs.focus === 'None', `the Color list: ${JSON.stringify(cs)}`);
     await b.key('ArrowDown');
     await b.key('Enter');
@@ -1494,7 +1495,7 @@ async function memFormCheck() {
     expect(st.shown.join() === 'place,people' && st.chips.join('|') === 'Tags|Link|Linked memory' && st.until && !st.addEnd && !st.extras, `a memory with a place and a person: ${JSON.stringify(st)}`);
     await b.key('Escape');
     // 8. A country: no Color and no "+ Place" (the country is its place).
-    const country = await b.ev(`__lifelineUndo.data().events.find((e) => e.layerId === 'l_countries' && document.querySelector('#lanes [data-ev="' + e.id + '"] .shape')).id`);
+    const country = await b.ev(`__allmylifeUndo.data().events.find((e) => e.layerId === 'l_countries' && document.querySelector('#lanes [data-ev="' + e.id + '"] .shape')).id`);
     await b.ev(`document.querySelector('#lanes [data-ev="${country}"] .shape').scrollIntoView({ block: 'center' }); 1`);
     await b.click(`#lanes [data-ev="${country}"] .shape`);
     await b.waitFor(`document.querySelector('#popover [data-edit]')`, 3000).catch(() => { throw new Error('clicking a country did not open its card'); });
@@ -1536,13 +1537,13 @@ async function degreeCheck() {
   };
   await withDemo('degree', async (b, dir) => {
     const label = (id) => b.ev(`[...document.querySelectorAll('#lanes [data-ev="${id}"] text')].map((t) => t.textContent)`);
-    expect((await b.ev(`__lifelineUndo.data().events.find((x) => x.id === 'e20').degree`)) === 'MA Journalism', 'the loader did not keep (and trim) a degree');
+    expect((await b.ev(`__allmylifeUndo.data().events.find((x) => x.id === 'e20').degree`)) === 'MA Journalism', 'the loader did not keep (and trim) a degree');
     const one = await label('e20');
     expect(one.length === 1 && /^City · MA Journ/.test(one[0]), `on a one-line layer the degree is not after the name: ${JSON.stringify(one)}`);
     const shot = async (f) => { if (SHOTS) await b.shot(path.join(SHOTS, `${f}.png`)); };
     await shot('degree-1-one-line');
     // A taller Education layer: the degree goes under the name, before the dates.
-    await b.ev(`__lifelineUndo.change((d) => { d.layers.find((l) => l.id === 'l_edu').size = 56; }, 'Taller'); 1`);
+    await b.ev(`__allmylifeUndo.change((d) => { d.layers.find((l) => l.id === 'l_edu').size = 56; }, 'Taller'); 1`);
     await b.waitFor(`document.querySelectorAll('#lanes [data-ev="e20"] text').length === 2`, 3000).catch(async () => { throw new Error(`a taller layer did not give the degree its own line: ${JSON.stringify(await label('e20'))}`); });
     const two = await label('e20');
     expect(two[0] === 'City' && /^MA Journalism · /.test(two[1]), `the degree is not under the name: ${JSON.stringify(two)}`);
@@ -1567,7 +1568,7 @@ async function degreeCheck() {
     await shot('degree-4-card');
     await b.key('Escape');
     // A Work memory's form has no Degree box.
-    const work = await b.ev(`(() => { const d = __lifelineUndo.data(); const e = d.events.find((x) => x.layerId === 'l_work' && x.end && document.querySelector('#lanes [data-ev="' + x.id + '"] .shape')); return e ? e.id : null; })()`);
+    const work = await b.ev(`(() => { const d = __allmylifeUndo.data(); const e = d.events.find((x) => x.layerId === 'l_work' && x.end && document.querySelector('#lanes [data-ev="' + x.id + '"] .shape')); return e ? e.id : null; })()`);
     expect(work, 'no Work memory on screen');
     await b.ev(`document.querySelector('#lanes [data-ev="${work}"] .shape').scrollIntoView({ block: 'center' }); 1`);
     await b.click(`#lanes [data-ev="${work}"] .shape`);
@@ -1590,7 +1591,7 @@ async function laneNamesCheck() {
     d.events.push({ id: 'one1', layerId: id, title: 'Biscuit the cat', start: '2015-03', end: '2020-08' });
   };
   await withDemo('lanenames', async (b) => {
-    const lane = await b.ev(`__lifelineDayLayer.lanes().find((x) => x.id === '${id}')`);
+    const lane = await b.ev(`__allmylifeDayLayer.lanes().find((x) => x.id === '${id}')`);
     expect(lane && lane.rows === 1 && lane.h < 58, `the one-memory layer is not one row high: ${JSON.stringify(lane)}`);
     const name = () => b.ev(`(() => {
       const g = document.querySelector('#lanes [data-layer-label="${id}"]');
@@ -1599,17 +1600,17 @@ async function laneNamesCheck() {
       const box = t.getBBox();
       return { lines: t.querySelectorAll('tspan').length + 1, text: t.textContent, inside: box.y >= lane.y && box.y + box.height <= lane.y + lane.height };
     })()`);
-    await b.ev(`__lifelineUndo.change((d) => { d.layers.find((l) => l.id === '${id}').name = ${JSON.stringify(LONG)}; }, 'Long name'); 1`);
+    await b.ev(`__allmylifeUndo.change((d) => { d.layers.find((l) => l.id === '${id}').name = ${JSON.stringify(LONG)}; }, 'Long name'); 1`);
     await b.waitFor(`document.querySelector('#lanes [data-layer-label="${id}"] .lane-name').textContent.startsWith('Hobbies')`, 3000);
     const usual = await name();
     expect(usual.lines === 1 && usual.text.endsWith('…') && usual.inside, `a long name at the usual height: ${JSON.stringify(usual)}`);
-    await b.ev(`__lifelineUndo.change((d) => { d.layers.find((l) => l.id === '${id}').size = 72; }, 'Taller'); 1`);
+    await b.ev(`__allmylifeUndo.change((d) => { d.layers.find((l) => l.id === '${id}').size = 72; }, 'Taller'); 1`);
     await b.waitFor(`document.querySelectorAll('#lanes [data-layer-label="${id}"] .lane-name tspan').length >= 1`, 3000).catch(async () => { throw new Error(`a taller layer did not wrap its name: ${JSON.stringify(await name())}`); });
     const tall = await name();
     if (SHOTS) await b.shot(path.join(SHOTS, 'lanenames-tall.png'));
     expect(tall.lines >= 2 && tall.lines <= 3 && tall.inside, `a long name on a taller layer: ${JSON.stringify(tall)}`);
     // A short name stays on one line on a tall layer.
-    await b.ev(`__lifelineUndo.change((d) => { d.layers.find((l) => l.id === '${id}').name = 'Walks'; }, 'Short name'); 1`);
+    await b.ev(`__allmylifeUndo.change((d) => { d.layers.find((l) => l.id === '${id}').name = 'Walks'; }, 'Short name'); 1`);
     await b.waitFor(`document.querySelector('#lanes [data-layer-label="${id}"] .lane-name').textContent === 'Walks'`, 3000).catch(() => { throw new Error('a short name on a tall layer is not one plain line'); });
     expect((await name()).lines === 1, 'a short name was broken into lines');
   }, { tweak });
@@ -1626,7 +1627,7 @@ async function datesCheck() {
     })()`);
     expect(!broken, `the timeline shows a broken date: "${broken}"`);
     const labels = await b.ev(`(() => {
-      const d = __lifelineUndo.data();
+      const d = __allmylifeUndo.data();
       const els = [...document.querySelectorAll('#lanes [data-ev][aria-label]')];
       const wrong = els.filter((el) => {
         const e = d.events.find((x) => x.id === el.dataset.ev);
@@ -1706,7 +1707,7 @@ async function cardCheck() {
         const bar = document.querySelector('#lanes [data-ev="${id}"]');
         if (bar) { bar.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); return 1; }
         const s = document.querySelector('#search');
-        s.focus(); s.value = __lifelineUndo.data().events.find((x) => x.id === '${id}').title.slice(0, 12);
+        s.focus(); s.value = __allmylifeUndo.data().events.find((x) => x.id === '${id}').title.slice(0, 12);
         s.dispatchEvent(new Event('input', { bubbles: true }));
         await new Promise((r) => setTimeout(r, 500));
         document.querySelector('#searchResults button[data-id="${id}"]').click();
@@ -1791,7 +1792,7 @@ async function cardCheck() {
     expect(s.peek && s.note && s.count === '5 more photos' && s.more, `the photo-cover card with 6 photos does not show its note, photo count and "More": ${JSON.stringify(s)}`);
     // A long title: the peek gives way (thumbnails, then the note's second line, then all of it) and
     // nothing overlaps.
-    await b.ev(`__lifelineUndo.change((d) => { d.events.find((x) => x.id === 'e9').title = 'Family flat in Surulere, with the balcony, the mango tree and the noisy neighbours'; })`);
+    await b.ev(`__allmylifeUndo.change((d) => { d.events.find((x) => x.id === 'e9').title = 'Family flat in Surulere, with the balcony, the mango tree and the noisy neighbours'; })`);
     await openCard('e9');
     s = await b.ev(LOOK);
     expect(s.fits && !s.overlap, `a card with a long title overlaps or overflows: ${JSON.stringify(s)}`);
@@ -1869,19 +1870,19 @@ async function undoKeys() {
     let d = await waitSavedFile(dir, (x) => !evIn(x, bar.id), 'the Delete key removing the memory');
     // The undo history on disk must match the timeline on disk before we reopen.
     await waitSavedFile(dir, (h) => h.stamp === String(savedFile(dir).updatedAt) && h.past.length >= 1, 'undo-history.json for the latest timeline', 8000, 'undo-history.json');
-    const steps = await b.ev('__lifelineUndo.steps()');
+    const steps = await b.ev('__allmylifeUndo.steps()');
     await b.reload();
-    await b.waitFor(`window.__lifelineUndo && __lifelineUndo.steps().past === ${steps.past}`, 8000)
-      .catch(async () => { throw new Error(`after reopening, Undo has ${JSON.stringify(await b.ev('window.__lifelineUndo && __lifelineUndo.steps()'))} steps instead of ${steps.past}`); });
+    await b.waitFor(`window.__allmylifeUndo && __allmylifeUndo.steps().past === ${steps.past}`, 8000)
+      .catch(async () => { throw new Error(`after reopening, Undo has ${JSON.stringify(await b.ev('window.__allmylifeUndo && __allmylifeUndo.steps()'))} steps instead of ${steps.past}`); });
     await b.key('z', { ctrl: true });
     d = await waitSavedFile(dir, (x) => !!evIn(x, bar.id), 'Ctrl+Z after reopening bringing the deleted memory back');
     expect(evIn(d, bar.id).title === bar.title && evIn(d, bar.id).start === bar.start, 'the memory came back changed');
     expect(await b.ev(`!!document.querySelector('#lanes [data-ev="${bar.id}"]')`), 'the memory brought back is not drawn');
     // Ctrl+Z while typing in a box is the box's own undo, not the timeline's.
     await b.click('#search');
-    const count = (await b.ev('__lifelineUndo.steps()')).past;
+    const count = (await b.ev('__allmylifeUndo.steps()')).past;
     await b.key('z', { ctrl: true });
-    expect((await b.ev('__lifelineUndo.steps()')).past === count, 'Ctrl+Z in the search box undid a timeline change');
+    expect((await b.ev('__allmylifeUndo.steps()')).past === count, 'Ctrl+Z in the search box undid a timeline change');
     await b.key('Escape');
     await toastHold(b);
   });
@@ -1949,7 +1950,7 @@ async function dblclickUnderCard(b) {
   await b.setSize(760, 700);
   await new Promise((r) => setTimeout(r, 500));
   const spots = await b.ev(`(() => {
-    const d = __lifelineUndo.data();
+    const d = __allmylifeUndo.data();
     const w = document.querySelector('#lanesWrap').getBoundingClientRect();
     const out = [];
     for (const e of d.events) {
@@ -2049,11 +2050,11 @@ async function photoImportFlow() {
       c.getContext('2d').fillRect(0, 0, 32, 24);
       const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.8));
       for (const f of ['piold1.jpg', 'piold1.thumb.jpg']) await fetch('api/photos/' + f, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: blob });
-      __lifelineUndo.change((d) => Object.assign(d.events.find((e) => e.id === 'e43'), { photos: [{ id: 'piold1', file: 'piold1.jpg', thumb: 'piold1.thumb.jpg', w: 32, h: 24 }], cover: null, noCover: true }), 'Porto with a photo, no cover');
+      __allmylifeUndo.change((d) => Object.assign(d.events.find((e) => e.id === 'e43'), { photos: [{ id: 'piold1', file: 'piold1.jpg', thumb: 'piold1.thumb.jpg', w: 32, h: 24 }], cover: null, noCover: true }), 'Porto with a photo, no cover');
       return 1;
     })()`);
-    const before = await b.ev('__lifelineUndo.data().events.length');
-    const porto = await b.ev("(__lifelineUndo.data().events.find((e) => e.id === 'e43').photos || []).length");
+    const before = await b.ev('__allmylifeUndo.data().events.length');
+    const porto = await b.ev("(__allmylifeUndo.data().events.find((e) => e.id === 'e43').photos || []).length");
     await open();
     const rows = await b.ev(`[...document.querySelectorAll('.ph-import .ph-group')].map((r) => ({
       add: (r.querySelector('[data-choice="add"]') || {}).textContent || '',
@@ -2099,7 +2100,7 @@ async function photoImportFlow() {
     // Leave out the middle row and add.
     await b.click(`${ROW(1)} [data-inc]`);
     expect((await go()) === 'Add 3 photos to 2 memories', `with only "Add to" rows the button says "${await go()}"`);
-    const steps = (await b.ev('__lifelineUndo.steps()')).past;
+    const steps = (await b.ev('__allmylifeUndo.steps()')).past;
     await b.click('.ph-import [data-go]');
     let d = await waitSavedFile(dir, (x) => (evIn(x, 'pi_wed').photos || []).length === 2 && (evIn(x, 'e43').photos || []).length === porto + 1, 'the photos in the wedding and the Porto trip');
     const wed = evIn(d, 'pi_wed');
@@ -2109,7 +2110,7 @@ async function photoImportFlow() {
     expect(porto2.noCover === true && !porto2.cover, `Porto (no cover) got a cover: ${JSON.stringify({ noCover: porto2.noCover, cover: porto2.cover })}`);
     expect(!d.layers.find((l) => l.id === 'l_love').hidden, 'the hidden layer of the wedding was not shown');
     expect(!d.events.some((e) => /^Photos from/.test(e.title)), 'a duplicate memory was made');
-    expect((await b.ev('__lifelineUndo.steps()')).past === steps + 1, 'the import was not one undo step');
+    expect((await b.ev('__allmylifeUndo.steps()')).past === steps + 1, 'the import was not one undo step');
     expect(/^Added 3 photos to 2 memories/.test(await toastText(b)), `the message says: ${await toastText(b)}`);
     // One Ctrl+Z undoes it all.
     await b.ev(`(document.activeElement && document.activeElement.blur(), 1)`);
@@ -2118,7 +2119,7 @@ async function photoImportFlow() {
     d = await waitSavedFile(dir, (x) => !(evIn(x, 'pi_wed').photos || []).length && (evIn(x, 'e43').photos || []).length === porto && x.events.length === before && !(evIn(x, 'pi_wed').cover), 'one Ctrl+Z taking the photos out again');
     expect(d.layers.find((l) => l.id === 'l_love').hidden === true, 'one Ctrl+Z did not hide the wedding layer again');
     // Redo, then add 2 more photos to the wedding: it keeps the cover it has.
-    await b.ev('(__lifelineUndo.redo(), 1)');
+    await b.ev('(__allmylifeUndo.redo(), 1)');
     d = await waitSavedFile(dir, (x) => (evIn(x, 'pi_wed').photos || []).length === 2, 'the wedding photos back after redo');
     const cover = evIn(d, 'pi_wed').cover;
     await open();
@@ -2147,7 +2148,7 @@ async function photoImportFlow() {
       const orig = window.createImageBitmap;
       window.createImageBitmap = (...a) => {
         window.createImageBitmap = orig;
-        __lifelineUndo.change((x) => x.events.splice(x.events.findIndex((e) => e.id === 'pi_wed'), 1), 'Delete the wedding');
+        __allmylifeUndo.change((x) => x.events.splice(x.events.findIndex((e) => e.id === 'pi_wed'), 1), 'Delete the wedding');
         return orig(...a);
       };
       return 1;
@@ -2194,7 +2195,7 @@ async function startOverFlow() {
   await withDemo('startover', async (b, dir) => {
     // Note each download instead of letting it land in a Downloads folder.
     await b.ev(`(window.__downloads = [], document.addEventListener('click', (e) => { const a = e.target.closest && e.target.closest('a[download]'); if (a) { e.preventDefault(); window.__downloads.push(a.download); } }, true), 1)`);
-    expect(!(await b.ev(`localStorage.getItem('lifeline.lastBackup')`)), 'a last backup time was there before any backup');
+    expect(!(await b.ev(`localStorage.getItem('allmylife.lastBackup')`)), 'a last backup time was there before any backup');
     await b.ev(`(document.querySelector('#menu [data-act="settings"]').click(), 1)`);
     await b.waitFor(`document.querySelector('#modal [data-erase]')`, 3000).catch(() => { throw new Error('Settings has no Start over'); });
     await b.ev(`(document.querySelector('#modal [data-erase]').click(), 1)`);
@@ -2204,9 +2205,9 @@ async function startOverFlow() {
     const toastText = await b.ev(`document.querySelector('#toast').innerText`);
     expect(/^Backup sent to your browser’s downloads · Your timeline is empty again\s*Undo$/.test(toastText), `the toast after Start over says: ${toastText}`);
     const downloads = await b.ev(`window.__downloads`);
-    expect(downloads.length === 1 && /^LifeLine backup \d{4}-\d\d-\d\d \d\d\.\d\d\.zip$/.test(downloads[0]), `downloads: ${JSON.stringify(downloads)}`);
+    expect(downloads.length === 1 && /^AllMyLife backup \d{4}-\d\d-\d\d \d\d\.\d\d\.zip$/.test(downloads[0]), `downloads: ${JSON.stringify(downloads)}`);
     await waitSavedFile(dir, (x) => !x.events.some((e) => e.id === 'e1'), 'the erased timeline');
-    const at = Number(await b.ev(`localStorage.getItem('lifeline.lastBackup')`));
+    const at = Number(await b.ev(`localStorage.getItem('allmylife.lastBackup')`));
     expect(at > Date.now() - 60000, 'Start over did not record when the backup was made');
     const pill = await b.ev(`document.querySelector('#savePill').title`);
     expect(/Last backup: today at/.test(pill), `the Saved chip's tooltip after Start over's backup: "${pill}"`);
@@ -2283,7 +2284,7 @@ async function keyboardFlow() {
 async function playEscape(b) {
   // Closing Play goes back to the view from before it, with no card open.
   await new Promise((r) => setTimeout(r, 600));
-  const v0 = await b.ev(`JSON.parse(localStorage.getItem('lifeline.view.v1'))`);
+  const v0 = await b.ev(`JSON.parse(localStorage.getItem('allmylife.view.v1'))`);
   await b.click('#playBtn');
   await b.waitFor(`!document.querySelector('#player').hidden && document.querySelector('#player .pl-scope')`, 3000).catch(() => { throw new Error('Play did not start'); });
   const changed = await b.ev(`(() => {
@@ -2299,7 +2300,7 @@ async function playEscape(b) {
   await b.key('Escape');
   await b.waitFor(`document.querySelector('#player').hidden`, 3000).catch(() => { throw new Error('Esc did not leave Play after choosing what to play'); });
   await new Promise((r) => setTimeout(r, 1000));
-  const v1 = await b.ev(`JSON.parse(localStorage.getItem('lifeline.view.v1'))`);
+  const v1 = await b.ev(`JSON.parse(localStorage.getItem('allmylife.view.v1'))`);
   const near = (a, c) => Math.abs(a - c) < 86400000 * 2;
   expect(v0 && v1 && near(v0.start, v1.start) && near(v0.end, v1.end), `after Play the view moved from ${JSON.stringify(v0)} to ${JSON.stringify(v1)}`);
   expect(await b.ev(`document.querySelector('#popover').hidden`), 'after Play a card was left open');
@@ -2328,11 +2329,11 @@ async function viewCheck() {
         return 1;
       })()`);
       await new Promise((r) => setTimeout(r, 700)); // the view is saved 400 ms after it stops
-      return b.ev(`JSON.parse(localStorage.getItem('lifeline.view.v1'))`);
+      return b.ev(`JSON.parse(localStorage.getItem('allmylife.view.v1'))`);
     };
     const last = await b.ev(`(() => {
       let t = Date.now();
-      for (const e of __lifelineUndo.data().events) for (const d of [e.start, e.end]) if (d) t = Math.max(t, Date.parse(String(d).length === 4 ? d + '-12-31' : d));
+      for (const e of __allmylifeUndo.data().events) for (const d of [e.start, e.end]) if (d) t = Math.max(t, Date.parse(String(d).length === 4 ? d + '-12-31' : d));
       return t;
     })()`);
     const v = await wheelToEnd();
@@ -2340,12 +2341,12 @@ async function viewCheck() {
     const yr = (t) => new Date(t).getUTCFullYear();
     expect(v.end >= last && v.end <= last + span * 0.06 + 400 * 86400000, `the wheel stopped at ${yr(v.end)} (today or the last memory: ${yr(last)})`);
     // An end year in Settings: the wheel goes as far as it, and no further.
-    await b.ev(`__lifelineUndo.change((d) => { d.settings.endYear = 2060; }, 'End year'); 1`);
+    await b.ev(`__allmylifeUndo.change((d) => { d.settings.endYear = 2060; }, 'End year'); 1`);
     await new Promise((r) => setTimeout(r, 300));
     const v2 = await wheelToEnd();
     expect(Math.abs(v2.end - Date.UTC(2061, 0, 1)) < 86400000, `with the end year 2060 the wheel stopped at ${new Date(v2.end).toISOString().slice(0, 10)}`);
     // A start year after today with no end year: the view must not turn inside out.
-    await b.ev(`__lifelineUndo.change((d) => { d.settings.endYear = null; d.settings.startYear = 2040; }, 'Start year'); 1`);
+    await b.ev(`__allmylifeUndo.change((d) => { d.settings.endYear = null; d.settings.startYear = 2040; }, 'Start year'); 1`);
     await new Promise((r) => setTimeout(r, 300));
     const v3 = await wheelToEnd();
     expect(v3.end > v3.start && v3.start >= Date.UTC(2040, 0, 1) - 86400000, `with the start year 2040 the view went from ${new Date(v3.start).toISOString().slice(0, 10)} to ${new Date(v3.end).toISOString().slice(0, 10)}`);
@@ -2405,7 +2406,7 @@ async function searchFlow() {
     // "Show them all" fits the timeline to the memories the search found.
     await b.click('#filterBar [data-fb="fit"]');
     await new Promise((r) => setTimeout(r, 700));
-    const seen = await b.ev(`(() => { const w = document.querySelector('#lanesWrap').getBoundingClientRect(); const d = __lifelineUndo.data(); return d.events.filter((e) => e.start && JSON.stringify(e).toLowerCase().includes('japan')).every((e) => { const el = document.querySelector('#lanes [data-ev="' + CSS.escape(e.id) + '"] .shape'); if (!el) return false; const r = el.getBoundingClientRect(); return r.right > w.left && r.left < w.right; }); })()`);
+    const seen = await b.ev(`(() => { const w = document.querySelector('#lanesWrap').getBoundingClientRect(); const d = __allmylifeUndo.data(); return d.events.filter((e) => e.start && JSON.stringify(e).toLowerCase().includes('japan')).every((e) => { const el = document.querySelector('#lanes [data-ev="' + CSS.escape(e.id) + '"] .shape'); if (!el) return false; const r = el.getBoundingClientRect(); return r.right > w.left && r.left < w.right; }); })()`);
     expect(seen, '"Show them all" did not bring every match into view');
     // The × in the bar brings everything back.
     await b.click('#filterBar [data-fb="clear"]');
@@ -2449,7 +2450,7 @@ async function searchFlow() {
   });
 }
 
-// ---------- backup: LifeLine.exe --backup-to <file> saves the same .zip as Settings → Back up now ----------
+// ---------- backup: AllMyLife.exe --backup-to <file> saves the same .zip as Settings → Back up now ----------
 // The files in a .zip, from its table of contents: name, checksum and size of each.
 // ---------- On this day ----------
 // The panel docked on the right: what matches a day (and what never does), 29 February, the order and
@@ -2494,8 +2495,8 @@ function otdSeed(d) {
 async function onThisDayCheck() {
   const T0 = '2026-12-13';
   await withDemo('onthisday', async (b, dir) => {
-    const find = (md, today = T0) => b.ev(`__lifelineOnThisDay.find(${JSON.stringify(md)}, ${JSON.stringify(today)})`);
-    const st = () => b.ev('__lifelineOnThisDay.state()');
+    const find = (md, today = T0) => b.ev(`__allmylifeOnThisDay.find(${JSON.stringify(md)}, ${JSON.stringify(today)})`);
+    const st = () => b.ev('__allmylifeOnThisDay.state()');
     const ids = (r) => r.years.flatMap((g) => g.items.map((x) => x.id));
     // A click on something in the panel, scrolled into view first (the page scrolls on its own).
     const pclick = async (sel) => {
@@ -2532,7 +2533,7 @@ async function onThisDayCheck() {
     expect(leap && leap.date === '2016-02-29', 'on 28 February of a non-leap year, 29 February memories should show (under their own date)');
     expect(!ids(await find('02-28', '2028-12-13')).includes('o_leap'), 'in a leap year, 29 February memories should wait for 29 February');
     const tripN = ids(feb).filter((x) => x === 'o_leaptrip').length;
-    const febN = await b.ev(`__lifelineOnThisDay.count('02-28', '${T0}')`);
+    const febN = await b.ev(`__allmylifeOnThisDay.count('02-28', '${T0}')`);
     expect(tripN === 1 && febN === feb.count, `a trip over 28 and 29 February shows ${tripN} times, and 28 February counts ${febN} on the lens bar against ${feb.count} in the panel`);
     // Counts are memories, not rows; chapters are counted apart.
     const jun5 = await find('06-05');
@@ -2540,30 +2541,30 @@ async function onThisDayCheck() {
     const jul9 = await find('07-09');
     expect(jul9.count === 0 && jul9.chapters === 1, `9 July (a chapter alone) counts ${jul9.count} memories and ${jul9.chapters} chapters`);
     // "Add a memory" on 29 February before this year's: the most recent real 29 February.
-    const add29 = await b.ev(`__lifelineOnThisDay.addDay('2028-02-29', '2028-01-10')`);
+    const add29 = await b.ev(`__allmylifeOnThisDay.addDay('2028-02-29', '2028-01-10')`);
     expect(add29 === '2024-02-29', `"Add a memory" on 29 February 2028 (before it comes) starts on ${add29}, not 2024-02-29`);
 
     // 2. Read-only: nothing below may save or add an Undo step.
-    await b.ev('__lifelineUndo.save()');
-    const steps0 = await b.ev('__lifelineUndo.steps().past');
-    const stamp0 = await b.ev('__lifelineUndo.data().updatedAt');
-    const mtime0 = fs.statSync(path.join(dir, 'lifeline.json')).mtimeMs;
+    await b.ev('__allmylifeUndo.save()');
+    const steps0 = await b.ev('__allmylifeUndo.steps().past');
+    const stamp0 = await b.ev('__allmylifeUndo.data().updatedAt');
+    const mtime0 = fs.statSync(path.join(dir, 'allmylife.json')).mtimeMs;
 
     // 3. T opens it on the real today; Esc closes it and the keyboard comes back.
     await b.ev('document.activeElement && document.activeElement.blur(); 1');
     await b.key('t');
-    await b.waitFor('__lifelineOnThisDay.state().shown', 3000).catch(() => { throw new Error('T did not open On this day'); });
+    await b.waitFor('__allmylifeOnThisDay.state().shown', 3000).catch(() => { throw new Error('T did not open On this day'); });
     expect(await b.ev(`document.querySelector('#otdPanel').contains(document.activeElement)`), 'T did not put the keyboard in the panel');
     const realToday = await b.ev(`(() => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })()`);
     expect((await st()).date === realToday, `T opened on ${(await st()).date}, not today (${realToday})`);
     // A second T closes it again (Ali's request, 15 Dec 2026), and a third opens it.
     await b.key('t');
-    await b.waitFor('!__lifelineOnThisDay.state().open', 3000).catch(() => { throw new Error('a second T did not close On this day'); });
+    await b.waitFor('!__allmylifeOnThisDay.state().open', 3000).catch(() => { throw new Error('a second T did not close On this day'); });
     expect(await b.ev(`document.querySelector('#otdPanel').hidden`), 'the panel stayed after the second T');
     await b.key('t');
-    await b.waitFor('__lifelineOnThisDay.state().shown', 3000).catch(() => { throw new Error('a third T did not open On this day again'); });
+    await b.waitFor('__allmylifeOnThisDay.state().shown', 3000).catch(() => { throw new Error('a third T did not open On this day again'); });
     await b.key('Escape');
-    await b.waitFor('!__lifelineOnThisDay.state().open', 3000).catch(() => { throw new Error('Esc did not close On this day'); });
+    await b.waitFor('!__allmylifeOnThisDay.state().open', 3000).catch(() => { throw new Error('Esc did not close On this day'); });
     expect(await b.ev(`document.querySelector('#otdPanel').hidden && !document.querySelector('#otdPanel').contains(document.activeElement)`), 'the panel stayed, or kept the keyboard, after Esc');
     // The lens-bar button shows only when today has memories, with the count.
     const nToday = (await find(realToday.slice(5), realToday)).count;
@@ -2572,32 +2573,32 @@ async function onThisDayCheck() {
     expect(nToday > 0 && !btn.hidden && btn.n === String(nToday), `the lens-bar button shows ${JSON.stringify(btn)} for ${nToday} memories today`);
     // An edit with the panel closed counts again at once (these do add Undo steps: counted back below).
     const md0 = realToday.slice(5) === '02-29' ? '02-28' : realToday.slice(5);
-    await b.ev(`__lifelineUndo.change((d) => { d.events.push({ id: 'o_today2', layerId: 'l_hobby', title: 'Two years ago today', start: '${+realToday.slice(0, 4) - 2}-${md0}', end: '', photos: [], links: [], notes: '' }); }, 'Add'); 1`);
+    await b.ev(`__allmylifeUndo.change((d) => { d.events.push({ id: 'o_today2', layerId: 'l_hobby', title: 'Two years ago today', start: '${+realToday.slice(0, 4) - 2}-${md0}', end: '', photos: [], links: [], notes: '' }); }, 'Add'); 1`);
     await b.ev('new Promise((r) => requestAnimationFrame(() => r(1)))');
     expect((await btnNow()).n === String(nToday + 1), `after adding a memory on today's date, the lens-bar button says ${(await btnNow()).n}, not ${nToday + 1}`);
-    await b.ev('__lifelineUndo.undo(); 1');
+    await b.ev('__allmylifeUndo.undo(); 1');
     await b.ev('new Promise((r) => requestAnimationFrame(() => r(1)))');
     expect((await btnNow()).n === String(nToday), 'after undoing that memory, the lens-bar button did not count back');
-    await b.ev('__lifelineUndo.save()');
-    const steps1 = await b.ev('__lifelineUndo.steps().past');
-    const stamp1 = await b.ev('__lifelineUndo.data().updatedAt');
-    const mtime1 = fs.statSync(path.join(dir, 'lifeline.json')).mtimeMs;
+    await b.ev('__allmylifeUndo.save()');
+    const steps1 = await b.ev('__allmylifeUndo.steps().past');
+    const stamp1 = await b.ev('__allmylifeUndo.data().updatedAt');
+    const mtime1 = fs.statSync(path.join(dir, 'allmylife.json')).mtimeMs;
     // ⋯ → On this day.
     await b.click('#menuBtn');
     await b.click('#menu [data-act="otd"]');
-    await b.waitFor('__lifelineOnThisDay.state().shown', 3000).catch(() => { throw new Error('⋯ → On this day did not open it'); });
+    await b.waitFor('__allmylifeOnThisDay.state().shown', 3000).catch(() => { throw new Error('⋯ → On this day did not open it'); });
     await b.click('[data-otd-close]');
-    await b.waitFor('!__lifelineOnThisDay.state().open', 3000).catch(() => { throw new Error('✕ did not close On this day'); });
+    await b.waitFor('!__allmylifeOnThisDay.state().open', 3000).catch(() => { throw new Error('✕ did not close On this day'); });
     // A person highlight picked before opening comes back on close, and one picked while open stays.
     await b.click('#peopleBtn');
     await b.click('#popover .lens-pop [data-id] [data-pick]');
     const pf = (await st()).filter;
     expect(/^person:/.test(pf), `picking a person gave the highlight "${pf}"`);
-    await b.ev(`__lifelineOnThisDay.open('12-13', '${T0}'); 1`);
+    await b.ev(`__allmylifeOnThisDay.open('12-13', '${T0}'); 1`);
     expect((await st()).filter === `otd:${T0}`, 'opening On this day did not take the highlight');
     await b.ev(`document.querySelector('[data-otd-close]').click(); 1`);
     expect((await st()).filter === pf, `closing On this day did not give back the person highlight (got "${(await st()).filter}")`);
-    await b.ev(`__lifelineOnThisDay.open('12-13', '${T0}'); 1`);
+    await b.ev(`__allmylifeOnThisDay.open('12-13', '${T0}'); 1`);
     await b.click('#peopleBtn');
     await b.click('#popover .lens-pop [data-id] [data-pick]');
     await b.ev(`document.querySelector('#otdPanel [data-otd-step="1"]').click(); 1`);
@@ -2608,8 +2609,8 @@ async function onThisDayCheck() {
     expect((await st()).filter === '', 'the highlight did not clear');
 
     // 4. The panel on 13 December 2026: years, labels, the count, the highlight.
-    await b.ev(`__lifelineOnThisDay.open('12-13', '${T0}'); 1`);
-    await b.waitFor('__lifelineOnThisDay.state().shown', 3000);
+    await b.ev(`__allmylifeOnThisDay.open('12-13', '${T0}'); 1`);
+    await b.waitFor('__allmylifeOnThisDay.state().shown', 3000);
     const panel = await b.ev(`(() => { const p = document.querySelector('#otdPanel'); return { years: [...p.querySelectorAll('.otd-y')].map((e) => e.textContent), date: p.querySelector('.otd-date').textContent, count: p.querySelector('.otd-count').textContent, today: !!p.querySelector('[data-otd-today]'), play: !!p.querySelector('[data-otd-play]'), more: (p.querySelector('[data-otd-more]') || {}).textContent || '', ago: p.querySelector('.otd-ago').textContent }; })()`);
     expect(panel.date === '13 December' && panel.years[0] === '2025' && panel.years.length === r.years.length, `the panel shows ${JSON.stringify(panel)}`);
     expect(panel.count === `${r.count} memories in ${r.years.length} years`, `the count reads "${panel.count}"`);
@@ -2620,16 +2621,16 @@ async function onThisDayCheck() {
     const rows2012 = `[...document.querySelectorAll('#otdPanel .otd-year')].find((s) => s.querySelector('.otd-y').textContent === '2012').querySelectorAll('[data-otd-open]').length`;
     expect(await b.ev(rows2012) === 9, '"Show 3 more" did not show the other three');
     // Picked memories can't be deleted from the panel (it is read-only): Delete and Backspace do nothing there.
-    await b.ev(`__lifelineOnThisDay.multi(['o_market', 'o_keys']); document.querySelector('#otdPanel .otd-page').focus(); 1`);
+    await b.ev(`__allmylifeOnThisDay.multi(['o_market', 'o_keys']); document.querySelector('#otdPanel .otd-page').focus(); 1`);
     await b.key('Delete');
     await b.key('Backspace');
-    expect(await b.ev(`['o_market', 'o_keys'].every((id) => __lifelineUndo.data().events.some((e) => e.id === id))`), 'Delete in On this day deleted the picked memories');
-    await b.ev(`__lifelineOnThisDay.multi([]); 1`);
+    expect(await b.ev(`['o_market', 'o_keys'].every((id) => __allmylifeUndo.data().events.some((e) => e.id === id))`), 'Delete in On this day deleted the picked memories');
+    await b.ev(`__allmylifeOnThisDay.multi([]); 1`);
     // The 9th (imported) memory opens in the day sheet; "‹ On this day" comes back with the year still open.
     await pclick('[data-otd-open="o_fb2"]');
     await b.waitFor(`!document.querySelector('#daySheet').hidden`, 3000).catch(() => { throw new Error('the 9th memory of a year did not open the day sheet'); });
     await b.click('#daySheet [data-ds-otd]');
-    await b.waitFor(`__lifelineOnThisDay.state().shown`, 3000);
+    await b.waitFor(`__allmylifeOnThisDay.state().shown`, 3000);
     expect(await b.ev(rows2012) === 9 && await b.ev(`document.activeElement === document.querySelector('#otdPanel [data-otd-open="o_fb2"]')`), 'coming back from a day opened under "Show 3 more" closed the year or lost the keyboard');
     const s1 = await st();
     expect(s1.filter === `otd:${T0}` && s1.ids.includes('o_keys'), `the timeline highlight is "${s1.filter}"`);
@@ -2652,15 +2653,15 @@ async function onThisDayCheck() {
     expect((await st()).date === T0, 'Today did not come back to today');
     expect(await b.ev(`document.querySelector('#otdLive').textContent`) === `13 December: ${r.count} memories in ${r.years.length} years`, `the screen reader line reads "${await b.ev(`document.querySelector('#otdLive').textContent`)}"`);
     // ‹ › wrap round the year: never a year in the header, never a future year.
-    await b.ev(`__lifelineOnThisDay.open('01-01', '${T0}'); 1`);
+    await b.ev(`__allmylifeOnThisDay.open('01-01', '${T0}'); 1`);
     await b.ev(`document.querySelector('#otdPanel .otd-page').focus(); 1`);
     await b.key('ArrowLeft');
-    const wrap = await b.ev(`({ s: __lifelineOnThisDay.state(), d: document.querySelector('#otdPanel .otd-date').textContent })`);
+    const wrap = await b.ev(`({ s: __allmylifeOnThisDay.state(), d: document.querySelector('#otdPanel .otd-date').textContent })`);
     expect(wrap.s.date === '2026-12-31' && wrap.d === '31 December', `← from 1 January went to ${wrap.s.date} ("${wrap.d}")`);
     await b.key('ArrowRight');
     await b.key('ArrowRight');
     expect((await st()).date === '2026-01-02', `→ past 31 December went to ${(await st()).date}`);
-    await b.ev(`__lifelineOnThisDay.open('12-13', '${T0}'); 1`);
+    await b.ev(`__allmylifeOnThisDay.open('12-13', '${T0}'); 1`);
 
     // 6. Click-through: a memory glides into view and opens its card; the panel stays.
     await pclick('[data-otd-open="o_keys"]');
@@ -2677,19 +2678,19 @@ async function onThisDayCheck() {
     expect(s3.open && !s3.shown && s3.back, `with the day sheet open, On this day should wait behind it: ${JSON.stringify(s3)}`);
     expect(await b.ev(`/Kettle song/.test((document.querySelector('#daySheet .ds-songs') || {}).textContent || '') && !!document.querySelector('#daySheet [data-ds-otd]')`), 'a day opened from On this day lost its song or its way back');
     await b.click('#daySheet [data-ds-otd]');
-    await b.waitFor(`__lifelineOnThisDay.state().shown && document.querySelector('#daySheet').hidden`, 3000).catch(() => { throw new Error('"‹ On this day" did not come back'); });
+    await b.waitFor(`__allmylifeOnThisDay.state().shown && document.querySelector('#daySheet').hidden`, 3000).catch(() => { throw new Error('"‹ On this day" did not come back'); });
     expect((await st()).date === T0, 'the way back came to another day');
     await pclick('[data-otd-open="o_fb"]');
     await b.waitFor(`!document.querySelector('#daySheet').hidden`, 3000);
     await b.key('Escape');
-    await b.waitFor(`__lifelineOnThisDay.state().shown && document.querySelector('#daySheet').hidden`, 3000).catch(() => { throw new Error('Esc in a day opened from On this day did not go back to it'); });
+    await b.waitFor(`__allmylifeOnThisDay.state().shown && document.querySelector('#daySheet').hidden`, 3000).catch(() => { throw new Error('Esc in a day opened from On this day did not go back to it'); });
     // A memory, then quickly an imported day: the first one's card must not open over (and close) the day sheet.
     await b.ev(`(() => { document.querySelector('[data-otd-open="o_keys"]').click(); document.querySelector('[data-otd-open="o_fb"]').click(); return 1; })()`);
     await new Promise((res) => setTimeout(res, 900));
-    const race = await b.ev(`({ sheet: !document.querySelector('#daySheet').hidden, card: !!document.querySelector('#popover:not([hidden]) .ev-card'), s: __lifelineOnThisDay.state() })`);
+    const race = await b.ev(`({ sheet: !document.querySelector('#daySheet').hidden, card: !!document.querySelector('#popover:not([hidden]) .ev-card'), s: __allmylifeOnThisDay.state() })`);
     expect(race.sheet && !race.card && race.s.open && race.s.back, `a memory then an imported day, clicked quickly: ${JSON.stringify(race)}`);
     await b.key('Escape');
-    await b.waitFor(`__lifelineOnThisDay.state().shown && document.querySelector('#daySheet').hidden`, 3000);
+    await b.waitFor(`__allmylifeOnThisDay.state().shown && document.querySelector('#daySheet').hidden`, 3000);
     // The day sheet's ✕ ends both: one slot on the right.
     await pclick('[data-otd-open="o_fb"]');
     await b.waitFor(`!document.querySelector('#daySheet').hidden`, 3000);
@@ -2698,7 +2699,7 @@ async function onThisDayCheck() {
     expect(!s3.open && s3.filter === '', `closing the day sheet left On this day open: ${JSON.stringify(s3)}`);
 
     // 7. Play these plays only the matches.
-    await b.ev(`__lifelineOnThisDay.open('12-13', '${T0}'); 1`);
+    await b.ev(`__allmylifeOnThisDay.open('12-13', '${T0}'); 1`);
     await b.click('[data-otd-play]');
     await b.waitFor(`!document.querySelector('#player').hidden`, 3000).catch(() => { throw new Error('Play these did not start Play'); });
     const count = await b.ev(`document.querySelector('#player .pl-count').textContent`);
@@ -2715,9 +2716,9 @@ async function onThisDayCheck() {
 
     // Nothing so far saved or added an Undo step.
     await new Promise((res) => setTimeout(res, 1200));
-    expect((await b.ev('__lifelineUndo.steps().past')) === steps1, 'On this day added an Undo step');
-    expect((await b.ev('__lifelineUndo.data().updatedAt')) === stamp1, 'On this day changed the timeline');
-    expect(fs.statSync(path.join(dir, 'lifeline.json')).mtimeMs === mtime1, 'On this day saved the file');
+    expect((await b.ev('__allmylifeUndo.steps().past')) === steps1, 'On this day added an Undo step');
+    expect((await b.ev('__allmylifeUndo.data().updatedAt')) === stamp1, 'On this day changed the timeline');
+    expect(fs.statSync(path.join(dir, 'allmylife.json')).mtimeMs === mtime1, 'On this day saved the file');
 
     // 8. The empty state: why, the nearest days, and "Add a memory for today".
     let empty = null;
@@ -2726,13 +2727,13 @@ async function onThisDayCheck() {
       if (!(await find(dt.slice(5), T0)).count && dt < T0) empty = dt;
     }
     expect(empty, 'the test life has no empty day to try');
-    await b.ev(`__lifelineOnThisDay.open('${empty.slice(5)}', '${empty}'); 1`);
+    await b.ev(`__allmylifeOnThisDay.open('${empty.slice(5)}', '${empty}'); 1`);
     const e = await b.ev(`(() => { const p = document.querySelector('#otdPanel'); return { h: (p.querySelector('.otd-empty-h') || {}).textContent || '', why: (p.querySelector('.otd-empty-p') || {}).textContent || '', near: p.querySelectorAll('[data-otd-go]').length, add: (p.querySelector('[data-otd-add]') || {}).textContent || '', play: !!p.querySelector('[data-otd-play]') }; })()`);
     expect(/^Nothing from earlier years on \d+ [A-Z][a-z]+$/.test(e.h) && /year or month/.test(e.why), `the empty state reads "${e.h}" / "${e.why}"`);
     expect(e.near > 0 && e.add === 'Add a memory for today' && !e.play, `the empty state: ${JSON.stringify(e)}`);
     await pclick('[data-otd-go]');
     expect((await st()).count > 0, 'a nearest day had nothing on it');
-    await b.ev(`__lifelineOnThisDay.open('${empty.slice(5)}', '${empty}'); 1`);
+    await b.ev(`__allmylifeOnThisDay.open('${empty.slice(5)}', '${empty}'); 1`);
     await pclick('[data-otd-add]');
     await b.waitFor(`document.querySelector('#popover form.ev-form')`, 3000).catch(() => { throw new Error('"Add a memory for today" did not open the form'); });
     const pre = await b.ev(`(() => { const f = document.querySelector('#popover form.ev-form'); return [f.sy.value, f.sm.value, f.sd.value].join('-'); })()`);
@@ -2740,7 +2741,7 @@ async function onThisDayCheck() {
     expect(pre === `${py}-${pm}-${pd}`, `"Add a memory for today" started on ${pre}, not ${empty}`);
     await b.key('Escape');
     // A day still to come this year starts the new memory last year, never in the future.
-    await b.ev(`__lifelineOnThisDay.open('12-31', '${T0}'); 1`);
+    await b.ev(`__allmylifeOnThisDay.open('12-31', '${T0}'); 1`);
     if (await b.ev(`!!document.querySelector('#otdPanel [data-otd-add]')`)) {
       await pclick('[data-otd-add]');
       await b.waitFor(`document.querySelector('#popover form.ev-form')`, 3000);
@@ -2750,7 +2751,7 @@ async function onThisDayCheck() {
     }
 
     // T in an ordinary day sheet: On this day takes the slot and keeps the keyboard.
-    await b.ev(`localStorage.setItem('lifeline.view.v1', JSON.stringify({ start: Date.UTC(2014, 10, 27), end: Date.UTC(2015, 0, 4) })); 1`);
+    await b.ev(`localStorage.setItem('allmylife.view.v1', JSON.stringify({ start: Date.UTC(2014, 10, 27), end: Date.UTC(2015, 0, 4) })); 1`);
     await b.reload();
     await b.waitFor(`document.querySelector('#lanes [data-ev="o_fb"] .shape')`, 10000).catch(() => { throw new Error('the imported day is not on the timeline'); });
     await b.ev(`document.querySelector('#lanes [data-ev="o_fb"] .shape').scrollIntoView({ block: 'center' }); 1`);
@@ -2759,57 +2760,57 @@ async function onThisDayCheck() {
     await b.waitFor(`!document.querySelector('#daySheet').hidden`, 3000).catch(() => { throw new Error('clicking an imported day on the timeline did not open the day sheet'); });
     await b.ev(`document.querySelector('#daySheet .ds-page').focus(); 1`);
     await b.key('t');
-    await b.waitFor(`__lifelineOnThisDay.state().shown && document.querySelector('#daySheet').hidden`, 3000).catch(() => { throw new Error('T in a day sheet did not open On this day'); });
+    await b.waitFor(`__allmylifeOnThisDay.state().shown && document.querySelector('#daySheet').hidden`, 3000).catch(() => { throw new Error('T in a day sheet did not open On this day'); });
     await new Promise((res) => setTimeout(res, 150));
     expect(await b.ev(`document.querySelector('#otdPanel').contains(document.activeElement)`), 'T in a day sheet opened On this day without the keyboard');
     await b.key('Escape');
 
     // 9. Changes while the panel is open (these do add Undo steps): delete, undo, redo, hide a layer.
-    await b.ev(`__lifelineOnThisDay.open('12-13', '${T0}'); 1`);
-    await b.ev(`__lifelineUndo.change((d) => { d.events = d.events.filter((e) => e.id !== 'o_market'); }, 'Delete'); 1`);
-    await b.waitFor(`!__lifelineOnThisDay.state().ids.includes('o_market')`, 3000).catch(() => { throw new Error('a deleted memory stayed in On this day'); });
-    await b.ev('__lifelineUndo.undo(); 1');
-    await b.waitFor(`__lifelineOnThisDay.state().ids.includes('o_market')`, 3000).catch(() => { throw new Error('undoing the delete did not bring the memory back to On this day'); });
-    await b.ev('__lifelineUndo.redo(); 1');
-    await b.waitFor(`!__lifelineOnThisDay.state().ids.includes('o_market')`, 3000).catch(() => { throw new Error('redoing the delete left the memory in On this day'); });
-    await b.ev(`__lifelineUndo.change((d) => { d.layers.find((l) => l.id === 'l_fb').hidden = true; }, 'Hide'); 1`);
-    await b.waitFor(`!__lifelineOnThisDay.state().ids.includes('o_fb')`, 3000).catch(() => { throw new Error('hiding a layer left its memories in On this day'); });
+    await b.ev(`__allmylifeOnThisDay.open('12-13', '${T0}'); 1`);
+    await b.ev(`__allmylifeUndo.change((d) => { d.events = d.events.filter((e) => e.id !== 'o_market'); }, 'Delete'); 1`);
+    await b.waitFor(`!__allmylifeOnThisDay.state().ids.includes('o_market')`, 3000).catch(() => { throw new Error('a deleted memory stayed in On this day'); });
+    await b.ev('__allmylifeUndo.undo(); 1');
+    await b.waitFor(`__allmylifeOnThisDay.state().ids.includes('o_market')`, 3000).catch(() => { throw new Error('undoing the delete did not bring the memory back to On this day'); });
+    await b.ev('__allmylifeUndo.redo(); 1');
+    await b.waitFor(`!__allmylifeOnThisDay.state().ids.includes('o_market')`, 3000).catch(() => { throw new Error('redoing the delete left the memory in On this day'); });
+    await b.ev(`__allmylifeUndo.change((d) => { d.layers.find((l) => l.id === 'l_fb').hidden = true; }, 'Hide'); 1`);
+    await b.waitFor(`!__allmylifeOnThisDay.state().ids.includes('o_fb')`, 3000).catch(() => { throw new Error('hiding a layer left its memories in On this day'); });
     const s9 = await st();
     expect(s9.open && s9.filter === `otd:${T0}` && s9.date === T0, `after the changes On this day shows ${JSON.stringify(s9)}`);
-    await b.ev('__lifelineUndo.undo(); 1');
-    await b.waitFor(`__lifelineOnThisDay.state().ids.includes('o_fb')`, 3000);
+    await b.ev('__allmylifeUndo.undo(); 1');
+    await b.waitFor(`__allmylifeOnThisDay.state().ids.includes('o_fb')`, 3000);
 
     // 10. Behind a day sheet opened from it, a change still moves the highlight (not the old day's results).
     await pclick('[data-otd-open="o_fb"]');
     await b.waitFor(`!document.querySelector('#daySheet').hidden`, 3000);
-    await b.ev(`__lifelineUndo.change((d) => { d.events = d.events.filter((e) => e.id !== 'o_keys'); }, 'Delete'); 1`);
+    await b.ev(`__allmylifeUndo.change((d) => { d.events = d.events.filter((e) => e.id !== 'o_keys'); }, 'Delete'); 1`);
     const s10 = await st();
     expect(!s10.shown && s10.back && !s10.ids.includes('o_keys') && s10.filter === `otd:${T0}`, `behind the day sheet, a deleted memory stays in the highlight: ${JSON.stringify(s10)}`);
     expect(await b.ev(`(() => { const g = document.querySelector('#lanes [data-ev="o_keys"]'); return !g; })()`), 'the deleted memory is still drawn');
     const same = (a, c) => JSON.stringify([...a].sort()) === JSON.stringify([...c].sort());
     expect(same(s10.filterIds, s10.ids), `behind the day sheet, the highlight lights ${s10.filterIds.length} memories, not the day's ${s10.ids.length}`);
-    await b.ev('__lifelineUndo.undo(); 1');
+    await b.ev('__allmylifeUndo.undo(); 1');
     const s10u = await st();
     expect(s10u.filterIds.includes('o_keys') && same(s10u.filterIds, s10u.ids), `behind the day sheet, undo did not light the memory again: ${JSON.stringify(s10u.filterIds)}`);
     const search = (q) => b.ev(`(() => { const i = document.querySelector('#search'); i.value = ${JSON.stringify(q)}; i.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
     const matches = async () => { const t = await b.ev(`(() => { const f = document.querySelector('#filterBar'); return f.hidden ? '' : f.innerText; })()`); const m = /(\d+) memor(?:y matches|ies match)/.exec(t); return m ? +m[1] : /No memories match/.test(t) ? 0 : -1; };
     await search('Peckham');
     const n10 = await matches();
-    await b.ev(`__lifelineUndo.change((d) => { d.events.find((e) => e.id === 'o_keys').start = '2019-12-20'; }, 'Move'); 1`);
+    await b.ev(`__allmylifeUndo.change((d) => { d.events.find((e) => e.id === 'o_keys').start = '2019-12-20'; }, 'Move'); 1`);
     const n10m = await matches();
     expect(n10 >= 1 && n10m === n10 - 1, `behind the day sheet, moving "Got the keys" off the day left the search bar at ${n10m} (was ${n10})`);
-    await b.ev('__lifelineUndo.undo(); 1');
+    await b.ev('__allmylifeUndo.undo(); 1');
     expect((await matches()) === n10, `behind the day sheet, undoing the move left the search bar at ${await matches()}, not ${n10}`);
     await search('');
     await b.key('Escape');
-    await b.waitFor(`__lifelineOnThisDay.state().shown && __lifelineOnThisDay.state().ids.includes('o_keys')`, 3000).catch(() => { throw new Error('after undo behind the day sheet, On this day came back without the memory'); });
+    await b.waitFor(`__allmylifeOnThisDay.state().shown && __allmylifeOnThisDay.state().ids.includes('o_keys')`, 3000).catch(() => { throw new Error('after undo behind the day sheet, On this day came back without the memory'); });
 
     // 11. Highlights picked while it is open: turning yours off gives back the day's (and the one from
     // before it opened is not given back on close); a highlight whose person is gone lights nothing.
     await b.ev(`document.querySelector('[data-otd-close]').click(); 1`);
     await b.click('#peopleBtn');
     await b.click('#popover .lens-pop [data-id] [data-pick]');
-    await b.ev(`__lifelineOnThisDay.open('12-13', '${T0}'); 1`);
+    await b.ev(`__allmylifeOnThisDay.open('12-13', '${T0}'); 1`);
     await b.click('#peopleBtn');
     await b.click('#popover .lens-pop [data-id] [data-pick]');
     await b.ev(`(document.querySelector('#filterBar [data-fb="clear"]').click(), 1)`);
@@ -2820,14 +2821,14 @@ async function onThisDayCheck() {
     await b.click('#peopleBtn');
     await b.click('#popover .lens-pop [data-id] [data-pick]');
     const pid = (await st()).filter.slice(7);
-    await b.ev(`__lifelineOnThisDay.open('12-13', '${T0}'); 1`);
-    await b.ev(`__lifelineUndo.change((d) => { d.people = d.people.filter((p) => p.id !== '${pid}'); }, 'Delete'); 1`);
+    await b.ev(`__allmylifeOnThisDay.open('12-13', '${T0}'); 1`);
+    await b.ev(`__allmylifeUndo.change((d) => { d.people = d.people.filter((p) => p.id !== '${pid}'); }, 'Delete'); 1`);
     await b.ev(`document.querySelector('[data-otd-close]').click(); 1`);
     expect((await st()).filter === '' && !(await b.ev(`document.querySelector('#peopleBtn').classList.contains('on')`)), 'after deleting the highlighted person, the People button stays lit');
-    await b.ev('__lifelineUndo.undo(); 1');
+    await b.ev('__allmylifeUndo.undo(); 1');
 
     // 12. Esc with a search open clears the search first; the panel stays. The search bar shows over it.
-    await b.ev(`__lifelineOnThisDay.open('12-13', '${T0}'); 1`);
+    await b.ev(`__allmylifeOnThisDay.open('12-13', '${T0}'); 1`);
     await b.ev(`(() => { const s = document.querySelector('#search'); s.value = 'keys'; s.dispatchEvent(new Event('input')); return 1; })()`);
     await b.waitFor(`!document.querySelector('#filterBar').hidden && /Search: keys/.test(document.querySelector('#filterBar').textContent)`, 3000).catch(() => { throw new Error('a search with On this day open shows no search bar'); });
     await b.ev(`document.querySelector('#otdPanel .otd-page').focus(); 1`);
@@ -2839,17 +2840,17 @@ async function onThisDayCheck() {
     expect(!(await st()).open, 'the second Esc did not close On this day');
 
     // 13. The tour closes the panel, and T does nothing while it is on.
-    await b.ev(`__lifelineOnThisDay.open('12-13', '${T0}'); 1`);
-    await b.ev('__lifelineTour.start(); 1');
+    await b.ev(`__allmylifeOnThisDay.open('12-13', '${T0}'); 1`);
+    await b.ev('__allmylifeTour.start(); 1');
     expect(!(await st()).open, 'the tour started over On this day');
     await b.ev('document.activeElement && document.activeElement.blur(); 1');
     await b.key('t');
     expect(!(await st()).open, 'T opened On this day during the tour');
-    await b.ev('__lifelineTour.stop(); 1');
+    await b.ev('__allmylifeTour.stop(); 1');
 
     // 13b. The count line: one memory over two years; a chapter alone; memories and a chapter.
     const countOn = async (md) => {
-      await b.ev(`__lifelineOnThisDay.open('${md}', '${T0}'); 1`);
+      await b.ev(`__allmylifeOnThisDay.open('${md}', '${T0}'); 1`);
       return b.ev(`({ c: document.querySelector('#otdPanel .otd-count').textContent, play: !!document.querySelector('#otdPanel [data-otd-play]') })`);
     };
     const c1 = await countOn('06-05');
@@ -2862,14 +2863,14 @@ async function onThisDayCheck() {
     await b.ev(`document.querySelector('[data-otd-close]').click(); 1`);
 
     // 14. A day whose only memory is this year's says so, and offers no "Add" (it would add another).
-    await b.ev(`__lifelineOnThisDay.open('03-03', '${T0}'); 1`);
+    await b.ev(`__allmylifeOnThisDay.open('03-03', '${T0}'); 1`);
     const e14 = await b.ev(`(() => { const p = document.querySelector('#otdPanel'); return { h: p.querySelector('.otd-empty-h').textContent, why: p.querySelector('.otd-empty-p').textContent, add: !!p.querySelector('[data-otd-add]'), count: p.querySelector('.otd-count').textContent }; })()`);
     if (realToday.slice(5) !== '03-03') expect(e14.h === 'Nothing from earlier years on 3 March' && /^One memory is dated 3 March this year\. It will show here from next year\.$/.test(e14.why) && !e14.add && e14.count === 'Nothing from earlier years', `3 March (only this year's memory): ${JSON.stringify(e14)}`);
     await b.ev(`document.querySelector('[data-otd-close]').click(); 1`);
 
     // 15. Midnight with the panel open and Play these playing: the panel moves to the new day, the
     // lens-bar count follows, and the player's "On this day" scope still plays the old day's memories.
-    await b.ev('__lifelineOnThisDay.open(); 1');
+    await b.ev('__allmylifeOnThisDay.open(); 1');
     await b.click('[data-otd-play]');
     await b.waitFor(`!document.querySelector('#player').hidden`, 3000);
     const n15 = (await st()).ids.length;
@@ -2892,8 +2893,8 @@ async function onThisDayCheck() {
     // 15b. Midnight behind a day sheet opened from the panel: the highlight moves to the new day too.
     if (realToday.slice(5) !== '02-29') {
       const fbDay = `${+realToday.slice(0, 4) - 2}${realToday.slice(4)}`;
-      await b.ev(`__lifelineUndo.change((d) => { d.events.push({ id: 'o_realfb', layerId: 'l_fb', title: 'Facebook, two years ago today', start: '${fbDay}', end: '', photos: [], links: [], notes: '', source: { kind: 'facebook', part: 'posts', day: '${fbDay}' }, posts: [{ id: 'op9', time: '${fbDay}T10:00:00', text: 'Two years ago' }] }); }, 'Add'); 1`);
-      await b.ev('__lifelineOnThisDay.open(); 1');
+      await b.ev(`__allmylifeUndo.change((d) => { d.events.push({ id: 'o_realfb', layerId: 'l_fb', title: 'Facebook, two years ago today', start: '${fbDay}', end: '', photos: [], links: [], notes: '', source: { kind: 'facebook', part: 'posts', day: '${fbDay}' }, posts: [{ id: 'op9', time: '${fbDay}T10:00:00', text: 'Two years ago' }] }); }, 'Add'); 1`);
+      await b.ev('__allmylifeOnThisDay.open(); 1');
       await pclick('[data-otd-open="o_realfb"]');
       await b.waitFor(`!document.querySelector('#daySheet').hidden`, 3000).catch(() => { throw new Error('the Facebook day from today did not open its day sheet'); });
       await b.ev(`(() => { const RD = Date; window.__realDate = RD; window.Date = class extends RD { constructor(...a) { if (a.length) super(...a); else super(RD.now() + 864e5); } static now() { return RD.now() + 864e5; } }; window.dispatchEvent(new Event('focus')); return 1; })()`);
@@ -2903,38 +2904,38 @@ async function onThisDayCheck() {
       expect(ok15b, `at midnight behind a day sheet, the highlight stayed on the old day: ${JSON.stringify(s15b)}`);
       await b.key('Escape');
       await b.ev(`(() => { const x = document.querySelector('[data-otd-close]'); if (x) x.click(); return 1; })()`);
-      await b.ev('__lifelineUndo.undo(); 1');
+      await b.ev('__allmylifeUndo.undo(); 1');
     }
     // 15c. A Play scope worked out before a change plays the day as the timeline has it after it.
-    await b.ev(`__lifelineOnThisDay.open('12-13', '${T0}'); 1`);
-    const p15 = await b.ev(`(() => { const f = __lifelineOnThisDay.scope(); const before = __lifelineOnThisDay.play({ filter: f }); __lifelineUndo.change((d) => { d.events.find((e) => e.id === 'o_keys').start = '2019-12-20'; }, 'Move'); const after = __lifelineOnThisDay.play({ filter: f }); __lifelineUndo.undo(); return { before: before.includes('o_keys'), after: after.includes('o_keys') }; })()`);
+    await b.ev(`__allmylifeOnThisDay.open('12-13', '${T0}'); 1`);
+    const p15 = await b.ev(`(() => { const f = __allmylifeOnThisDay.scope(); const before = __allmylifeOnThisDay.play({ filter: f }); __allmylifeUndo.change((d) => { d.events.find((e) => e.id === 'o_keys').start = '2019-12-20'; }, 'Move'); const after = __allmylifeOnThisDay.play({ filter: f }); __allmylifeUndo.undo(); return { before: before.includes('o_keys'), after: after.includes('o_keys') }; })()`);
     expect(p15.before && !p15.after, `a Play scope from before a change still plays the memory moved off the day: ${JSON.stringify(p15)}`);
-    await b.ev('__lifelineUndo.save()'); // the move and its undo are saved, or the reload below would ask "Leave this page?"
+    await b.ev('__allmylifeUndo.save()'); // the move and its undo are saved, or the reload below would ask "Leave this page?"
     await b.ev(`document.querySelector('[data-otd-close]').click(); 1`);
 
     // 16. A drag moves a memory's dates in place until it saves; one cancelled with Esc must not leave
     // On this day counting the dates it passed through (even when the timeline changed just before).
-    await b.ev(`localStorage.setItem('lifeline.view.v1', JSON.stringify({ start: Date.UTC(2019, 0, 1), end: Date.UTC(2022, 0, 1) })); 1`);
+    await b.ev(`localStorage.setItem('allmylife.view.v1', JSON.stringify({ start: Date.UTC(2019, 0, 1), end: Date.UTC(2022, 0, 1) })); 1`);
     await b.reload();
     await b.waitFor(`document.querySelector('#lanes [data-ev="o_keys"] .shape')`, 10000).catch(() => { throw new Error('"Got the keys" is not on the timeline'); });
     const before16 = ids(await find('12-13'));
-    const keep16 = await b.ev(`__lifelineUndo.data().updatedAt`);
-    await b.ev(`__lifelineUndo.data().updatedAt = 'n1-' + Date.now(); 1`); // as if an edit had just been saved
+    const keep16 = await b.ev(`__allmylifeUndo.data().updatedAt`);
+    await b.ev(`__allmylifeUndo.data().updatedAt = 'n1-' + Date.now(); 1`); // as if an edit had just been saved
     const kr = await b.ev(`(() => { const r = document.querySelector('#lanes [data-ev="o_keys"] .shape').getBoundingClientRect(); return { x: Math.round(r.left + Math.min(40, r.width / 2)), y: Math.round(r.top + r.height / 2) }; })()`);
     await b.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: kr.x, y: kr.y });
     await b.cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: kr.x, y: kr.y, button: 'left', buttons: 1, clickCount: 1 });
     for (let i = 1; i <= 10; i++) await b.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: kr.x + i * 25, y: kr.y, button: 'left', buttons: 1 });
     await new Promise((res) => setTimeout(res, 100));
-    const moving = await b.ev(`__lifelineUndo.data().events.find((e) => e.id === 'o_keys').start`);
+    const moving = await b.ev(`__allmylifeUndo.data().events.find((e) => e.id === 'o_keys').start`);
     await find('12-13'); // something asks On this day mid-drag
     await b.key('Escape');
     await b.cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: kr.x + 250, y: kr.y, button: 'left', buttons: 0, clickCount: 1 });
     await new Promise((res) => setTimeout(res, 200));
-    const back16 = await b.ev(`__lifelineUndo.data().events.find((e) => e.id === 'o_keys').start`);
+    const back16 = await b.ev(`__allmylifeUndo.data().events.find((e) => e.id === 'o_keys').start`);
     const after16 = ids(await find('12-13'));
     expect(moving !== '2019-12-13' && back16 === '2019-12-13', `the drag test did not move and put back "Got the keys" (${moving}, then ${back16})`);
     expect(JSON.stringify(after16) === JSON.stringify(before16), `after a drag cancelled with Esc, 13 December lists ${after16.join(', ')} instead of ${before16.join(', ')}`);
-    await b.ev(`__lifelineUndo.data().updatedAt = ${JSON.stringify(keep16)}; 1`);
+    await b.ev(`__allmylifeUndo.data().updatedAt = ${JSON.stringify(keep16)}; 1`);
   }, { tweak: otdSeed });
 
   // 16. Speed: a life of 36,000 made-up memories (with periods, short trips, imported days with posts,
@@ -2943,16 +2944,16 @@ async function onThisDayCheck() {
   await withDemo('onthisday-speed', async (b) => {
     const t = await b.ev(`(async () => {
       const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
-      __lifelineUndo.data().updatedAt = 'cold-' + Date.now(); // the index was built at start-up: time a fresh build
+      __allmylifeUndo.data().updatedAt = 'cold-' + Date.now(); // the index was built at start-up: time a fresh build
       const t0 = performance.now();
-      __lifelineOnThisDay.find('12-13', '2026-12-13');
+      __allmylifeOnThisDay.find('12-13', '2026-12-13');
       const first = performance.now() - t0;
       const t1 = performance.now();
-      for (let i = 0; i < 60; i++) __lifelineOnThisDay.find(String(1 + (i % 12)).padStart(2, '0') + '-' + String(1 + (i % 28)).padStart(2, '0'), '2026-12-13');
+      for (let i = 0; i < 60; i++) __allmylifeOnThisDay.find(String(1 + (i % 12)).padStart(2, '0') + '-' + String(1 + (i % 28)).padStart(2, '0'), '2026-12-13');
       const each = (performance.now() - t1) / 60;
       await frame();
       const t2 = performance.now();
-      __lifelineOnThisDay.open('12-13', '2026-12-13');
+      __allmylifeOnThisDay.open('12-13', '2026-12-13');
       await frame();
       const open = performance.now() - t2;
       // Real steps in the panel, as → does them (list, count, highlight, lens bar and the drawn frame).
@@ -2971,18 +2972,18 @@ async function onThisDayCheck() {
       const kept = document.querySelector('#overview').firstElementChild === strip && document.querySelectorAll('#overview .otd-tick').length > 0;
       const moved = ticks() !== ticks0;
       // Play with an "On this day" scope that carries no ids (the slow path that once froze).
-      __lifelineOnThisDay.open('12-13', '2026-12-13');
-      const dayIds = __lifelineOnThisDay.state().ids.slice().sort();
+      __allmylifeOnThisDay.open('12-13', '2026-12-13');
+      const dayIds = __allmylifeOnThisDay.state().ids.slice().sort();
       const t5 = performance.now();
-      const bare = __lifelineOnThisDay.play({ filter: { type: 'otd', id: '2026-12-13' } }).sort();
+      const bare = __allmylifeOnThisDay.play({ filter: { type: 'otd', id: '2026-12-13' } }).sort();
       const fallback = performance.now() - t5;
       const exact = JSON.stringify(bare) === JSON.stringify(dayIds);
       // Play these, then the panel moves to another day (as at midnight); Play's scope away and back.
-      __lifelineOnThisDay.open('12-13', '2026-12-13');
-      const n = __lifelineOnThisDay.state().count;
+      __allmylifeOnThisDay.open('12-13', '2026-12-13');
+      const n = __allmylifeOnThisDay.state().count;
       document.querySelector('#otdPanel [data-otd-play]').click();
       await frame();
-      __lifelineOnThisDay.open('12-14', '2026-12-13');
+      __allmylifeOnThisDay.open('12-14', '2026-12-13');
       await frame();
       const sel = () => document.querySelector('#player .pl-scope');
       const pick = (re) => { const s = sel(); s.value = [...s.options].find((o) => re.test(o.textContent)).value; s.dispatchEvent(new Event('change', { bubbles: true })); };
@@ -3063,7 +3064,7 @@ async function backupCheck() {
   const root = tmpDir('backup');
   const run = (dataDir, out, extraEnv = {}) => new Promise((resolve) => {
     const child = spawn(electronExe, [appPath, '--backup-to', out], {
-      env: { ...process.env, LIFELINE_TEST_QUIET: '1', LIFELINE_DATA_DIR: dataDir, ...extraEnv },
+      env: { ...process.env, ALLMYLIFE_TEST_QUIET: '1', ALLMYLIFE_DATA_DIR: dataDir, ...extraEnv },
       stdio: 'ignore',
       windowsHide: true,
     });
@@ -3078,7 +3079,7 @@ async function backupCheck() {
     fs.mkdirSync(path.join(data, 'photos'), { recursive: true });
     const demo = JSON.parse(fs.readFileSync(path.join(ROOT, 'demo/demo-timeline.json'), 'utf8'));
     demo.events[0].photos = [{ id: 'p1', file: 'keep01.jpg', thumb: 'keep01.thumb.jpg' }];
-    fs.writeFileSync(path.join(data, 'lifeline.json'), JSON.stringify(demo));
+    fs.writeFileSync(path.join(data, 'allmylife.json'), JSON.stringify(demo));
     for (const [n, size] of [['keep01.jpg', 4000], ['keep01.thumb.jpg', 300], ['gone01.jpg', 2000]]) fs.writeFileSync(path.join(data, 'photos', n), Buffer.alloc(size, n.length));
     const out = path.join(root, 'My backup.zip');
     const code = await run(data, out);
@@ -3087,9 +3088,9 @@ async function backupCheck() {
     const fromExe = zipEntries(fs.readFileSync(out));
     // The same folder through Settings → Back up now (GET /api/backup.zip).
     const port = 4793;
-    server = spawn(process.execPath, [path.join(ROOT, 'server.js')], { env: { ...process.env, LIFELINE_PORT: String(port), LIFELINE_DATA_DIR: data }, stdio: 'pipe', windowsHide: true });
+    server = spawn(process.execPath, [path.join(ROOT, 'server.js')], { env: { ...process.env, ALLMYLIFE_PORT: String(port), ALLMYLIFE_DATA_DIR: data }, stdio: 'pipe', windowsHide: true });
     await new Promise((resolve, reject) => {
-      server.stdout.on('data', (d) => String(d).includes('LifeLine is running') && resolve());
+      server.stdout.on('data', (d) => String(d).includes('AllMyLife is running') && resolve());
       server.on('exit', () => reject(new Error('server stopped')));
       setTimeout(() => reject(new Error('server did not start')), 8000);
     });
@@ -3097,7 +3098,7 @@ async function backupCheck() {
     expect(r.status === 200, `Back up now answered ${r.status}`);
     const fromMenu = zipEntries(r.buf);
     expect(fromExe.join('\n') === fromMenu.join('\n'), `--backup-to and Back up now differ:\n    exe:  ${fromExe.join(' | ')}\n    menu: ${fromMenu.join(' | ')}`);
-    expect(fromExe.some((e) => e.startsWith('lifeline.json ')) && fromExe.some((e) => e.startsWith('README.txt ')), `the backup lacks the timeline or its README: ${fromExe.join(' | ')}`);
+    expect(fromExe.some((e) => e.startsWith('allmylife.json ')) && fromExe.some((e) => e.startsWith('README.txt ')), `the backup lacks the timeline or its README: ${fromExe.join(' | ')}`);
     expect(fromExe.some((e) => e.startsWith('photos/keep01.jpg ')) && fromExe.some((e) => e.startsWith('photos/keep01.thumb.jpg ')), 'a photo in use is missing from the --backup-to file');
     expect(!fromExe.some((e) => e.includes('gone01')), 'a photo no memory uses went into the --backup-to file');
     // Nothing saved yet: exit code 2 and no file.
@@ -3109,8 +3110,8 @@ async function backupCheck() {
     // The chosen memories folder is gone (a USB drive unplugged): exit code 3.
     const gone = path.join(root, 'gone');
     fs.mkdirSync(path.join(gone, 'userdata'), { recursive: true });
-    fs.writeFileSync(path.join(gone, 'userdata', 'folder.json'), JSON.stringify({ dataDir: path.join(gone, 'USB drive', 'LifeLine') }));
-    const code3 = await run(path.join(gone, 'data'), path.join(root, 'gone.zip'), { LIFELINE_TEST_USE_CONFIG: '1' });
+    fs.writeFileSync(path.join(gone, 'userdata', 'folder.json'), JSON.stringify({ dataDir: path.join(gone, 'USB drive', 'AllMyLife') }));
+    const code3 = await run(path.join(gone, 'data'), path.join(root, 'gone.zip'), { ALLMYLIFE_TEST_USE_CONFIG: '1' });
     expect(code3 === 3 && !fs.existsSync(path.join(root, 'gone.zip')), `with the memories folder gone, --backup-to ended with ${code3}`);
   } finally {
     if (server) server.kill();
@@ -3153,21 +3154,21 @@ function scrubSeed(d) {
 }
 async function scrubCheck() {
   await withDemo('scrub', async (b, dir) => {
-    const st = () => b.ev('__lifelineScrub.state()');
-    const open = async (date) => { await b.ev(`__lifelineScrub.open(${JSON.stringify(date)}); 1`); return st(); };
-    await b.ev('__lifelineUndo.save()');
-    const steps0 = await b.ev('__lifelineUndo.steps().past');
-    const stamp0 = await b.ev('__lifelineUndo.data().updatedAt');
+    const st = () => b.ev('__allmylifeScrub.state()');
+    const open = async (date) => { await b.ev(`__allmylifeScrub.open(${JSON.stringify(date)}); 1`); return st(); };
+    await b.ev('__allmylifeUndo.save()');
+    const steps0 = await b.ev('__allmylifeUndo.steps().past');
+    const stamp0 = await b.ev('__allmylifeUndo.data().updatedAt');
 
     // 1. A real drag along the ruler scrubs: the line ends where the mouse let go, and the view stays put.
     const x2010 = (await open('2010-01-01')).x;
-    await b.ev('__lifelineScrub.close(); 1');
+    await b.ev('__allmylifeScrub.close(); 1');
     const r = await b.ev(`(() => { const a = document.querySelector('#axisWrap').getBoundingClientRect(); const t = document.querySelector('#timeline').getBoundingClientRect(); return { y: a.top + 20, x1: a.left + a.width * 0.35, x2: a.left + a.width * 0.6, tl: t.left }; })()`);
     await b.drag({ x: r.x1, y: r.y }, { x: r.x2, y: r.y });
     let s = await st();
     expect(s.open, 'dragging along the ruler did not open the scrubber');
     expect(Math.abs(s.x - (r.x2 - r.tl)) < 2, `the line sits at ${s.x}, not where the mouse let go (${r.x2 - r.tl})`);
-    expect(Math.abs((await b.ev(`(__lifelineScrub.to('2010-01-01'), __lifelineScrub.state().x)`)) - x2010) < 1, 'dragging along the ruler also moved the timeline');
+    expect(Math.abs((await b.ev(`(__allmylifeScrub.to('2010-01-01'), __allmylifeScrub.state().x)`)) - x2010) < 1, 'dragging along the ruler also moved the timeline');
     expect(!(await b.ev(`document.body.classList.contains('scrubbing')`)), 'the page still looks mid-scrub after letting go');
     // A quick flick: let go before the next frame, and the line still ends where the mouse let go.
     const flick = await b.ev(`(() => {
@@ -3176,7 +3177,7 @@ async function scrubCheck() {
       const x1 = ${r.x1};
       document.querySelector('#scrubKnob').dispatchEvent(new PointerEvent('pointerdown', { clientX: x0, clientY: k.top + k.height / 2, button: 0, buttons: 1, pointerType: 'mouse', bubbles: true }));
       window.dispatchEvent(new PointerEvent('pointerup', { clientX: x1, clientY: k.top + k.height / 2, button: 0, buttons: 0, pointerType: 'mouse', bubbles: true }));
-      return __lifelineScrub.state().x;
+      return __allmylifeScrub.state().x;
     })()`);
     expect(Math.abs(flick - (r.x1 - r.tl)) < 2, `after a quick flick the line sits at ${flick}, not where the mouse let go (${r.x1 - r.tl})`);
     const card = await b.ev(`(() => { const c = document.querySelector('#scrubCard').getBoundingClientRect(); const t = document.querySelector('#timeline').getBoundingClientRect(); return { l: c.left - t.left, r: c.right - t.left, w: t.width, top: c.top, bottom: c.bottom, h: innerHeight }; })()`);
@@ -3189,7 +3190,7 @@ async function scrubCheck() {
     expect(s.pick && ['sp2', 'sp3', 'sp4'].includes(s.pick.post) && s.pick.n === 3 && !s.pick.near, `March 2013 should pick one of its 3 posts with pictures: ${JSON.stringify(s.pick)}`);
     expect(await b.ev(`!!document.querySelector('#scrubCard .scrub-media img') && !!document.querySelector('#scrubCard .scrub-flag svg')`), 'the card shows no photo or no flag');
     const first = s.pick.post;
-    expect((await b.ev(`(__lifelineScrub.to('2013-03-28'), __lifelineScrub.state().pick.post)`)) === first, 'the post changed while staying in the same month');
+    expect((await b.ev(`(__allmylifeScrub.to('2013-03-28'), __allmylifeScrub.state().pick.post)`)) === first, 'the post changed while staying in the same month');
     await b.click('#scrubCard [data-scrub-next]');
     s = await st();
     expect(s.pick.post !== first && s.pick.n === 3, `Another post kept ${first}`);
@@ -3249,16 +3250,16 @@ async function scrubCheck() {
     await b.key('Escape');
 
     // 5. Read-only: nothing above saved or added an Undo step.
-    await b.ev('__lifelineUndo.save()');
-    expect((await b.ev('__lifelineUndo.steps().past')) === steps0 && (await b.ev('__lifelineUndo.data().updatedAt')) === stamp0, 'scrubbing saved the timeline or added an Undo step');
+    await b.ev('__allmylifeUndo.save()');
+    expect((await b.ev('__allmylifeUndo.steps().past')) === steps0 && (await b.ev('__allmylifeUndo.data().updatedAt')) === stamp0, 'scrubbing saved the timeline or added an Undo step');
 
     // Pictures of the card in each state (npm test -- --only scrub --shots <folder>), with made-up photos.
     if (SHOTS) {
       const jpg = path.join(__dirname, 'fixtures', 'facebook-html', 'your_activity_across_facebook', 'posts', 'media', 'Lagosweekend_k3J9aQ', '53400011_10150000000000101.jpg');
       fs.mkdirSync(path.join(dir, 'photos'), { recursive: true });
       for (const n of ['sph1', 'sph2', 'sph3', 'sph4', 'sph9', 'sv1']) fs.copyFileSync(jpg, path.join(dir, 'photos', `scrub${n}.thumb.jpg`));
-      const shotAt = async (name, date) => { await b.ev(`(__lifelineScrub.close(), __lifelineScrub.open(${JSON.stringify(date)}), 1)`); await b.ev('new Promise((r) => setTimeout(r, 300))'); await b.shot(path.join(SHOTS, `scrub-${name}.png`)); };
-      await b.ev(`(__lifelineUndo.change((d) => { d.settings.theme = 'dark'; }, 'Theme'), 1)`);
+      const shotAt = async (name, date) => { await b.ev(`(__allmylifeScrub.close(), __allmylifeScrub.open(${JSON.stringify(date)}), 1)`); await b.ev('new Promise((r) => setTimeout(r, 300))'); await b.shot(path.join(SHOTS, `scrub-${name}.png`)); };
+      await b.ev(`(__allmylifeUndo.change((d) => { d.settings.theme = 'dark'; }, 'Theme'), 1)`);
       await shotAt('01-photo', '2013-03-02');
       await shotAt('02-video', '2012-07-10');
       await shotAt('03-words', '2014-06-20');
@@ -3267,17 +3268,17 @@ async function scrubCheck() {
       await shotAt('06-visit', '2015-04-10');
       await shotAt('07-before-birth', '1990-01-20');
       await shotAt('08-flipped', '2025-06-01');
-      await b.ev(`(__lifelineUndo.change((d) => { d.settings.theme = 'light'; }, 'Theme'), 1)`);
+      await b.ev(`(__allmylifeUndo.change((d) => { d.settings.theme = 'light'; }, 'Theme'), 1)`);
       await shotAt('09-light', '2013-03-02');
       await b.setSize(900, 620);
       await shotAt('10-small', '2013-03-02');
       await b.setSize(1400, 900);
-      await b.ev('__lifelineScrub.close(); 1');
+      await b.ev('__allmylifeScrub.close(); 1');
     }
 
     // 6. Speed: 6,000 imported days; moving the line across months stays quick.
-    await b.ev(`__lifelineUndo.change((d) => { for (let i = 0; i < 6000; i++) { const t = new Date(Date.UTC(2009, 0, 1) + i * 86400000); const day = t.toISOString().slice(0, 10); d.events.push({ id: 'many' + i, layerId: 'l_ig', title: 'Day', start: day, end: '', photos: [{ id: 'm' + i, file: 'many' + (100000 + i) + '.jpg', thumb: 'many' + (100000 + i) + '.thumb.jpg', w: 4, h: 3 }], links: [], notes: '', source: { kind: 'instagram', part: 'posts', day }, posts: [{ id: 'p1', time: day + 'T10:00:00', text: 'Post ' + i, photos: ['m' + i] }] }); } }, 'Add many'); 1`);
-    const ms = await b.ev(`(() => { __lifelineScrub.open('2009-01-01'); const t0 = performance.now(); for (let i = 0; i < 120; i++) __lifelineScrub.to(new Date(Date.UTC(2009, i, 15)).toISOString().slice(0, 10)); return (performance.now() - t0) / 120; })()`);
+    await b.ev(`__allmylifeUndo.change((d) => { for (let i = 0; i < 6000; i++) { const t = new Date(Date.UTC(2009, 0, 1) + i * 86400000); const day = t.toISOString().slice(0, 10); d.events.push({ id: 'many' + i, layerId: 'l_ig', title: 'Day', start: day, end: '', photos: [{ id: 'm' + i, file: 'many' + (100000 + i) + '.jpg', thumb: 'many' + (100000 + i) + '.thumb.jpg', w: 4, h: 3 }], links: [], notes: '', source: { kind: 'instagram', part: 'posts', day }, posts: [{ id: 'p1', time: day + 'T10:00:00', text: 'Post ' + i, photos: ['m' + i] }] }); } }, 'Add many'); 1`);
+    const ms = await b.ev(`(() => { __allmylifeScrub.open('2009-01-01'); const t0 = performance.now(); for (let i = 0; i < 120; i++) __allmylifeScrub.to(new Date(Date.UTC(2009, i, 15)).toISOString().slice(0, 10)); return (performance.now() - t0) / 120; })()`);
     expect(ms < 15, `moving the line to a new month took ${ms.toFixed(1)} ms with 6,000 imported days`);
   }, { tweak: scrubSeed, allowErrors: false });
 }

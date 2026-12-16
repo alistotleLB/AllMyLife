@@ -1,10 +1,10 @@
 'use strict';
 /*
- * LifeLine's own small log of problems, <userData>/lifeline-log.txt, and a watch on the main process.
+ * AllMyLife's own small log of problems, <userData>/allmylife-log.txt, and a watch on the main process.
  *
  * The log never holds personal content: no post words, names, file names or paths from a backup.
  * Only what happened, when, the import's step and file number, and how much memory each part used.
- * It is kept small: past LOG_MAX it moves to lifeline-log.old.txt (one older file is kept).
+ * It is kept small: past LOG_MAX it moves to allmylife-log.old.txt (one older file is kept).
  *
  * The watch is a worker thread. The main process sends it a heartbeat every second; when the
  * heartbeats stop for STALL_MS (the main process is stuck, so the window turns white and "Not
@@ -14,8 +14,8 @@
 const fs = require('fs');
 const path = require('path');
 
-const LOG_NAME = 'lifeline-log.txt';
-const OLD_NAME = 'lifeline-log.old.txt';
+const LOG_NAME = 'allmylife-log.txt';
+const OLD_NAME = 'allmylife-log.old.txt';
 const LOG_MAX = 256 * 1024;
 const STALL_MS = 5000;
 
@@ -31,7 +31,7 @@ function appendLine(file, text, max = LOG_MAX) {
     fs.appendFileSync(file, `${new Date().toISOString()}  ${oneLine(text)}\n`);
     return true;
   } catch {
-    return false; // a log that can't be written never stops LifeLine
+    return false; // a log that can't be written never stops AllMyLife
   }
 }
 

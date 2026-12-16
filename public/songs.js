@@ -1,7 +1,7 @@
-/* LifeLine: songs in memories (window.LLSongs).
- * Searches Apple's free song search through LifeLine's own server (/api/songs/search), folds the same
+/* AllMyLife: songs in memories (window.LLSongs).
+ * Searches Apple's free song search through AllMyLife's own server (/api/songs/search), folds the same
  * song on several albums into one result with its other versions, and turns a picked version into what
- * a memory saves: LifeLine's own facts (title, artist, album, year, length, kind) and a list of IDs.
+ * a memory saves: AllMyLife's own facts (title, artist, album, year, length, kind) and a list of IDs.
  * Apple's ID is only one of them; the ISRC and MusicBrainz ID are looked up later (/api/songs/ids), so
  * a YouTube or Spotify player can find the same song one day without changing saved songs.
  * Covers come from Apple and are shown while online only: the address is kept, the picture never copied.
@@ -53,7 +53,7 @@
         if (signal && signal.aborted) throw new DOMException('Stopped', 'AbortError');
       }
       if (res.status === 429) {
-        // Many searches in a short time: LifeLine's own limit, kept under Apple's. Wait for room twice,
+        // Many searches in a short time: AllMyLife's own limit, kept under Apple's. Wait for room twice,
         // then say so (it's not Apple being busy, and trying again sooner wouldn't help).
         if (slow >= 2) throw fail('slow');
         const ms = Math.min(61000, Math.max(500, Number(data && data.retryIn) || 5000));
@@ -173,7 +173,7 @@
     return out.sort((a, b) => a.rank - b.rank).slice(0, 8);
   }
 
-  // What a memory keeps for a picked version (app.js adds the LifeLine id).
+  // What a memory keeps for a picked version (app.js adds the AllMyLife id).
   function record(v, g) {
     const r = {
       title: (g ? g.title : v.title).slice(0, 200),

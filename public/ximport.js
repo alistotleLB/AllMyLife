@@ -1,5 +1,5 @@
 /*
- * LifeLine: the X (Twitter) archive reader (window.LLX).
+ * AllMyLife: the X (Twitter) archive reader (window.LLX).
  *
  * Turns an unzipped "Download an archive of your data" folder from X into the same records as the
  * Facebook reader (fbimport.js, see docs/plans/facebook-import-spec.md, section 2.3), so the import

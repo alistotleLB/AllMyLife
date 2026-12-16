@@ -7,7 +7,7 @@
  *   npx electron tools/stress-import.cjs --backup <made-up backup folder> --work <temp folder>
  *        [--minimize-at <s> --minimize-for <s>] [--hide-at <s> --hide-for <s>] [--limit <s>]
  *
- * The memories go to <work>/data (LIFELINE_DATA_DIR), never to your own. The folder is handed to the
+ * The memories go to <work>/data (ALLMYLIFE_DATA_DIR), never to your own. The folder is handed to the
  * import screen's folder input through the DevTools protocol, so the page gets real File objects,
  * as when you pick the folder yourself. Writes <work>/stress-log.jsonl and prints a summary.
  */
@@ -43,13 +43,13 @@ if (!fs.existsSync(BACKUP) || !WORK) {
 const DATA = path.join(WORK, 'data');
 fs.rmSync(WORK, { recursive: true, force: true });
 fs.mkdirSync(DATA, { recursive: true });
-fs.writeFileSync(path.join(DATA, 'lifeline.json'), JSON.stringify({
-  app: 'LifeLine', version: 2, updatedAt: 'seed',
+fs.writeFileSync(path.join(DATA, 'allmylife.json'), JSON.stringify({
+  app: 'AllMyLife', version: 2, updatedAt: 'seed',
   settings: { name: 'Sample', birth: '1985-06-01', theme: 'auto', tourDone: true, seenVersion: require('../package.json').version },
   layers: [{ id: 'l1', name: 'Events', icon: '⭐', glyph: 'star', color: '#e2a614', kind: 'moment' }],
   events: [{ id: 'e1', layerId: 'l1', title: 'Seed memory', start: '2010-01-05' }],
 }));
-process.env.LIFELINE_DATA_DIR = DATA;
+process.env.ALLMYLIFE_DATA_DIR = DATA;
 
 const LOG = path.join(WORK, 'stress-log.jsonl');
 const t0 = Date.now();
@@ -95,7 +95,7 @@ function sample(win) {
     pinging = true;
     const at = Date.now();
     win.webContents
-      .executeJavaScript('(() => { const s = window.__lifelineImport ? __lifelineImport.state() : {}; const f = window.__lifelineImportScreen ? __lifelineImportScreen.state() : {}; let heap = 0; try { heap = Math.round(performance.memory.usedJSHeapSize / 1048576); } catch {} return { ...s, step: f.step, state: f.state, heapMB: heap, events: window.__lifelineUndo ? __lifelineUndo.data().events.length : 0, seen: document.visibilityState }; })()', true)
+      .executeJavaScript('(() => { const s = window.__allmylifeImport ? __allmylifeImport.state() : {}; const f = window.__allmylifeImportScreen ? __allmylifeImportScreen.state() : {}; let heap = 0; try { heap = Math.round(performance.memory.usedJSHeapSize / 1048576); } catch {} return { ...s, step: f.step, state: f.state, heapMB: heap, events: window.__allmylifeUndo ? __allmylifeUndo.data().events.length : 0, seen: document.visibilityState }; })()', true)
       .then((s) => {
         last = s;
         pingMs = Date.now() - at;
@@ -117,7 +117,7 @@ async function drive(win) {
   };
   if (NO_THROTTLE) win.webContents.setBackgroundThrottling(false);
   setInterval(() => sample(win), 1000);
-  await waitFor('!!window.__lifelineImportScreen && !!document.querySelector("#menuBtn")', 30000, 'the app');
+  await waitFor('!!window.__allmylifeImportScreen && !!document.querySelector("#menuBtn")', 30000, 'the app');
   await js(`document.querySelector('#menuBtn').click(); document.querySelector('#menu [data-act="social"]').click(); true`);
   await waitFor(`!document.querySelector('#fbDrawer').hidden`, 5000, 'the import drawer');
   // The folder, as the folder picker hands it over.
@@ -129,7 +129,7 @@ async function drive(win) {
   await dbg.sendCommand('DOM.setFileInputFiles', { nodeId, files: [BACKUP] });
   dbg.detach();
   note('folder-picked');
-  await waitFor(`!!document.querySelector('#fbiGo') && !document.querySelector('#fbiGo').disabled && __lifelineImportScreen.state().step === 'choose'`, 15 * 60000, 'the choose step');
+  await waitFor(`!!document.querySelector('#fbiGo') && !document.querySelector('#fbiGo').disabled && __allmylifeImportScreen.state().step === 'choose'`, 15 * 60000, 'the choose step');
   note('read', { seconds: Math.round((Date.now() - tPick) / 1000) });
   await new Promise((r) => setTimeout(r, 1500)); // the dry run's count
   const tGo = Date.now();

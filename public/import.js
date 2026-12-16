@@ -1,4 +1,4 @@
-/* LifeLine — bringing a Facebook, Instagram or X backup into the timeline: window.LLImport.
+/* AllMyLife — bringing a Facebook, Instagram or X backup into the timeline: window.LLImport.
  * A reader (fbimport.js, window.LLFacebook; igimport.js, window.LLInstagram; ximport.js, window.LLX) turns a backup into the
  * same records; this file chooses what to
  * bring in (filter, plan), copies the pictures and videos (copy) and builds the memories (build).
@@ -46,7 +46,7 @@
   // still read (the style tile's imported layer). X's: a slate, its own black softened so the
   // layer's beads still read on the dark theme. Shared layers take Facebook's.
   const LAYER_COLORS = { facebook: { posts: '#5468c4', media: '#1d7f97' }, instagram: { posts: '#b5386e', media: '#a35a0c' }, x: { posts: '#4a5a6e', media: '#5b6b3a' } };
-  // A platform LifeLine knows: its own key only, so a hand-made file's kind "constructor" or
+  // A platform AllMyLife knows: its own key only, so a hand-made file's kind "constructor" or
   // "toString" is no platform.
   const isPlatform = (kind) => typeof kind === 'string' && Object.hasOwn(PLATFORMS, kind);
   const platform = (kind) => (isPlatform(kind) ? PLATFORMS[kind] : PLATFORMS.facebook);
@@ -130,15 +130,15 @@
     for (const [p, v] of Object.entries(obj || {})) map.set(slash(p), v instanceof Blob ? v : new Blob([String(v)]));
     return fromMap(String(name || 'memory'), map);
   }
-  // The read-only test folder the server offers when run with LIFELINE_IMPORT_DIR (never in the desktop app).
+  // The read-only test folder the server offers when run with ALLMYLIFE_IMPORT_DIR (never in the desktop app).
   async function devSource() {
     let r;
     try {
       r = await fetch('api/import-src/list', { cache: 'no-store' });
     } catch {
-      throw new Error('LifeLine’s black window seems to be closed.');
+      throw new Error('AllMyLife’s black window seems to be closed.');
     }
-    if (r.status === 404) throw new Error('There is no test backup folder: start LifeLine with “node server.js” and LIFELINE_IMPORT_DIR set to the folder.');
+    if (r.status === 404) throw new Error('There is no test backup folder: start AllMyLife with “node server.js” and ALLMYLIFE_IMPORT_DIR set to the folder.');
     if (!r.ok) throw new Error(`The test backup folder couldn’t be listed (error ${r.status}).`);
     const raw = await r.json();
     const listed = (Array.isArray(raw) ? raw : []).filter((x) => x && typeof x.p === 'string').map((x) => ({ path: x.p, size: Number(x.s) || 0 }));
@@ -250,7 +250,7 @@
       v.src = url;
       let how = await loaded;
       if (how === 'timeout' && document.hidden) {
-        // Hidden: wait until LifeLine is looked at again, then load it once more.
+        // Hidden: wait until AllMyLife is looked at again, then load it once more.
         await whenVisible(signal);
         if (signal && signal.aborted) return { failed: true };
         loaded = wait('loadeddata', 8000);
@@ -410,7 +410,7 @@
   // What the timeline already holds: posts by key, this platform's pictures (on any of its days), and
   // each day's home memory by slot (homeSlot); and what you removed from imported days (the file's
   // removedImports), never brought back.
-  // version: this LifeLine's version. Files an import couldn't use (failed) are skipped only when that
+  // version: this AllMyLife's version. Files an import couldn't use (failed) are skipped only when that
   // list was written by the same version: after an update they are tried again, as the new version
   // may read or play what the old one couldn't.
   // kind: the platform being imported; only its own days are homes for what comes in.
@@ -557,7 +557,7 @@
       if (o.signal && o.signal.aborted) out.cancelled = true;
       return out.cancelled || !!out.stop;
     };
-    // 503: the memories folder is being moved. 507: the disk is full. 0: LifeLine's server didn't
+    // 503: the memories folder is being moved. 507: the disk is full. 0: AllMyLife's server didn't
     // answer at all. Each stops everything, before any memory is made.
     const stopFor = (status) => {
       if (status === 503) out.stop = 'moving';
@@ -621,13 +621,13 @@
         const s = raw ? await sniff(raw) : { kind: null };
         if (s.kind === 'video') await storeVideo(m, raw, s, at);
         else if (s.kind !== 'photo') {
-          // Nothing LifeLine can show. A video in another container (FLV…) counts as "can't be played".
+          // Nothing AllMyLife can show. A video in another container (FLV…) counts as "can't be played".
           // A file gone since the backup was read is a failure, but isn't remembered.
           if (raw && m.type === 'video') out.videos.unplayable++;
           else out[kind].failed++;
           if (raw) out.never.push(m.key);
         } else if (o.photos) {
-          // Too big for LifeLine: skipped before it is read into memory to be hashed.
+          // Too big for AllMyLife: skipped before it is read into memory to be hashed.
           if (raw.size > MAX_PHOTO) {
             out.photos.failed++;
             out.never.push(m.key);
@@ -770,7 +770,7 @@
   const defaultName = (kind, part, mode) => (mode === 'one' ? SHARED_LAYERS.all : mode === 'shared' ? SHARED_LAYERS[part] : platform(kind).layers[part]);
   // An imported layer says what it was made for: layer.from = '<platform>:<part>', 'shared:<part>' or,
   // for the one layer, 'shared:all' (added in 1.10.0; layers from older files, or saved by an older
-  // LifeLine, have none).
+  // AllMyLife, have none).
   const markOf = (kind, part, mode) => {
     const m = modeOf(mode);
     return m === 'one' ? 'shared:all' : `${m === 'shared' ? 'shared' : kindOf(kind)}:${part}`;
@@ -1339,7 +1339,7 @@
     const l = (p.links || [])[0];
     return l ? String(l.label || l.url || '').slice(0, 200) : '';
   };
-  // The day's words, kept in notes so search and older LifeLines still have them.
+  // The day's words, kept in notes so search and older versions of the app still have them.
   function mirror(ev) {
     if (isPostsDay(ev)) {
       return [...(ev.posts || [])].sort(byTime).map((p) => String(p.text || '').trim() || firstLink(p) || String(p.title || '').trim()).filter(Boolean).join('\n\n');

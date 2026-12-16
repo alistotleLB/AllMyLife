@@ -37,14 +37,14 @@ async function main() {
   fs.mkdirSync(OUT, { recursive: true });
   PORT = await freePort();
   DEBUG_PORT = await freePort();
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lifeline-shots-'));
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'allmylife-shots-'));
   const server = guard(spawn(process.execPath, [path.join(ROOT, 'server.js')], {
     // The made-up Facebook backup (Maya Okafor) is the import source for the day sheet screens.
-    env: { ...process.env, LIFELINE_PORT: String(PORT), LIFELINE_DATA_DIR: dataDir, LIFELINE_IMPORT_DIR: path.join(ROOT, 'tests', 'fixtures', 'facebook-html') },
+    env: { ...process.env, ALLMYLIFE_PORT: String(PORT), ALLMYLIFE_DATA_DIR: dataDir, ALLMYLIFE_IMPORT_DIR: path.join(ROOT, 'tests', 'fixtures', 'facebook-html') },
     stdio: 'ignore',
     windowsHide: true,
   }));
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'lifeline-edge-'));
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'allmylife-edge-'));
   const edge = launch(['--headless=new', '--disable-gpu', '--hide-scrollbars', '--mute-audio', '--no-first-run', `--user-data-dir=${profile}`, `--remote-debugging-port=${DEBUG_PORT}`, `--window-size=${W},${H}`, 'about:blank']);
   try {
     await sleep(1500);
@@ -85,7 +85,7 @@ async function main() {
       // Fresh copy of the demo life for every shot.
       await fetch(`http://127.0.0.1:${PORT}/api/data`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json', Host: `localhost:${PORT}`, 'x-lifeline-force': '1' },
+        headers: { 'Content-Type': 'application/json', Host: `localhost:${PORT}`, 'x-allmylife-force': '1' },
         body: fs.readFileSync(path.join(ROOT, 'demo', 'demo-timeline.json')),
       });
       await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: shot.dark ? 'dark' : 'light' }] });

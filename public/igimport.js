@@ -1,5 +1,5 @@
 /*
- * LifeLine: the Instagram backup reader (window.LLInstagram).
+ * AllMyLife: the Instagram backup reader (window.LLInstagram).
  *
  * Turns an unzipped "Download your information" export from Instagram into the same records as the
  * Facebook reader (fbimport.js, see docs/plans/facebook-import-spec.md, section 2.3), so the import
@@ -280,7 +280,7 @@
   }
   function readHtmlPage(text) {
     if (!/<\/html>\s*$/i.test(text)) return { unreadable: true };
-    // A <base> would point the page's addresses elsewhere (and LifeLine's security policy refuses it).
+    // A <base> would point the page's addresses elsewhere (and AllMyLife's security policy refuses it).
     const doc = new DOMParser().parseFromString(text.replace(/<base\b[^>]*>/gi, ''), 'text/html');
     const box = findContainer(doc);
     const entries = [];

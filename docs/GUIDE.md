@@ -1,33 +1,33 @@
-# LifeLine user guide
+# AllMyLife user guide
 
-Everything LifeLine can do, and how. New here? Start with the [quick start](../README.md#quick-start).
+Everything AllMyLife can do, and how. New here? Start with the [quick start](../README.md#quick-start).
 
 ## Saving is automatic
 
 There is no Save button. Every change — each word you type, each photo, each color — is saved to disk within a fraction of a second. The **Saved ✓** badge at the top shows it; if something goes wrong it turns red and keeps retrying.
 
-Every change can be undone: **Ctrl + Z** goes back step by step, **Ctrl + Y** goes forward again. Undo still works after you close LifeLine and open it again, and the memory it changed comes into view and glows for a moment.
+Every change can be undone: **Ctrl + Z** goes back step by step, **Ctrl + Y** goes forward again. Undo still works after you close AllMyLife and open it again, and the memory it changed comes into view and glows for a moment.
 
 ## Where your memories are saved
 
-**⋯ → Settings** shows the folder under "Where your memories are saved". In the Windows app it starts as `%APPDATA%\LifeLine\data`. There, **Show in File Explorer** opens it, and **Change folder…** moves everything to a folder you pick:
+**⋯ → Settings** shows the folder under "Where your memories are saved". In the Windows app it starts as `%APPDATA%\AllMyLife\data`. There, **Show in File Explorer** opens it, and **Change folder…** moves everything to a folder you pick:
 
-- LifeLine copies the timeline, photos and backups, checks every file, and then restarts on the new folder. The old folder keeps its copy until you delete it.
-- If you pick a folder that already has other things in it (like Documents), LifeLine makes a `LifeLine` folder inside it.
-- If the folder already has a LifeLine timeline, you choose: open that timeline, or replace it with yours. The replaced one is kept in that folder's `backups`.
-- If the folder can't be found when LifeLine starts (a USB drive unplugged, a folder renamed), LifeLine says so and offers **Try again**, **Find the folder…** or **Use the standard folder**. It never starts an empty timeline there.
+- AllMyLife copies the timeline, photos and backups, checks every file, and then restarts on the new folder. The old folder keeps its copy until you delete it.
+- If you pick a folder that already has other things in it (like Documents), AllMyLife makes a `AllMyLife` folder inside it.
+- If the folder already has an AllMyLife timeline, you choose: open that timeline, or replace it with yours. The replaced one is kept in that folder's `backups`.
+- If the folder can't be found when AllMyLife starts (a USB drive unplugged, a folder renamed), AllMyLife says so and offers **Try again**, **Find the folder…** or **Use the standard folder**. It never starts an empty timeline there.
 
 The browser version uses the `data` folder next to `server.js`. In both:
 
-- `data/lifeline.json` — your whole timeline.
+- `data/allmylife.json` — your whole timeline.
 - `data/photos/` — your photos (the originals, plus small thumbnails).
-- `data/backups/` — a copy of the timeline for each day you use LifeLine (the last 30 days).
+- `data/backups/` — a copy of the timeline for each day you use AllMyLife (the last 30 days).
 
 Everything stays on this computer. The server only accepts connections from this machine.
 
 **To back up everything, use ⋯ → Settings → Back up now.** It downloads one `.zip` file with your timeline and all your photos. **Settings → Restore from backup…** puts it all back (on this computer or a new one). Copying the whole `data` folder works too.
 
-> If you open `public/index.html` directly instead of using `Start LifeLine.cmd`, memories are saved inside that browser only, and photos and the map can’t be used.
+> If you open `public/index.html` directly instead of using `Start AllMyLife.cmd`, memories are saved inside that browser only, and photos and the map can’t be used.
 
 ## Every action, in one table
 
@@ -42,7 +42,7 @@ Everything stays on this computer. The server only accepts connections from this
 | Change when something started or ended | Drag either end of its bar. Drag the end up to today to make it "still going on" |
 | Pick several memories | **Shift + click** them, or **Shift + drag** a box around them. Change them together from the bar at the bottom, or drag one to move them all |
 | Undo / redo | **Ctrl + Z** / **Ctrl + Y** — any change, many steps back |
-| Add photos to a memory | In its form: **+ Add photos**, drag pictures onto the form, or paste one. If the memory has no date yet, LifeLine offers the day the photo was taken |
+| Add photos to a memory | In its form: **+ Add photos**, drag pictures onto the form, or paste one. If the memory has no date yet, AllMyLife offers the day the photo was taken |
 | Add a batch of photos to the timeline | Drop them on the timeline, or **⋯ → Add photos to the timeline…**. Each lands on the day it was taken; photos taken close together become one memory, named after the place if the phone recorded it |
 | Choose a memory's thumbnail | Click ★ on one of its photos |
 | Say who was there | **People** in a memory's form. Click a person (on a memory, or under **People** in the bar under the timeline) to light up everything you shared |

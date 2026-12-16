@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /*
- * Songs in memories: Apple's song search through LifeLine's server, the one search box in the memory form,
+ * Songs in memories: Apple's song search through AllMyLife's server, the one search box in the memory form,
  * Undo, saving and reopening, the card, the music note on the timeline, Your library, and the quiet ISRC
- * lookup. Never goes online: a local stub stands in for Apple and MusicBrainz (LIFELINE_SONGS_API), and
+ * lookup. Never goes online: a local stub stands in for Apple and MusicBrainz (ALLMYLIFE_SONGS_API), and
  * Apple's covers are blocked in the test browser.
  *
  *   node tests/songs.cjs                 or   npm test -- --only songs
@@ -126,12 +126,12 @@ function logic() {
 
 // ── Part 2, the server: limits, the stub address, and who may ask ───────
 async function serverLimits(api) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lifeline-test-songs-srv-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'allmylife-test-songs-srv-'));
   const port = 4799;
-  const child = spawn(process.execPath, [path.join(ROOT, 'server.js')], { env: { ...process.env, LIFELINE_PORT: String(port), LIFELINE_DATA_DIR: dir, LIFELINE_SONGS_API: api.url, LIFELINE_SONGS_PER_MINUTE: '3' }, stdio: 'pipe', windowsHide: true });
+  const child = spawn(process.execPath, [path.join(ROOT, 'server.js')], { env: { ...process.env, ALLMYLIFE_PORT: String(port), ALLMYLIFE_DATA_DIR: dir, ALLMYLIFE_SONGS_API: api.url, ALLMYLIFE_SONGS_PER_MINUTE: '3' }, stdio: 'pipe', windowsHide: true });
   try {
     await new Promise((resolve, reject) => {
-      child.stdout.on('data', (d) => String(d).includes('LifeLine is running') && resolve());
+      child.stdout.on('data', (d) => String(d).includes('AllMyLife is running') && resolve());
       child.on('exit', () => reject(new Error('the songs test server stopped')));
       setTimeout(() => reject(new Error('the songs test server did not start')), 8000);
     });
@@ -163,11 +163,11 @@ async function serverLimits(api) {
     const asked = api.state.terms.length;
     await get('/api/songs/search?term=paper');
     expect(api.state.terms.length === asked, 'a search over the limit still reached Apple');
-    // MusicBrainz: the ISRC through the stub, with LifeLine's own User-Agent; busy is passed on.
+    // MusicBrainz: the ISRC through the stub, with AllMyLife's own User-Agent; busy is passed on.
     r = await get(`/api/songs/ids?title=Paper%20Lanterns&artist=The%20Harbour%20Lights&album=Low%20Tide&length=241000`);
     expect(r.status === 200 && r.json.isrc === ISRC && r.json.musicbrainz === MBID, `the ISRC lookup answered ${r.status} ${r.body}`);
     expect(/dur:\[238000 TO 244000\] AND isrc:\*$/.test(api.state.mbQueries[0] || ''), `MusicBrainz was asked ${api.state.mbQueries[0]}`);
-    expect(api.state.mb.every((ua) => ua.startsWith(`LifeLine/${VERSION} (`)), `MusicBrainz was asked without LifeLine's User-Agent: ${api.state.mb[0]}`);
+    expect(api.state.mb.every((ua) => ua.startsWith(`AllMyLife/${VERSION} (`)), `MusicBrainz was asked without AllMyLife's User-Agent: ${api.state.mb[0]}`);
     api.state.mbBusy = 2; // "busy, try again in a second" twice: the server waits and asks again
     r = await get(`/api/songs/ids?title=Paper%20Lanterns&artist=The%20Harbour%20Lights&length=241000`);
     expect(r.status === 200 && r.json.isrc === ISRC, `MusicBrainz busy twice, then free, answered ${r.status} ${r.body}`);
@@ -195,8 +195,8 @@ async function serverLimits(api) {
 // ── Part 3, the app ─────────────────────────────────────────────────────
 async function app(api, shots) {
   const browser = require('./browser.cjs');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lifeline-test-songs-'));
-  // The demo life as an older file, plus fields a newer LifeLine might write: they must survive a save.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'allmylife-test-songs-'));
+  // The demo life as an older file, plus fields a newer AllMyLife might write: they must survive a save.
   const demo = JSON.parse(fs.readFileSync(path.join(ROOT, 'demo/demo-timeline.json'), 'utf8'));
   demo.settings = { ...demo.settings, tourDone: true, seenVersion: VERSION, futureSetting: 'on' };
   demo.futureList = [{ a: 1 }];
@@ -206,8 +206,8 @@ async function app(api, shots) {
   // Keys that could reach JavaScript's object prototype, at the top, in the settings and on a memory.
   const BAD = '"__proto__":{"polluted":true},"constructor":{"polluted":true},"prototype":{"polluted":true},';
   ordinary.marker = 'ordinary';
-  fs.writeFileSync(path.join(dir, 'lifeline.json'), JSON.stringify(demo).replace(/^\{/, `{${BAD}`).replace('"settings":{', `"settings":{${BAD}`).replace('"marker":"ordinary"', `${BAD}"marker":"ordinary"`));
-  const saved = () => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'lifeline.json'), 'utf8')); } catch { return null; } };
+  fs.writeFileSync(path.join(dir, 'allmylife.json'), JSON.stringify(demo).replace(/^\{/, `{${BAD}`).replace('"settings":{', `"settings":{${BAD}`).replace('"marker":"ordinary"', `${BAD}"marker":"ordinary"`));
+  const saved = () => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'allmylife.json'), 'utf8')); } catch { return null; } };
   async function waitSaved(test, what, ms = 8000) {
     const end = Date.now() + ms;
     while (Date.now() < end) {
@@ -217,14 +217,14 @@ async function app(api, shots) {
     }
     throw new Error(`the saved file never showed: ${what}`);
   }
-  const b = await browser.open({ dataDir: dir, width: 1400, height: 900, env: { LIFELINE_SONGS_API: api.url } });
+  const b = await browser.open({ dataDir: dir, width: 1400, height: 900, env: { ALLMYLIFE_SONGS_API: api.url } });
   try {
     await b.cdp('Network.enable');
     await b.cdp('Network.setBlockedURLs', { urls: ['*mzstatic.com*', '*apple.com*', '*musicbrainz.org*'] }); // never online
-    await b.waitFor(`window.__lifelineUndo && window.LLSongs && document.querySelectorAll('#lanes [data-ev]').length > 5`, 10000).catch(() => { throw new Error('the timeline did not draw'); });
+    await b.waitFor(`window.__allmylifeUndo && window.LLSongs && document.querySelectorAll('#lanes [data-ev]').length > 5`, 10000).catch(() => { throw new Error('the timeline did not draw'); });
     await sleep(300);
     // A bar on screen to put songs on.
-    const target = await b.ev(`(() => { const w = document.querySelector('#lanesWrap').getBoundingClientRect(); const D = __lifelineUndo.data(); for (const e of D.events) { const lay = D.layers.find((l) => l.id === e.layerId); if (!e.end || e.ongoing || !lay || lay.places === 'country') continue; const el = document.querySelector('#lanes [data-ev="' + CSS.escape(e.id) + '"] .shape'); if (!el) continue; const r = el.getBoundingClientRect(); if (r.width > 60 && r.left > w.left + 200 && r.right < w.right - 200 && r.top > w.top + 4 && r.bottom < w.bottom - 4) return { id: e.id, title: e.title, x: r.left + r.width / 2, y: r.top + r.height / 2 }; } return null; })()`);
+    const target = await b.ev(`(() => { const w = document.querySelector('#lanesWrap').getBoundingClientRect(); const D = __allmylifeUndo.data(); for (const e of D.events) { const lay = D.layers.find((l) => l.id === e.layerId); if (!e.end || e.ongoing || !lay || lay.places === 'country') continue; const el = document.querySelector('#lanes [data-ev="' + CSS.escape(e.id) + '"] .shape'); if (!el) continue; const r = el.getBoundingClientRect(); if (r.width > 60 && r.left > w.left + 200 && r.right < w.right - 200 && r.top > w.top + 4 && r.bottom < w.bottom - 4) return { id: e.id, title: e.title, x: r.left + r.width / 2, y: r.top + r.height / 2 }; } return null; })()`);
     expect(target, 'no memory bar on screen to add songs to');
     const openForm = async () => {
       await b.ev(`(() => { const p = document.querySelector('#popover'); if (!p.hidden) document.querySelector('#popover [data-close]').click(); return 1; })()`);
@@ -278,7 +278,7 @@ async function app(api, shots) {
     let d = await waitSaved((x) => (x.events.find((e) => e.id === target.id) || {}).songs, 'the song on the memory');
     let song = d.songs.find((s) => s.id === d.events.find((e) => e.id === target.id).songs[0]);
     expect(song && song.title === 'Paper Lanterns' && song.artist === 'The Harbour Lights' && song.album === 'Low Tide' && song.year === '2009' && song.length === 241000 && song.kind === 'Studio' && song.ids.apple === '1001' && /mzstatic/.test(song.cover) && /music\.apple\.com/.test(song.link), `the saved song is ${JSON.stringify(song)}`);
-    expect(await b.ev(`__lifelineUndo.labels().slice(-1)[0]`) === `Add “Paper Lanterns” to “${target.title.length > 40 ? `${target.title.slice(0, 39)}…` : target.title}”`, `the Undo step is called "${await b.ev(`__lifelineUndo.labels().slice(-1)[0]`)}"`);
+    expect(await b.ev(`__allmylifeUndo.labels().slice(-1)[0]`) === `Add “Paper Lanterns” to “${target.title.length > 40 ? `${target.title.slice(0, 39)}…` : target.title}”`, `the Undo step is called "${await b.ev(`__allmylifeUndo.labels().slice(-1)[0]`)}"`);
     // Its row now says Added when searched again, and adding it again does nothing.
     await search('paper');
     await b.waitFor(`document.querySelectorAll('[data-media-results] .song-row').length === 3`, 4000);
@@ -306,7 +306,7 @@ async function app(api, shots) {
     expect(song.ids.musicbrainz === MBID && /^\d{4}-\d\d-\d\d$/.test(song.idsChecked), `the looked-up IDs are ${JSON.stringify(song.ids)}`);
 
     // 4. Remove, with Undo in the message; the form comes back with the song.
-    const steps = await b.ev(`__lifelineUndo.labels().length`);
+    const steps = await b.ev(`__allmylifeUndo.labels().length`);
     await tap('[data-media-list] [data-song-remove="1"]');
     await b.waitFor(`document.querySelectorAll('[data-media-list] .song').length === 1`, 3000);
     d = await waitSaved((x) => x.events.find((e) => e.id === target.id).songs.length === 1 && !x.songs.some((s) => s.artist === 'Mira Sol'), 'the removed song gone');
@@ -314,7 +314,7 @@ async function app(api, shots) {
     await b.click('#toast button');
     await b.waitFor(`document.querySelectorAll('#popover [data-media-list] .song').length === 2`, 4000).catch(() => { throw new Error('Undo did not bring the song back into the open form'); });
     d = await waitSaved((x) => x.events.find((e) => e.id === target.id).songs.length === 2 && x.songs.some((s) => s.artist === 'Mira Sol'), 'the song back after Undo');
-    expect((await b.ev(`__lifelineUndo.labels().length`)) === steps, 'Undo of a removed song left an extra step');
+    expect((await b.ev(`__allmylifeUndo.labels().length`)) === steps, 'Undo of a removed song left an extra step');
 
     // 5. Add it by hand, from a search that finds nothing.
     await search('zzzz nothing');
@@ -360,8 +360,8 @@ async function app(api, shots) {
     d = await waitSaved((x) => x.events.find((e) => e.id === target.id).songs.length === 3, 'the hand-added song redone');
 
     // 7b. A new memory with no name yet: Undo in "Removed" (a real click) puts the song back in the open form.
-    const nEv = await b.ev(`__lifelineUndo.data().events.length`);
-    const nSongs = await b.ev(`__lifelineUndo.data().songs.length`);
+    const nEv = await b.ev(`__allmylifeUndo.data().events.length`);
+    const nSongs = await b.ev(`__allmylifeUndo.data().songs.length`);
     await b.click('#addBtn');
     await b.click('#ctxMenu [data-ci="0"]'); // Add memory's menu: Memory
     await b.waitFor(`document.querySelector('#popover form.ev-form')`, 4000);
@@ -376,11 +376,11 @@ async function app(api, shots) {
     await tap('[data-media-list] [data-song-remove="0"]');
     await b.key('Escape');
     await b.waitFor(`document.querySelector('#popover').hidden`, 3000).catch(() => { throw new Error('Esc did not close the new memory form'); });
-    expect((await b.ev(`__lifelineUndo.data().events.length`)) === nEv && (await b.ev(`__lifelineUndo.data().songs.length`)) === nSongs, 'a new memory with no name that was closed left a memory or a song behind');
+    expect((await b.ev(`__allmylifeUndo.data().events.length`)) === nEv && (await b.ev(`__allmylifeUndo.data().songs.length`)) === nSongs, 'a new memory with no name that was closed left a memory or a song behind');
 
     // 8. Reopen: the songs are still there, on the card, as a note on the mark, and in Your library.
     await b.reload();
-    await b.waitFor(`window.__lifelineUndo && document.querySelectorAll('#lanes [data-ev]').length > 5`, 10000);
+    await b.waitFor(`window.__allmylifeUndo && document.querySelectorAll('#lanes [data-ev]').length > 5`, 10000);
     await sleep(300);
     expect(await b.ev(`!!document.querySelector('#lanes [data-ev="${target.id}"] .song-badge')`), 'the memory has no music note on the timeline');
     await b.click(`#lanes [data-ev="${target.id}"] .shape`);
@@ -398,7 +398,7 @@ async function app(api, shots) {
     await b.click('[data-act="library"]');
     await b.waitFor(`!document.querySelector('#libPanel').hidden && document.querySelectorAll('#libPanel [data-lib-item^="s:"]').length === 3`, 3000).catch(() => { throw new Error('Your library does not show the three songs'); });
     expect(await b.ev(`[...document.querySelectorAll('#libPanel .lib-item')].every((li) => li.querySelector('.ml-mem span').textContent === ${JSON.stringify(target.title)})`), 'a song in Your library does not show its memory');
-    expect(await b.ev(`__lifelineUndo.data().songs.some((x) => x.ids.isrc === '${ISRC}')`), 'the ISRC was not saved');
+    expect(await b.ev(`__allmylifeUndo.data().songs.some((x) => x.ids.isrc === '${ISRC}')`), 'the ISRC was not saved');
     await b.ev(`(() => { const q = document.querySelector('[data-lib-q]'); q.value = 'grandma'; q.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
     expect(await b.ev(`document.querySelectorAll('#libPanel .lib-item').length === 1`), 'finding a song in Your library did not narrow the list');
     if (shots) await b.shot(path.join(shots, 'songs-4-music.png'));
@@ -411,35 +411,35 @@ async function app(api, shots) {
     await b.type('kitchen song');
     await b.waitFor(`!document.querySelector('#searchResults').hidden && document.querySelector('#searchResults').textContent.includes(${JSON.stringify(target.title)})`, 3000).catch(() => { throw new Error('searching for a song does not find its memory'); });
     await b.key('Escape');
-    // 10. The older file: everything it had, plus fields LifeLine doesn't know, is still in the saved file.
+    // 10. The older file: everything it had, plus fields AllMyLife doesn't know, is still in the saved file.
     d = saved();
     const o = d.events.find((e) => e.id === ordinary.id);
-    expect(d.futureList && d.futureList[0].a === 1 && d.settings.futureSetting === 'on' && o && o.mood && o.mood.level === 3, `fields LifeLine doesn't know were dropped: ${JSON.stringify({ futureList: d.futureList, futureSetting: d.settings.futureSetting, mood: o && o.mood })}`);
-    const raw = fs.readFileSync(path.join(dir, 'lifeline.json'), 'utf8');
+    expect(d.futureList && d.futureList[0].a === 1 && d.settings.futureSetting === 'on' && o && o.mood && o.mood.level === 3, `fields AllMyLife doesn't know were dropped: ${JSON.stringify({ futureList: d.futureList, futureSetting: d.settings.futureSetting, mood: o && o.mood })}`);
+    const raw = fs.readFileSync(path.join(dir, 'allmylife.json'), 'utf8');
     expect(!/"(__proto__|constructor|prototype)"\s*:/.test(raw) && !(await b.ev(`({}).polluted === undefined ? 0 : 1`)) && !Object.prototype.polluted, 'a __proto__, constructor or prototype key reached the saved file or the page');
     expect(d.events.length === demo.events.length && demo.events.every((e) => d.events.some((x) => x.id === e.id && x.title === e.title && x.start === e.start)), 'memories of the older file changed or went missing');
     expect(d.events.filter((e) => e.songs).length === 1, 'memories that have no songs were given a songs field');
     // 11. Deleting the memory takes its songs with it, in the same step; Undo brings both back.
-    const gone = await b.ev(`(() => { __lifelineUndo.change((D) => { D.events = D.events.filter((e) => e.id !== ${JSON.stringify(target.id)}); }, 'Delete'); return __lifelineUndo.data().songs.length; })()`);
+    const gone = await b.ev(`(() => { __allmylifeUndo.change((D) => { D.events = D.events.filter((e) => e.id !== ${JSON.stringify(target.id)}); }, 'Delete'); return __allmylifeUndo.data().songs.length; })()`);
     expect(gone === 0, `deleting the only memory with songs left ${gone} songs behind`);
-    const back = await b.ev(`(() => { __lifelineUndo.undo(); const D = __lifelineUndo.data(); return D.songs.length + ' ' + D.events.find((e) => e.id === ${JSON.stringify(target.id)}).songs.length; })()`);
+    const back = await b.ev(`(() => { __allmylifeUndo.undo(); const D = __allmylifeUndo.data(); return D.songs.length + ' ' + D.events.find((e) => e.id === ${JSON.stringify(target.id)}).songs.length; })()`);
     expect(back === '3 3', `Undo after deleting the memory brought back ${back} (songs, the memory's songs)`);
 
     // 12. IDs that arrive in the middle of a drag wait until it ends: the memory is never saved half-moved,
     // and a cancelled drag leaves Undo as it was. A live version gets the live recording's IDs.
-    await b.ev(`(() => { __lifelineUndo.change((D) => { D.songs.push({ id: 's_live', title: 'Paper Lanterns', versionTitle: 'Paper Lanterns (Live at the Pier)', artist: 'The Harbour Lights', album: 'Live at the Pier', year: '2012', length: 268000, kind: 'Live', ids: { apple: '1002', isrc: '', musicbrainz: '' } }); D.events.find((e) => e.id === ${JSON.stringify(target.id)}).songs.push('s_live'); }, 'Add a live song'); return 1; })()`);
+    await b.ev(`(() => { __allmylifeUndo.change((D) => { D.songs.push({ id: 's_live', title: 'Paper Lanterns', versionTitle: 'Paper Lanterns (Live at the Pier)', artist: 'The Harbour Lights', album: 'Live at the Pier', year: '2012', length: 268000, kind: 'Live', ids: { apple: '1002', isrc: '', musicbrainz: '' } }); D.events.find((e) => e.id === ${JSON.stringify(target.id)}).songs.push('s_live'); }, 'Add a live song'); return 1; })()`);
     await waitSaved((x) => x.songs.some((s) => s.id === 's_live'), 'the live song');
     const orig = (({ start, end }) => ({ start, end }))(saved().events.find((e) => e.id === target.id));
     api.state.mbHold = 1500;
     const answered = api.state.mbAnswered;
     await b.reload();
-    await b.waitFor(`window.__lifelineUndo && document.querySelectorAll('#lanes [data-ev]').length > 5`, 10000);
+    await b.waitFor(`window.__allmylifeUndo && document.querySelectorAll('#lanes [data-ev]').length > 5`, 10000);
     const bar = await b.ev(`(() => { const r = document.querySelector('#lanes [data-ev="${target.id}"] .shape').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     const mouse = (type, x, buttons) => b.cdp('Input.dispatchMouseEvent', { type, x, y: bar.y, button: 'left', buttons, clickCount: 1 });
     await mouse('mouseMoved', bar.x, 0);
     await mouse('mousePressed', bar.x, 1);
     for (let i = 1; i <= 8; i++) await mouse('mouseMoved', bar.x + i * 10, 1);
-    expect(await b.ev(`__lifelineUndo.data().events.find((e) => e.id === ${JSON.stringify(target.id)}).start !== ${JSON.stringify(orig.start)}`), 'the drag did not move the memory');
+    expect(await b.ev(`__allmylifeUndo.data().events.find((e) => e.id === ${JSON.stringify(target.id)}).start !== ${JSON.stringify(orig.start)}`), 'the drag did not move the memory');
     // The lookup starts 4 s after opening; MusicBrainz answers its two requests late, while the drag goes on.
     const until = Date.now() + 15000;
     while (api.state.mbAnswered < answered + 2 && Date.now() < until) await sleep(100);
@@ -455,9 +455,9 @@ async function app(api, shots) {
     expect(live.ids.musicbrainz === 'aaaaaaaa-0000-4000-8000-000000000001' && live.ids.isrc === 'GBAAA0900099', `the live song got ${JSON.stringify(live.ids)}`);
     expect(d.events.find((e) => e.id === target.id).start === orig.start && d.events.find((e) => e.id === target.id).end === orig.end, 'a cancelled drag left the memory moved in the saved file');
     // An unrelated change and its Undo leave the memory where it was.
-    const other = await b.ev(`__lifelineUndo.data().events.find((e) => e.id !== ${JSON.stringify(target.id)} && e.start).id`);
-    await b.ev(`(() => { __lifelineUndo.change((D) => { D.events.find((e) => e.id === ${JSON.stringify(other)}).title += ' (renamed)'; }, 'Rename'); __lifelineUndo.undo(); return 1; })()`);
-    const after = await b.ev(`(({ start, end }) => ({ start, end }))(__lifelineUndo.data().events.find((e) => e.id === ${JSON.stringify(target.id)}))`);
+    const other = await b.ev(`__allmylifeUndo.data().events.find((e) => e.id !== ${JSON.stringify(target.id)} && e.start).id`);
+    await b.ev(`(() => { __allmylifeUndo.change((D) => { D.events.find((e) => e.id === ${JSON.stringify(other)}).title += ' (renamed)'; }, 'Rename'); __allmylifeUndo.undo(); return 1; })()`);
+    const after = await b.ev(`(({ start, end }) => ({ start, end }))(__allmylifeUndo.data().events.find((e) => e.id === ${JSON.stringify(target.id)}))`);
     expect(after.start === orig.start && after.end === orig.end, `after an unrelated Undo the dragged memory reads ${JSON.stringify(after)}, not ${JSON.stringify(orig)}`);
     expect(!b.errors.length, `the page reported errors: ${b.errors.join(' | ').slice(0, 400)}`);
   } finally {
@@ -466,7 +466,7 @@ async function app(api, shots) {
   }
 }
 
-// LifeLine's own search limit: wait for room twice, then say so (never "Apple is busy").
+// AllMyLife's own search limit: wait for room twice, then say so (never "Apple is busy").
 async function slowLimit() {
   const L = require('../public/songs.js');
   const real = global.fetch;
@@ -480,8 +480,8 @@ async function slowLimit() {
     } catch (e) {
       err = e;
     }
-    expect(err && err.kind === 'slow' && calls === 3 && seen.join(',') === 'slow,slow', `over LifeLine's limit: ${err && err.kind}, ${calls} requests, waits ${seen.join(',')}`);
-    expect(/a lot of searches/.test(L.failText(err)) && !/Apple/.test(L.failText(err)), `over LifeLine's limit it says "${L.failText(err)}"`);
+    expect(err && err.kind === 'slow' && calls === 3 && seen.join(',') === 'slow,slow', `over AllMyLife's limit: ${err && err.kind}, ${calls} requests, waits ${seen.join(',')}`);
+    expect(/a lot of searches/.test(L.failText(err)) && !/Apple/.test(L.failText(err)), `over AllMyLife's limit it says "${L.failText(err)}"`);
   } finally {
     global.fetch = real;
   }

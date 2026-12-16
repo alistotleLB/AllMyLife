@@ -43,7 +43,7 @@ function logic() {
 // ── Part 2, the app ──────────────────────────────────────────────────────
 async function app(api, shots) {
   const browser = require('./browser.cjs');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lifeline-test-items-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'allmylife-test-items-'));
   const demo = JSON.parse(fs.readFileSync(path.join(ROOT, 'demo/demo-timeline.json'), 'utf8'));
   demo.settings = { ...demo.settings, tourDone: true, seenVersion: VERSION };
   // A damaged solo memory (two records): it loads as an ordinary memory.
@@ -51,10 +51,10 @@ async function app(api, shots) {
   odd.titles = ['t_a', 't_b'];
   odd.solo = true;
   demo.titles = [{ id: 't_a', kind: 'movie', title: 'A', year: '2001', ids: {}, byHand: true }, { id: 't_b', kind: 'movie', title: 'B', year: '2002', ids: {}, byHand: true }];
-  fs.writeFileSync(path.join(dir, 'lifeline.json'), JSON.stringify(demo));
+  fs.writeFileSync(path.join(dir, 'allmylife.json'), JSON.stringify(demo));
   fs.mkdirSync(path.join(dir, 'keys'));
   fs.writeFileSync(path.join(dir, 'keys', 'search-keys.json'), JSON.stringify({ tmdb: TMDB_KEY }));
-  const saved = () => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'lifeline.json'), 'utf8')); } catch { return null; } };
+  const saved = () => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'allmylife.json'), 'utf8')); } catch { return null; } };
   async function waitSaved(test, what, ms = 8000) {
     const end = Date.now() + ms;
     while (Date.now() < end) {
@@ -64,13 +64,13 @@ async function app(api, shots) {
     }
     throw new Error(`the saved file never showed: ${what}`);
   }
-  const b = await browser.open({ dataDir: dir, width: 1400, height: 900, env: { LIFELINE_TITLES_API: api.url, LIFELINE_SONGS_API: api.url, LIFELINE_KEYS_FILE: path.join(dir, 'keys', 'search-keys.json') } });
+  const b = await browser.open({ dataDir: dir, width: 1400, height: 900, env: { ALLMYLIFE_TITLES_API: api.url, ALLMYLIFE_SONGS_API: api.url, ALLMYLIFE_KEYS_FILE: path.join(dir, 'keys', 'search-keys.json') } });
   try {
     await b.cdp('Network.enable');
     await b.cdp('Network.setBlockedURLs', { urls: ['*tmdb.org*', '*themoviedb.org*', '*rawg.io*', '*mzstatic.com*', '*apple.com*', '*musicbrainz.org*'] });
-    await b.waitFor(`window.__lifelineUndo && window.LLTitles && document.querySelectorAll('#lanes [data-ev]').length > 5`, 10000).catch(() => { throw new Error('the timeline did not draw'); });
+    await b.waitFor(`window.__allmylifeUndo && window.LLTitles && document.querySelectorAll('#lanes [data-ev]').length > 5`, 10000).catch(() => { throw new Error('the timeline did not draw'); });
     await sleep(300);
-    const D = () => b.ev('__lifelineUndo.data()');
+    const D = () => b.ev('__allmylifeUndo.data()');
     const start = await D();
     expect(!start.events.find((e) => e.id === odd.id).solo, 'a solo memory holding two records kept its solo mark');
     const nEvents = start.events.length;
@@ -120,7 +120,7 @@ async function app(api, shots) {
     if (shots) await b.shot(path.join(shots, 'items-2-form.png'));
     await b.click('.item-form button[type="submit"]');
     await b.waitFor(`document.querySelector('#popover').hidden`, 3000).catch(() => { throw new Error('Done did not close the movie form'); });
-    const labels = await b.ev('__lifelineUndo.labels()');
+    const labels = await b.ev('__allmylifeUndo.labels()');
     expect(labels.filter((l) => /Paddington 2/.test(l)).length === 1, `adding and dating the movie made the Undo steps ${JSON.stringify(labels.slice(-4))}`);
 
     // 4. Its card: the facts, "Watched 23 Dec 2017", the synopsis, no list of titles.
@@ -137,7 +137,7 @@ async function app(api, shots) {
     // Your stars: the left half of the fifth star gives 4½ (one Undo step); the right arrow then gives 5.
     await b.ev(`(() => { const s = document.querySelector('#popover [data-stars]'); const r = s.getBoundingClientRect(); s.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: r.left + r.width * 0.85, clientY: r.top + r.height / 2 })); return 1; })()`);
     await waitSaved((x) => (x.events.find((e) => e.id === ev.id) || {}).rating === 4.5, 'a rating of 4½');
-    expect((await b.ev('__lifelineUndo.labels()')).slice(-1)[0] === 'Rate “Paddington 2” 4½ stars', 'the rating has the wrong Undo step');
+    expect((await b.ev('__allmylifeUndo.labels()')).slice(-1)[0] === 'Rate “Paddington 2” 4½ stars', 'the rating has the wrong Undo step');
     await b.ev(`(document.querySelector('#popover [data-stars]').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })), 1)`);
     await waitSaved((x) => (x.events.find((e) => e.id === ev.id) || {}).rating === 5, 'a rating of 5 by the arrow key');
 
@@ -197,7 +197,7 @@ async function app(api, shots) {
     // 9. Reopening: the items are there and still open their cards.
     await waitSaved((x) => x.events.filter((e) => e.solo).length === 2 && !x.events.find((e) => e.id === odd.id).solo, 'both items, and the damaged one ordinary');
     await b.reload();
-    await b.waitFor(`window.__lifelineUndo && document.querySelectorAll('#lanes [data-ev]').length > 5`, 10000);
+    await b.waitFor(`window.__allmylifeUndo && document.querySelectorAll('#lanes [data-ev]').length > 5`, 10000);
     await openCard(ev.id);
     expect(await b.ev(`document.querySelector('#popover .ev-card').classList.contains('item-card')`), 'after reopening the movie opened an ordinary memory card');
     await b.key('Escape');
@@ -249,7 +249,7 @@ async function app(api, shots) {
     })()`);
     expect(dropped === 'ok', `dragging the movie onto a memory: ${dropped}`);
     d = await waitSaved((x) => ((x.events.find((e) => e.id === host.id) || {}).titles || []).includes(rec.id), 'the dragged movie in the memory');
-    const dl = await b.ev('__lifelineUndo.labels()');
+    const dl = await b.ev('__allmylifeUndo.labels()');
     expect(/^Add “Paddington 2” to /.test(dl[dl.length - 1] || ''), `the drop's Undo step reads ${JSON.stringify(dl.slice(-2))}`);
     expect(!b.errors.length, `the page reported errors: ${b.errors.join(' | ')}`);
   } finally {

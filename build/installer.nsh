@@ -1,6 +1,6 @@
-﻿; LifeLine's own installer and uninstaller look (electron-builder includes this file in both).
+﻿; AllMyLife's own installer and uninstaller look (electron-builder includes this file in both).
 ;
-; Every page is drawn by LifeLine itself. Installer: Welcome, Installing (three slides, about 5 seconds
+; Every page is drawn by AllMyLife itself. Installer: Welcome, Installing (three slides, about 5 seconds
 ; each, with a gold progress line) and Finish. Uninstaller: Remove (with "Save a backup of my timeline
 ; first"), Removing and a last page that says where the backup went. The pictures come from
 ; tools/installer-slides/pages.html and slides.html, drawn by `node tools/installer-slides.cjs` into
@@ -452,7 +452,7 @@ Var llF2
 
   !macro customWelcomePage
     !insertmacro brandColors
-    !define MUI_WELCOMEPAGE_TITLE "Welcome to LifeLine"
+    !define MUI_WELCOMEPAGE_TITLE "Welcome to AllMyLife"
     !define MUI_WELCOMEPAGE_TITLE_3LINES
     !define MUI_WELCOMEPAGE_TEXT "Your whole life, on one timeline.$\r$\n$\r$\nWhere you lived, who you loved, what you did and where you went, side by side.$\r$\n$\r$\nYour memories stay on this computer. Nothing is uploaded.$\r$\n$\r$\nClick Install to begin. It takes about 20 seconds."
     !define MUI_PAGE_CUSTOMFUNCTION_SHOW llWelcomeShow
@@ -486,7 +486,7 @@ Var llF2
   ; electron-builder inserts this macro just before the install page.
   !macro customPageAfterChangeDir
     !define MUI_PAGE_CUSTOMFUNCTION_SHOW llInstallingShow
-    !define MUI_PAGE_HEADER_TEXT "Installing LifeLine"
+    !define MUI_PAGE_HEADER_TEXT "Installing AllMyLife"
     !define MUI_PAGE_HEADER_SUBTEXT "While you wait, here's what your timeline can do."
 
     Function llInstallingShow
@@ -557,7 +557,7 @@ Var llF2
     !insertmacro llButton 1 finishbtn ${S} llClickNext
   !macroend
 
-  ; Same as electron-builder's own finish page, plus LifeLine's words and pictures.
+  ; Same as electron-builder's own finish page, plus AllMyLife's words and pictures.
   !macro customFinishPage
     Function StartApp
       ${if} ${isUpdated}
@@ -569,9 +569,9 @@ Var llF2
     FunctionEnd
     !define MUI_FINISHPAGE_RUN
     !define MUI_FINISHPAGE_RUN_FUNCTION "StartApp"
-    !define MUI_FINISHPAGE_RUN_TEXT "Open LifeLine now"
-    !define MUI_FINISHPAGE_TITLE "LifeLine is ready"
-    !define MUI_FINISHPAGE_TEXT "Your timeline is waiting.$\r$\n$\r$\nStart with the places you've lived, then add the rest as it comes back to you. LifeLine keeps itself up to date."
+    !define MUI_FINISHPAGE_RUN_TEXT "Open AllMyLife now"
+    !define MUI_FINISHPAGE_TITLE "AllMyLife is ready"
+    !define MUI_FINISHPAGE_TEXT "Your timeline is waiting.$\r$\n$\r$\nStart with the places you've lived, then add the rest as it comes back to you. AllMyLife keeps itself up to date."
     !define MUI_PAGE_CUSTOMFUNCTION_SHOW llFinishShow
     !insertmacro MUI_PAGE_FINISH
 
@@ -593,7 +593,7 @@ Var llF2
       ${NSD_CreateTimer} llHoverTick 30
     FunctionEnd
 
-    ; The checkbox picture ticks and unticks the hidden "Open LifeLine now" checkbox.
+    ; The checkbox picture ticks and unticks the hidden "Open AllMyLife now" checkbox.
     Function llClickRun
       Pop $0
       ${NSD_GetState} $mui.FinishPage.Run $0
@@ -634,8 +634,8 @@ Var llF2
 
   !macro customUnWelcomePage
     !insertmacro brandColors
-    !define MUI_WELCOMEPAGE_TITLE "Remove LifeLine"
-    !define MUI_WELCOMEPAGE_TEXT "This removes the LifeLine app from this computer.$\r$\n$\r$\nYour memories and photos are kept. Install LifeLine again and they will all be there."
+    !define MUI_WELCOMEPAGE_TITLE "Remove AllMyLife"
+    !define MUI_WELCOMEPAGE_TEXT "This removes the AllMyLife app from this computer.$\r$\n$\r$\nYour memories and photos are kept. Install AllMyLife again and they will all be there."
     !define MUI_PAGE_CUSTOMFUNCTION_SHOW un.llUnWelcomeShow
     !insertmacro MUI_UNPAGE_WELCOME
     !insertmacro llCommon
@@ -678,11 +678,11 @@ Var llF2
       Call un.llPressed
       StrCpy $R0 $HWNDPARENT
       !insertmacro llForScale llRemovingPics
-      SendMessage $llStatus 0x000C 0 "STR:Removing LifeLine…"
+      SendMessage $llStatus 0x000C 0 "STR:Removing AllMyLife…"
       SendMessage $HWNDPARENT 0x408 1 0 ; on to the next page, as the hidden button would
     FunctionEnd
 
-    ; Hides Windows' own controls and pages on the window, leaving LifeLine's (they have no ID).
+    ; Hides Windows' own controls and pages on the window, leaving AllMyLife's (they have no ID).
     Function un.llShowRemoving
       StrCpy $R1 0
       ${Do}
@@ -717,7 +717,7 @@ Var llF2
       ${Next}
     FunctionEnd
 
-    ; The section "un.llBackup": saves the backup (if ticked) by asking LifeLine itself, which knows
+    ; The section "un.llBackup": saves the backup (if ticked) by asking AllMyLife itself, which knows
     ; where the memories are kept, then moves the line on. The removal itself is quick.
     Function un.llBackupStep
       ${If} ${Silent}
@@ -728,26 +728,26 @@ Var llF2
       StrCpy $llBackupResult ""
       ${If} $llBackup == "1"
         SendMessage $llStatus 0x000C 0 "STR:Saving a backup of your timeline…"
-        ; Documents\LifeLine backup YYYY-MM-DD.zip, with (2), (3)… if that name is taken.
+        ; Documents\AllMyLife backup YYYY-MM-DD.zip, with (2), (3)… if that name is taken.
         System::Call '*(&i2, &i2, &i2, &i2, &i2, &i2, &i2, &i2)p.R1'
         System::Call 'kernel32::GetLocalTime(p R1)'
         System::Call '*$R1(&i2.R2, &i2.R3, &i2, &i2.R4)'
         System::Free $R1
         IntFmt $R3 "%02d" $R3
         IntFmt $R4 "%02d" $R4
-        StrCpy $llBackupName "LifeLine backup $R2-$R3-$R4.zip"
+        StrCpy $llBackupName "AllMyLife backup $R2-$R3-$R4.zip"
         StrCpy $R5 2
         ${While} ${FileExists} "$DOCUMENTS\$llBackupName"
-          StrCpy $llBackupName "LifeLine backup $R2-$R3-$R4 ($R5).zip"
+          StrCpy $llBackupName "AllMyLife backup $R2-$R3-$R4 ($R5).zip"
           IntOp $R5 $R5 + 1
         ${EndWhile}
         ${StdUtils.ExecShellWaitEx} $R1 $R2 "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "open" '--backup-to "$DOCUMENTS\$llBackupName"'
-        StrCpy $R3 1 ; the exit code: 1 = failed unless LifeLine says otherwise
+        StrCpy $R3 1 ; the exit code: 1 = failed unless AllMyLife says otherwise
         ${If} $R1 == "ok"
           ; StdUtils gives the process as "hProc:<hex>": make it a number Windows can wait on.
           StrCpy $R2 $R2 "" 6
           IntOp $R2 0x$R2 + 0
-          ; Creep the line towards 50% while LifeLine writes the file.
+          ; Creep the line towards 50% while AllMyLife writes the file.
           StrCpy $0 0
           ${Do}
             System::Call 'kernel32::WaitForSingleObject(p R2, i 60)i.R4'
@@ -764,8 +764,8 @@ Var llF2
           ${EndIf}
           System::Call 'kernel32::CloseHandle(p R2)'
         ${EndIf}
-        ; LifeLine's helper processes close a moment after it does. Wait for them (up to 6 s), or
-        ; the removal finds "LifeLine is running" and stops to ask.
+        ; AllMyLife's helper processes close a moment after it does. Wait for them (up to 6 s), or
+        ; the removal finds "AllMyLife is running" and stops to ask.
         ${For} $R4 1 24
           nsExec::Exec `"$SYSDIR\cmd.exe" /C tasklist /FI "USERNAME eq %USERNAME%" /FI "IMAGENAME eq ${APP_EXECUTABLE_FILENAME}" /FO CSV /NH | "$SYSDIR\findstr.exe" /B /I /C:"\"${APP_EXECUTABLE_FILENAME}\""`
           Pop $R5
@@ -785,7 +785,7 @@ Var llF2
       ${Else}
         StrCpy $1 0
       ${EndIf}
-      SendMessage $llStatus 0x000C 0 "STR:Removing LifeLine…"
+      SendMessage $llStatus 0x000C 0 "STR:Removing AllMyLife…"
       StrCpy $0 $1
       StrCpy $1 850
       StrCpy $2 600
@@ -803,7 +803,7 @@ Var llF2
 
   ; electron-builder inserts this macro just before the uninstaller's last page.
   !macro customUninstallPage
-    !define MUI_FINISHPAGE_TITLE "LifeLine is removed"
+    !define MUI_FINISHPAGE_TITLE "AllMyLife is removed"
     !define MUI_FINISHPAGE_TEXT "Your memories and photos are still on this computer."
     !define MUI_PAGE_CUSTOMFUNCTION_SHOW un.llUnFinishShow
 
@@ -823,13 +823,13 @@ Var llF2
       Call un.llPage
       !insertmacro llForScale llUnFinishPics
       ${If} $llBackupResult == saved
-        StrCpy $1 "Your backup is in your Documents folder, as “$llBackupName”.$\r$\n$\r$\nTo bring it back, install LifeLine and choose Restore from backup in its menu."
+        StrCpy $1 "Your backup is in your Documents folder, as “$llBackupName”.$\r$\n$\r$\nTo bring it back, install AllMyLife and choose Restore from backup in its menu."
       ${ElseIf} $llBackupResult == nothing
-        StrCpy $1 "There was nothing to back up yet: your timeline was empty.$\r$\n$\r$\nInstall LifeLine again any time to start it."
+        StrCpy $1 "There was nothing to back up yet: your timeline was empty.$\r$\n$\r$\nInstall AllMyLife again any time to start it."
       ${ElseIf} $llBackupResult == failed
         StrCpy $1 "The backup couldn't be saved, but nothing was deleted: your memories are still in their folder on this computer."
       ${Else}
-        StrCpy $1 "Thanks for using LifeLine. Install it again any time, and your timeline will be right where you left it."
+        StrCpy $1 "Thanks for using AllMyLife. Install it again any time, and your timeline will be right where you left it."
       ${EndIf}
       SendMessage $R7 0x000C 0 "STR:$1"
       ${NSD_CreateTimer} un.llHoverTick 30

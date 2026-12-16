@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /*
- * Draws LifeLine's installer pages and install slides with headless Edge (nothing opens on screen):
+ * Draws AllMyLife's installer pages and install slides with headless Edge (nothing opens on screen):
  *   tools/installer-slides/pages.html   Welcome, Installing and Finish, buttons, checkbox, progress line
  *   tools/installer-slides/slides.html  the three slides shown while installing
  * Every [data-crop] part is saved as a 24-bit BMP in build/slides/<name>-<scale>.bmp, at 100, 125, 150 and
@@ -42,7 +42,7 @@ const PARTS = `[...document.querySelectorAll('[data-crop],[data-pos]')].map((el)
   fs.rmSync(out, { recursive: true, force: true });
   fs.mkdirSync(out, { recursive: true });
   if (preview) fs.mkdirSync(preview, { recursive: true });
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'lifeline-slides-'));
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'allmylife-slides-'));
   const port = await new Promise((res) => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
   const edge = launch(['--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', `--user-data-dir=${profile}`,
     `--remote-debugging-port=${port}`, 'about:blank']);

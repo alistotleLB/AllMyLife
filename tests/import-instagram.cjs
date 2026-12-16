@@ -85,8 +85,8 @@ const PAGE_SIDE = (pages, files, root) => `(async () => {
 })()`;
 
 function seed(dir) {
-  fs.writeFileSync(path.join(dir, 'lifeline.json'), JSON.stringify({
-    app: 'LifeLine', version: 3, updatedAt: 'seed',
+  fs.writeFileSync(path.join(dir, 'allmylife.json'), JSON.stringify({
+    app: 'AllMyLife', version: 3, updatedAt: 'seed',
     settings: { name: 'Sample', birth: '1990-06-01', theme: 'auto', tourDone: true, seenVersion: VERSION },
     layers: [{ id: 'l1', name: 'Events', icon: '⭐', glyph: 'star', color: '#e2a614', kind: 'moment' }, { id: 'lf', name: 'Facebook posts', icon: '💬', glyph: '', color: '#5468c4', kind: 'moment' }],
     events: [
@@ -99,13 +99,13 @@ function seed(dir) {
 
 async function check({ shots = null } = {}) {
   const browser = require('./browser.cjs');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lifeline-instagram-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'allmylife-instagram-'));
   seed(dir);
   const b = await browser.open({ dataDir: dir, width: 1440, height: 900 });
   const text = (sel) => b.ev(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); return el ? el.textContent.replace(/\\s+/g, ' ').trim() : null; })()`);
-  const st = () => b.ev('__lifelineImportScreen.state()');
+  const st = () => b.ev('__allmylifeImportScreen.state()');
   try {
-    await b.waitFor(`window.LLInstagram && window.LLImport && window.__lifelineImportScreen && document.querySelector('#lanes [data-ev="e1"]')`, 10000).catch(() => { throw new Error('the app or the Instagram reader did not load'); });
+    await b.waitFor(`window.LLInstagram && window.LLImport && window.__allmylifeImportScreen && document.querySelector('#lanes [data-ev="e1"]')`, 10000).catch(() => { throw new Error('the app or the Instagram reader did not load'); });
     expect((await b.ev(PAGE_SIDE(PAGES, FILES, ROOT))) > 10, 'the made-up backup was not built in the page');
 
     // ── the reader
@@ -166,7 +166,7 @@ async function check({ shots = null } = {}) {
     // ── the engine: Instagram's own layers, never a Facebook day
     const built = await b.ev(`(async () => {
       const rec = await __ig.read();
-      const data = JSON.parse(JSON.stringify(__lifelineUndo.data()));
+      const data = JSON.parse(JSON.stringify(__allmylifeUndo.data()));
       const f = LLImport.filter(rec, { kind: 'instagram', categories: 'all' });
       const stored = new Map(rec.media.filter((m) => m.path).map((m, i) => [m.key, { kind: m.type === 'video' ? 'video' : 'photo', rec: m.type === 'video' ? { id: 'v' + i, file: 'fb' + i + '.mp4', poster: '', w: 1, h: 1, dur: 1, size: 1 } : { id: 'f' + i, file: 'fb' + i + '.jpg', thumb: '', w: 1, h: 1 } }]));
       let n = 0;
@@ -190,7 +190,7 @@ async function check({ shots = null } = {}) {
     // regroup moves them back to layers of their own, and over again, and a re-import adds nothing.
     const shared = await b.ev(`(async () => {
       const rec = await __ig.read();
-      const data = JSON.parse(JSON.stringify(__lifelineUndo.data()));
+      const data = JSON.parse(JSON.stringify(__allmylifeUndo.data()));
       const f = LLImport.filter(rec, { kind: 'instagram', categories: 'all' });
       const stored = new Map(rec.media.filter((m) => m.path).map((m, i) => [m.key, { kind: m.type === 'video' ? 'video' : 'photo', rec: m.type === 'video' ? { id: 'v' + i, file: 'fb' + i + '.mp4', poster: '', w: 1, h: 1, dur: 1, size: 1 } : { id: 'f' + i, file: 'fb' + i + '.jpg', thumb: '', w: 1, h: 1 } }]));
       let n = 0;
@@ -301,22 +301,22 @@ async function check({ shots = null } = {}) {
     await shot('ig-02-instagram');
     expect((await text('#fbiTitle')) === 'Bring in your Instagram posts' && /Accounts Center/.test(await text('#fbDrawer .fbi-how')) && /instagram-yourname/.test(await text('#fbDrawer .fbi-pick')), `the Instagram drawer's words: ${await text('#fbDrawer .fbi-head')} / ${await text('#fbDrawer .fbi-how')}`);
     expect(/comments, likes and followers are never imported/.test(await text('#fbDrawer .fbi-note')), `the privacy line: ${await text('#fbDrawer .fbi-note')}`);
-    await b.ev(`(() => { const f = new File(['hello'], 'readme.txt'); Object.defineProperty(f, 'webkitRelativePath', { value: 'Holiday notes/readme.txt' }); return __lifelineImportScreen.files([f]); })()`);
-    await b.waitFor(`__lifelineImportScreen.state().state === 'no-backup'`, 4000);
+    await b.ev(`(() => { const f = new File(['hello'], 'readme.txt'); Object.defineProperty(f, 'webkitRelativePath', { value: 'Holiday notes/readme.txt' }); return __allmylifeImportScreen.files([f]); })()`);
+    await b.waitFor(`__allmylifeImportScreen.state().state === 'no-backup'`, 4000);
     expect(/isn’t an Instagram backup/.test(await text('#fbDrawer .fbi-pick')), `a folder that isn't a backup: ${await text('#fbDrawer .fbi-pick')}`);
     // Picking Facebook switches it, and leaves the problem behind.
     await pick('facebook');
     expect((await st()).kind === 'facebook' && (await st()).state === '' && (await text('#fbiTitle')) === 'Bring in your Facebook posts', 'picking Facebook did not switch the drawer');
     // An Instagram backup with a problem, chosen in the Facebook drawer, gets Instagram's words for it.
-    await b.ev(`__lifelineImportScreen.files(__ig.asFiles('broken/', { '${C}posts_1.html': ${JSON.stringify(PAGES[`${C}posts_1.html`].slice(0, 900))} }))`);
-    await b.waitFor(`__lifelineImportScreen.state().state === 'unreadable'`, 6000).catch(async () => { throw new Error(`a cut-short Instagram backup in the Facebook drawer: ${JSON.stringify(await st())}`); });
+    await b.ev(`__allmylifeImportScreen.files(__ig.asFiles('broken/', { '${C}posts_1.html': ${JSON.stringify(PAGES[`${C}posts_1.html`].slice(0, 900))} }))`);
+    await b.waitFor(`__allmylifeImportScreen.state().state === 'unreadable'`, 6000).catch(async () => { throw new Error(`a cut-short Instagram backup in the Facebook drawer: ${JSON.stringify(await st())}`); });
     expect((await st()).kind === 'instagram' && /Download it again from Instagram/.test(await text('#fbDrawer .fbi-pick')), `its problem: ${await text('#fbDrawer .fbi-pick')}`);
     // Switching platform leaves that problem behind.
     await pick('facebook');
     expect((await st()).kind === 'facebook' && (await st()).state === '' && /Choose the folder you unzipped/.test(await text('#fbDrawer .fbi-pick')), `after switching back: ${JSON.stringify(await st())}`);
     // An Instagram backup chosen in the Facebook drawer is read as Instagram.
-    await b.ev(`__lifelineImportScreen.files(__ig.asFiles(${JSON.stringify(ROOT)}))`);
-    await b.waitFor(`__lifelineImportScreen.state().step === 'choose' && __lifelineImportScreen.state().calc`, 8000).catch(async () => { throw new Error(`the Instagram backup was not read: ${JSON.stringify(await st())}`); });
+    await b.ev(`__allmylifeImportScreen.files(__ig.asFiles(${JSON.stringify(ROOT)}))`);
+    await b.waitFor(`__allmylifeImportScreen.state().step === 'choose' && __allmylifeImportScreen.state().calc`, 8000).catch(async () => { throw new Error(`the Instagram backup was not read: ${JSON.stringify(await st())}`); });
     const s1 = await st();
     expect(s1.kind === 'instagram' && (await text('#fbiTitle')) === 'Bring in your Instagram posts', `an Instagram backup in the Facebook drawer: ${JSON.stringify(s1)}`);
     const kinds = await b.ev(`[...document.querySelectorAll('#fbDrawer .fbi-kind')].map((k) => k.querySelector('.nm').textContent + ':' + k.querySelector('input').checked + ':' + k.querySelector('.n').textContent)`);
@@ -333,7 +333,7 @@ async function check({ shots = null } = {}) {
     const sh0 = await layCheck();
     await shot('ig-04-choose-shared');
     expect(sh0.on === 'Own layers:false|Shared with Facebook:true|One layer:false' && /^On Social media posts and Social media photos\./.test(sh0.hint) && sh0.lanes.includes('Social media posts') && !sh0.lanes.includes('Instagram photos'), `shared, before importing: ${JSON.stringify(sh0)}`);
-    expect((await b.ev(`__lifelineUndo.data().settings.socialLayers || 'own'`)) === 'own' && (await b.ev(`__lifelineUndo.data().layers.map((l) => l.name).join('|')`)) === 'Events|Facebook posts', 'choosing on the screen changed the timeline before Import');
+    expect((await b.ev(`__allmylifeUndo.data().settings.socialLayers || 'own'`)) === 'own' && (await b.ev(`__allmylifeUndo.data().layers.map((l) => l.name).join('|')`)) === 'Events|Facebook posts', 'choosing on the screen changed the timeline before Import');
     await b.click('#fbDrawer [data-fbi="lay-own"]');
     // The keyboard: one tab stop, and an arrow picks the other choice without moving the timeline.
     await b.ev(`(window.__leak = 0, document.addEventListener('keydown', (e) => { if (e.key.startsWith('Arrow')) window.__leak++; }), 1)`);
@@ -359,18 +359,18 @@ async function check({ shots = null } = {}) {
 
     // Import, Done, then Undo takes it all back.
     await b.click('#fbiGo');
-    await b.waitFor(`__lifelineImportScreen.state().step === 'done'`, 30000).catch(async () => { throw new Error(`the import did not finish: ${JSON.stringify(await st())} ${await text('#fbDrawer .fbi-body')}`); });
+    await b.waitFor(`__allmylifeImportScreen.state().step === 'done'`, 30000).catch(async () => { throw new Error(`the import did not finish: ${JSON.stringify(await st())} ${await text('#fbDrawer .fbi-body')}`); });
     const done = await text('#fbiDoneHead');
     // The made-up videos are a few bytes, so they can't be played: counted, never stored.
     expect(done === 'Added 5 posts on 5 days and 4 photos.' && /3 videos can’t be played/.test(await text('#fbiDoneLines')), `Done says “${done}” / “${await text('#fbiDoneLines')}”`);
-    const after = await b.ev(`(() => { const D = __lifelineUndo.data(); const ig = D.events.filter((e) => e.source && e.source.kind === 'instagram'); return { days: ig.length, layers: [...new Set(ig.map((e) => D.layers.find((l) => l.id === e.layerId).name))].sort(), fb: D.events.find((e) => e.id === 'f1').posts.length }; })()`);
+    const after = await b.ev(`(() => { const D = __allmylifeUndo.data(); const ig = D.events.filter((e) => e.source && e.source.kind === 'instagram'); return { days: ig.length, layers: [...new Set(ig.map((e) => D.layers.find((l) => l.id === e.layerId).name))].sort(), fb: D.events.find((e) => e.id === 'f1').posts.length }; })()`);
     expect(after.days === 6 && same(after.layers, ['Instagram photos', 'Instagram posts']) && after.fb === 1, `after the import: ${JSON.stringify(after)}`);
     await b.click('#fbDrawer [data-fbi="undo"]');
-    expect((await b.ev(`__lifelineUndo.data().events.filter((e) => e.source && e.source.kind === 'instagram').length`)) === 0, 'Undo did not take the Instagram import back');
+    expect((await b.ev(`__allmylifeUndo.data().events.filter((e) => e.source && e.source.kind === 'instagram').length`)) === 0, 'Undo did not take the Instagram import back');
 
     // Settings: Facebook and Instagram on shared layers, and back, each one Undo step.
-    await b.ev(`__lifelineUndo.redo()`);
-    const lay = () => b.ev(`(() => { const D = __lifelineUndo.data(); const on = (k) => [...new Set(D.events.filter((e) => e.source && e.source.kind === k).map((e) => D.layers.find((l) => l.id === e.layerId).name))].sort().join('|'); return { set: D.settings.socialLayers || 'own', layers: D.layers.map((l) => l.name).join('|'), ig: on('instagram'), fb: on('facebook') }; })()`);
+    await b.ev(`__allmylifeUndo.redo()`);
+    const lay = () => b.ev(`(() => { const D = __allmylifeUndo.data(); const on = (k) => [...new Set(D.events.filter((e) => e.source && e.source.kind === k).map((e) => D.layers.find((l) => l.id === e.layerId).name))].sort().join('|'); return { set: D.settings.socialLayers || 'own', layers: D.layers.map((l) => l.name).join('|'), ig: on('instagram'), fb: on('facebook') }; })()`);
     const OWN = { set: 'own', layers: 'Events|Facebook posts|Instagram photos|Instagram posts', ig: 'Instagram photos|Instagram posts', fb: 'Facebook posts' };
     expect(same(await lay(), OWN), `after Redo: ${JSON.stringify(await lay())}`);
     const settings = async (v) => {
@@ -386,19 +386,19 @@ async function check({ shots = null } = {}) {
     expect(/^Facebook, Instagram and X share two layers: Social media posts and Social media photos\.$/.test(await text('[data-social-note]')) && /Moved 1 Facebook memory to the shared layers/.test(await text('#toast')), `Settings' words: ${await text('[data-social-note]')} / ${await text('#toast')}`);
     await b.key('Escape');
     await shot('ig-06-timeline-shared');
-    await b.ev(`__lifelineUndo.undo()`);
+    await b.ev(`__allmylifeUndo.undo()`);
     expect(same(await lay(), OWN), `Undo of shared layers: ${JSON.stringify(await lay())}`);
-    await b.ev(`__lifelineUndo.redo()`);
+    await b.ev(`__allmylifeUndo.redo()`);
     await settings('own');
     const back = await lay();
     // The same layers as before (a new one is made just under the layer it leaves, so the order may differ).
     const sorted = (x) => ({ ...x, layers: x.layers.split('|').sort().join('|') });
     expect(same(sorted(back), sorted(OWN)), `own layers in Settings: ${JSON.stringify(back)}`);
     await b.key('Escape');
-    await b.ev(`__lifelineUndo.undo()`);
+    await b.ev(`__allmylifeUndo.undo()`);
     expect(same(await lay(), SHARED), `Undo of own layers: ${JSON.stringify(await lay())}`);
     // An import with the setting shared goes straight onto the shared layers, and adds nothing twice.
-    const again = await b.ev(`__lifelineImport.run(LLImport.folderSource(__ig.asFiles(${JSON.stringify(ROOT)})), { kind: 'instagram', categories: 'all', dryRun: true })`);
+    const again = await b.ev(`__allmylifeImport.run(LLImport.folderSource(__ig.asFiles(${JSON.stringify(ROOT)})), { kind: 'instagram', categories: 'all', dryRun: true })`);
     expect(again.ok && again.plan.memories === 0, `a re-import on shared layers: ${JSON.stringify(again.plan)}`);
 
     expect(!b.errors.length, `the page reported errors: ${b.errors.join(' | ')}`);

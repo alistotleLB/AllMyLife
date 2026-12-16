@@ -2,15 +2,15 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "lifeline-demo",
+      "name": "allmylife-demo",
       "runtimeExecutable": "node",
       "runtimeArgs": [
         "server.js"
       ],
       "port": 4748,
       "env": {
-        "LIFELINE_PORT": "4748",
-        "LIFELINE_DATA_DIR": ".preview-data"
+        "ALLMYLIFE_PORT": "4748",
+        "ALLMYLIFE_DATA_DIR": ".preview-data"
       }
     },
     {

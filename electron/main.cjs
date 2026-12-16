@@ -1,8 +1,8 @@
 'use strict';
 /*
- * LifeLine desktop app.
+ * AllMyLife desktop app.
  * Starts the same local server the browser version uses (server.js) inside the app,
- * then shows it in a window. Memories live in %APPDATA%\LifeLine\data, or in the folder
+ * then shows it in a window. Memories live in %APPDATA%\AllMyLife\data, or in the folder
  * the user chose in Settings (electron/storage.cjs).
  */
 const { app, BrowserWindow, Menu, shell, ipcMain, screen, dialog, nativeTheme } = require('electron');
@@ -12,19 +12,19 @@ const quiet = require('./quiet.cjs');
 const storage = require('./storage.cjs');
 const health = require('./health.cjs');
 
-const TEST_REPORT = !app.isPackaged ? process.env.LIFELINE_TEST_REPORT : null;
+const TEST_REPORT = !app.isPackaged ? process.env.ALLMYLIFE_TEST_REPORT : null;
 const DESKTOP_PORT = 4767; // the browser version uses 4747, so both can run at once
 
-// Where memories are saved. Tests point LIFELINE_DATA_DIR at a temp folder, and then
-// LifeLine's own settings (folder.json, window.json) go next to it, never into the real ones.
+// Where memories are saved. Tests point ALLMYLIFE_DATA_DIR at a temp folder, and then
+// AllMyLife's own settings (folder.json, window.json) go next to it, never into the real ones.
 // The installed app never takes the folder from the environment (a restart inherits it).
-const TEST_DIR = !app.isPackaged && process.env.LIFELINE_DATA_DIR ? path.resolve(process.env.LIFELINE_DATA_DIR) : null;
+const TEST_DIR = !app.isPackaged && process.env.ALLMYLIFE_DATA_DIR ? path.resolve(process.env.ALLMYLIFE_DATA_DIR) : null;
 if (TEST_DIR) {
-  process.env.LIFELINE_TEST_DATA_DIR_SET = '1';
+  process.env.ALLMYLIFE_TEST_DATA_DIR_SET = '1';
   app.setPath('userData', path.join(path.dirname(TEST_DIR), 'userdata'));
 }
 const USER_DATA = app.getPath('userData');
-const folder = TEST_DIR && !process.env.LIFELINE_TEST_USE_CONFIG ? { dataDir: TEST_DIR, custom: false } : storage.readConfig(USER_DATA);
+const folder = TEST_DIR && !process.env.ALLMYLIFE_TEST_USE_CONFIG ? { dataDir: TEST_DIR, custom: false } : storage.readConfig(USER_DATA);
 // A chosen folder that has gone (a USB drive unplugged, a cloud folder renamed or not synced
 // yet): never start an empty timeline there; show the "can't find your memories" screen.
 const folderMissing = storage.isMissing(folder);
@@ -33,9 +33,9 @@ if (folder.custom && !folderMissing && !folder.hasTimeline && storage.timelineIn
     storage.writeConfig(USER_DATA, folder.dataDir); // remember it has a timeline now
   } catch {}
 }
-process.env.LIFELINE_DATA_DIR = folder.dataDir;
-// The movie and game search keys stay with this computer's LifeLine, never in the memories folder.
-process.env.LIFELINE_KEYS_FILE = path.join(USER_DATA, 'search-keys.json');
+process.env.ALLMYLIFE_DATA_DIR = folder.dataDir;
+// The movie and game search keys stay with this computer's AllMyLife, never in the memories folder.
+process.env.ALLMYLIFE_KEYS_FILE = path.join(USER_DATA, 'search-keys.json');
 const server = require('../server.js');
 
 let win = null;
@@ -46,7 +46,7 @@ let installUpdate = null; // set when the user chose "Restart now"
 let appUrl = null;
 const opened = []; // links the page asked to open (recorded for tests)
 
-// `LifeLine.exe --backup-to <file.zip>`: saves the same backup as Settings → Back up now, from
+// `AllMyLife.exe --backup-to <file.zip>`: saves the same backup as Settings → Back up now, from
 // wherever the memories are kept, then quits without showing anything. The uninstaller uses it.
 // Exit codes: 0 saved, 2 nothing saved yet, 3 the memories folder can't be found, 4 too many
 // photos for one file, 1 anything else.
@@ -120,7 +120,7 @@ async function boot() {
       minWidth: 640,
       minHeight: 480,
       show: false,
-      title: 'LifeLine',
+      title: 'AllMyLife',
       icon: path.join(__dirname, '..', 'build', 'icon.png'),
       backgroundColor: '#f6f6f8',
       autoHideMenuBar: true,
@@ -135,7 +135,7 @@ async function boot() {
   );
   if (b.maximized && !quiet.QUIET) win.maximize();
 
-  // Links (GitHub, a memory's links) open in the normal browser, never inside LifeLine.
+  // Links (GitHub, a memory's links) open in the normal browser, never inside AllMyLife.
   win.webContents.setWindowOpenHandler(({ url }) => {
     openOutside(url);
     return { action: 'deny' };
@@ -185,8 +185,8 @@ async function boot() {
     win.loadURL(
       'data:text/html;charset=utf-8,' +
         encodeURIComponent(
-          '<body style="font:15px system-ui;padding:40px;color:#222"><h2>LifeLine couldn’t start</h2>' +
-            '<p>Another program is using the ports LifeLine needs (4767 to 4776). Close it, or restart your computer, then open LifeLine again.</p></body>',
+          '<body style="font:15px system-ui;padding:40px;color:#222"><h2>AllMyLife couldn’t start</h2>' +
+            '<p>Another program is using the ports AllMyLife needs (4767 to 4776). Close it, or restart your computer, then open AllMyLife again.</p></body>',
         ),
     );
   }
@@ -201,7 +201,7 @@ function askPageToSave() {
   // code 0 doesn't count as crashed, so 1.8.0 waited 8 s for it and then stayed open.)
   if (!win || win.webContents.isCrashed() || pageHung || pageGone) return Promise.resolve(true);
   const ask = win.webContents
-    .executeJavaScript('window.__lifelinePrepareToClose ? window.__lifelinePrepareToClose() : true', true)
+    .executeJavaScript('window.__allmylifePrepareToClose ? window.__allmylifePrepareToClose() : true', true)
     .then((ok) => ok !== false)
     .catch(() => true);
   const timeout = new Promise((r) => setTimeout(() => r(false), 8000));
@@ -215,8 +215,8 @@ function openOutside(url) {
   shell.openExternal(url);
 }
 
-// ---- when something goes wrong: LifeLine's own message, and a log for next time ----
-// <userData>/lifeline-log.txt (electron/health.cjs) records the window not responding, the page or the
+// ---- when something goes wrong: AllMyLife's own message, and a log for next time ----
+// <userData>/allmylife-log.txt (electron/health.cjs) records the window not responding, the page or the
 // graphics part stopping, and the app itself stalling (a worker thread watches it), each with the import's
 // step and file number and the memory in use. Never post words, names or paths from a backup.
 const hlog = health.createLog(USER_DATA);
@@ -236,14 +236,14 @@ const stateLine = () => `${health.describeImport(pageImport)}; ${memoryLine()}`;
 function logProblem(what) {
   hlog.write(`${what}. ${stateLine()}`);
 }
-// kind: 'hang' (Wait / Reopen) or 'gone' (Close LifeLine / Reopen).
+// kind: 'hang' (Wait / Reopen) or 'gone' (Close AllMyLife / Reopen).
 function showTrouble(kind) {
   if (!win || win.isDestroyed() || shuttingDown) return;
   if (trouble && !trouble.isDestroyed()) {
     if (trouble.kind === kind) return trouble.focus();
     trouble.destroy();
   }
-  const t = new BrowserWindow({
+  const t = new BrowserWindow(quiet.windowOptions({
     parent: win,
     width: 460,
     height: 290,
@@ -252,10 +252,10 @@ function showTrouble(kind) {
     maximizable: false,
     frame: false,
     show: false,
-    title: 'LifeLine',
+    title: 'AllMyLife',
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#1d1f27' : '#ffffff',
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: true },
-  });
+  }));
   trouble = t;
   t.kind = kind;
   const b = win.getBounds();
@@ -272,7 +272,7 @@ function showTrouble(kind) {
         if (pageHung && !trouble) showTrouble('hang');
       }, 60000).unref();
     } else if (choice === 'quit') {
-      hlog.write('Chose Close LifeLine.');
+      hlog.write('Chose Close AllMyLife.');
       t.destroy();
       if (win && !win.isDestroyed()) win.close(); // the page has gone, so nothing is waited for
     } else if (choice === 'reopen') {
@@ -284,13 +284,13 @@ function showTrouble(kind) {
   t.on('closed', () => {
     if (trouble === t) trouble = null;
   });
-  t.once('ready-to-show', () => (TEST_REPORT ? t.showInactive() : t.show()));
+  t.once('ready-to-show', () => (quiet.QUIET ? quiet.showWindow(t) : TEST_REPORT ? t.showInactive() : t.show()));
   t.loadFile(path.join(__dirname, 'trouble.html'), { query: { kind } });
 }
 function closeTrouble(kind) {
   if (trouble && !trouble.isDestroyed() && (!kind || trouble.kind === kind)) trouble.destroy();
 }
-// Reopen: a page that hangs is stopped first, then LifeLine loads again. Everything saved stays.
+// Reopen: a page that hangs is stopped first, then AllMyLife loads again. Everything saved stays.
 function reopenPage() {
   if (!win || win.isDestroyed() || !appUrl) return;
   pageHung = false;
@@ -305,7 +305,7 @@ function reopenPage() {
   win.webContents.loadURL(appUrl);
 }
 function setUpHealth() {
-  hlog.write(`LifeLine ${require('../package.json').version} started (Electron ${process.versions.electron}, Windows ${process.getSystemVersion ? process.getSystemVersion() : ''}).`);
+  hlog.write(`AllMyLife ${require('../package.json').version} started (Electron ${process.versions.electron}, Windows ${process.getSystemVersion ? process.getSystemVersion() : ''}).`);
   health.watchMainThread(hlog.file, stateLine);
   let hungAt = 0;
   win.on('unresponsive', () => {
@@ -359,7 +359,7 @@ function setUpHealth() {
 }
 app.on('child-process-gone', (_e, d) => {
   if (shuttingDown || d.reason === 'clean-exit') return;
-  logProblem(`A part of LifeLine stopped: ${d.type}${d.name ? ` (${String(d.name).slice(0, 40)})` : ''}, ${d.reason}, code ${d.exitCode}`);
+  logProblem(`A part of AllMyLife stopped: ${d.type}${d.name ? ` (${String(d.name).slice(0, 40)})` : ''}, ${d.reason}, code ${d.exitCode}`);
 });
 
 // ---- the memories folder (Settings → Move to another folder…) ----
@@ -368,7 +368,7 @@ function setUpStorage() {
   const fromSender = (e) => win && e.sender === win.webContents;
   const appDirs = app.isPackaged ? [path.dirname(process.execPath), process.resourcesPath] : [];
   // Only a folder the user actually picked (or the standard one) can be applied, so nothing
-  // running in the page can make LifeLine copy the memories somewhere else.
+  // running in the page can make AllMyLife copy the memories somewhere else.
   const offered = new Set();
   const describe = (target) => {
     offered.add(path.resolve(target));
@@ -385,16 +385,16 @@ function setUpStorage() {
   // Pick a folder (the system's folder picker), then say what's in it.
   ipcMain.handle('storage-pick', async (e) => {
     if (!fromSender(e)) return null;
-    let picked = !app.isPackaged && process.env.LIFELINE_TEST_PICK; // tests: no picker window
+    let picked = !app.isPackaged && process.env.ALLMYLIFE_TEST_PICK; // tests: no picker window
     if (!picked) {
-      const r = await dialog.showOpenDialog(win, { title: 'Choose where LifeLine keeps your memories', properties: ['openDirectory', 'createDirectory'] });
+      const r = await dialog.showOpenDialog(win, { title: 'Choose where AllMyLife keeps your memories', properties: ['openDirectory', 'createDirectory'] });
       if (r.canceled || !r.filePaths[0]) return { canceled: true };
       picked = r.filePaths[0];
     }
     return describe(folderMissing ? picked : storage.resolveTarget(picked));
   });
   ipcMain.handle('storage-describe-default', (e) => (fromSender(e) ? describe(storage.defaultDir(USER_DATA)) : null));
-  // mode: 'move' | 'replace' | 'use'. Saves first, copies and checks, then restarts LifeLine on the new folder.
+  // mode: 'move' | 'replace' | 'use'. Saves first, copies and checks, then restarts AllMyLife on the new folder.
   ipcMain.handle('storage-apply', async (e, { target, mode }) => {
     if (!fromSender(e) || storageBusy || typeof target !== 'string' || !['move', 'replace', 'use'].includes(mode)) return { error: 'Not now.' };
     if (!offered.has(path.resolve(target))) return { error: 'Choose the folder again.' };
@@ -422,7 +422,7 @@ function setUpStorage() {
       return { ok: true, ...result };
     } catch (err) {
       server.freeze(false);
-      return { error: `LifeLine couldn’t use that folder: ${err.message}. Nothing was changed.` };
+      return { error: `AllMyLife couldn’t use that folder: ${err.message}. Nothing was changed.` };
     } finally {
       storageBusy = false;
     }
@@ -434,14 +434,14 @@ function setUpStorage() {
 let storageTestResult = null;
 function restart() {
   closeChecked = true; // the page has already saved
-  for (const k of ['LIFELINE_DATA_DIR', 'LIFELINE_TEST_DATA_DIR_SET']) delete process.env[k]; // the restart reads folder.json
+  for (const k of ['ALLMYLIFE_DATA_DIR', 'ALLMYLIFE_TEST_DATA_DIR_SET']) delete process.env[k]; // the restart reads folder.json
   app.relaunch();
   app.quit();
 }
 
 // ---- backups (Settings → Back up now) ----
-// A backup is a download of "LifeLine backup <day>.zip". Windows' Save window asks where it goes,
-// starting in the folder used last time. LifeLine remembers when and where the last one was saved
+// A backup is a download of "AllMyLife backup <day>.zip". Windows' Save window asks where it goes,
+// starting in the folder used last time. AllMyLife remembers when and where the last one was saved
 // (<userData>/backup.json), and says when one couldn't be saved (this session only).
 const BACKUP_FILE = path.join(USER_DATA, 'backup.json');
 const CLOUD_DIR = /[\\/](OneDrive|Dropbox|Google Drive|My Drive|iCloud ?Drive)/i;
@@ -470,13 +470,13 @@ function sendBackupState(done) {
   if (win && !win.isDestroyed()) win.webContents.send('backup-state', { ...backupForPage(), done: done || null });
 }
 function watchBackupDownload(_e, item) {
-  if (!/^LifeLine backup .*\.(zip|json)$/i.test(item.getFilename())) return; // a snapshot picture, say
-  const testTo = !app.isPackaged && process.env.LIFELINE_TEST_BACKUP_TO; // tests: no Save window
-  const testCancel = !app.isPackaged && process.env.LIFELINE_TEST_BACKUP_CANCEL; // tests: as if the Save window were cancelled
+  if (!/^AllMyLife backup .*\.(zip|json)$/i.test(item.getFilename())) return; // a snapshot picture, say
+  const testTo = !app.isPackaged && process.env.ALLMYLIFE_TEST_BACKUP_TO; // tests: no Save window
+  const testCancel = !app.isPackaged && process.env.ALLMYLIFE_TEST_BACKUP_CANCEL; // tests: as if the Save window were cancelled
   if (testTo) item.setSavePath(path.join(testTo, item.getFilename()));
   else if (backupLast && fs.existsSync(path.dirname(backupLast.path))) {
-    item.setSaveDialogOptions({ title: 'Save a backup of LifeLine', defaultPath: path.join(path.dirname(backupLast.path), item.getFilename()) });
-  } else item.setSaveDialogOptions({ title: 'Save a backup of LifeLine' });
+    item.setSaveDialogOptions({ title: 'Save a backup of AllMyLife', defaultPath: path.join(path.dirname(backupLast.path), item.getFilename()) });
+  } else item.setSaveDialogOptions({ title: 'Save a backup of AllMyLife' });
   const folderOf = (p) => (p ? path.dirname(p) : '');
   // A save that can't be written (an unplugged drive, a full disk) stops as "interrupted" and would
   // wait to be resumed: stop it, and say so.
@@ -527,12 +527,12 @@ function setUpBackups() {
     const lastDir = backupLast && path.dirname(backupLast.path);
     const defaultPath = lastDir && fs.existsSync(lastDir) ? lastDir : app.getPath('documents');
     let picked;
-    const testFrom = !app.isPackaged && process.env.LIFELINE_TEST_RESTORE_FROM; // tests: no Open window
+    const testFrom = !app.isPackaged && process.env.ALLMYLIFE_TEST_RESTORE_FROM; // tests: no Open window
     if (testFrom) {
       restoreAskedIn = defaultPath;
       picked = testFrom === 'cancel' ? null : testFrom;
     } else {
-      const r = await dialog.showOpenDialog(win, { title: 'Restore from a backup', defaultPath, properties: ['openFile'], filters: [{ name: 'LifeLine backup', extensions: ['zip', 'json'] }] });
+      const r = await dialog.showOpenDialog(win, { title: 'Restore from a backup', defaultPath, properties: ['openFile'], filters: [{ name: 'AllMyLife backup', extensions: ['zip', 'json'] }] });
       picked = !r.canceled && r.filePaths[0];
     }
     if (!picked) return { canceled: true };
@@ -542,7 +542,7 @@ function setUpBackups() {
     } catch {
       stat = null;
     }
-    if (!stat || !stat.isFile()) return { error: 'LifeLine can’t open that file. Is the drive plugged in?' };
+    if (!stat || !stat.isFile()) return { error: 'AllMyLife can’t open that file. Is the drive plugged in?' };
     return { token: server.offerFile(picked), name: path.basename(picked), modified: stat.mtimeMs };
   });
 }
@@ -556,8 +556,8 @@ function sendSnapshotState(state) {
   if (win && !win.isDestroyed()) win.webContents.send('snapshot-state', state);
 }
 function watchSnapshotDownload(_e, item) {
-  if (!/^LifeLine snapshot .*\.png$/i.test(item.getFilename())) return; // a backup, say
-  const testTo = !app.isPackaged && process.env.LIFELINE_TEST_SNAPSHOT_TO; // tests: no Save window
+  if (!/^AllMyLife snapshot .*\.png$/i.test(item.getFilename())) return; // a backup, say
+  const testTo = !app.isPackaged && process.env.ALLMYLIFE_TEST_SNAPSHOT_TO; // tests: no Save window
   if (testTo) item.setSavePath(path.join(testTo, item.getFilename()));
   else {
     let pictures = '';
@@ -605,7 +605,7 @@ function setUpSnapshots() {
 // The page shows this state in the top bar ("Update available"), About and Settings.
 //   checking | latest | available (found, not downloaded) | downloading | ready | error | portable | dev
 // "Download updates automatically" (on unless turned off) lives in <userData>/updates.json.
-// When it's off, LifeLine only checks, and downloads when the person picks Update now.
+// When it's off, AllMyLife only checks, and downloads when the person picks Update now.
 let update = { status: 'dev' };
 let autoUpdater = null;
 let downloadToken = null; // cancels the update download under way, so a stalled one can be started again
@@ -705,7 +705,7 @@ function setUpUpdates() {
     if (update.status === 'available') downloadUpdate();
     else setUpdate(update);
   });
-  // Update later: a download already under way carries on, and installs when LifeLine closes.
+  // Update later: a download already under way carries on, and installs when AllMyLife closes.
   ipcMain.on('update-later', (e) => {
     if (!fromSender(e) || !installWhenReady) return;
     installWhenReady = false;
@@ -809,7 +809,7 @@ app.on('before-quit', (e) => {
   finish();
 });
 
-// The window stopping and the page quitting, faked, then LifeLine's message, its buttons and the log.
+// The window stopping and the page quitting, faked, then AllMyLife's message, its buttons and the log.
 async function healthSelfTest(js) {
   const out = {};
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -821,12 +821,12 @@ async function healthSelfTest(js) {
   const text = () => trouble.webContents.executeJavaScript('document.body.innerText', true);
   const click = (id) => trouble.webContents.executeJavaScript(`document.getElementById('${id}').click(); true`, true);
   const shot = async (name) => {
-    if (!process.env.LIFELINE_TEST_SHOTS) return;
-    fs.mkdirSync(process.env.LIFELINE_TEST_SHOTS, { recursive: true });
-    fs.writeFileSync(path.join(process.env.LIFELINE_TEST_SHOTS, `${name}.png`), (await trouble.webContents.capturePage()).toPNG());
+    if (!process.env.ALLMYLIFE_TEST_SHOTS) return;
+    fs.mkdirSync(process.env.ALLMYLIFE_TEST_SHOTS, { recursive: true });
+    fs.writeFileSync(path.join(process.env.ALLMYLIFE_TEST_SHOTS, `${name}.png`), (await trouble.webContents.capturePage()).toPNG());
   };
   out.throttledBefore = win.webContents.getBackgroundThrottling();
-  await js(`lifelineDesktop.health.report({ phase: 'photos', done: 1234, total: 10000, name: 'not logged' }); true`);
+  await js(`allmylifeDesktop.health.report({ phase: 'photos', done: 1234, total: 10000, name: 'not logged' }); true`);
   await wait(300);
   out.throttledWhileImporting = win.webContents.getBackgroundThrottling();
   win.emit('unresponsive');
@@ -852,10 +852,10 @@ async function healthSelfTest(js) {
   }
   out.reopened = await until(async () => !win.webContents.isCrashed() && !!(await js('!!document.querySelector("#lensBar")').catch(() => false)), 15000);
   out.messageGone = !open();
-  await js(`lifelineDesktop.health.report({ phase: 'videos', done: 3, total: 9 }); true`);
+  await js(`allmylifeDesktop.health.report({ phase: 'videos', done: 3, total: 9 }); true`);
   await wait(300);
   out.throttledAfterReopen = win.webContents.getBackgroundThrottling();
-  await js(`lifelineDesktop.health.report({ end: 'done' }); true`);
+  await js(`allmylifeDesktop.health.report({ end: 'done' }); true`);
   await wait(300);
   out.throttledAfter = win.webContents.getBackgroundThrottling();
   out.log = fs.readFileSync(hlog.file, 'utf8');
@@ -865,8 +865,8 @@ async function healthSelfTest(js) {
 // ---- self-test (dev runs only, used by tests/run.cjs) ----
 function runSelfTest(port) {
   const report = { checks: {}, error: null };
-  if (!process.env.LIFELINE_TEST_DATA_DIR_SET) {
-    report.error = 'Self-test needs its own LIFELINE_DATA_DIR';
+  if (!process.env.ALLMYLIFE_TEST_DATA_DIR_SET) {
+    report.error = 'Self-test needs its own ALLMYLIFE_DATA_DIR';
     fs.writeFileSync(TEST_REPORT, JSON.stringify(report));
     readyToQuit = true;
     return app.quit();
@@ -886,9 +886,9 @@ function runSelfTest(port) {
       const js = (code) => win.webContents.executeJavaScript(code, true);
       await new Promise((r) => setTimeout(r, 1500));
       const shotEarly = async (name) => {
-        if (!process.env.LIFELINE_TEST_SHOTS) return;
-        fs.mkdirSync(process.env.LIFELINE_TEST_SHOTS, { recursive: true });
-        fs.writeFileSync(path.join(process.env.LIFELINE_TEST_SHOTS, `${name}.png`), (await win.webContents.capturePage()).toPNG());
+        if (!process.env.ALLMYLIFE_TEST_SHOTS) return;
+        fs.mkdirSync(process.env.ALLMYLIFE_TEST_SHOTS, { recursive: true });
+        fs.writeFileSync(path.join(process.env.ALLMYLIFE_TEST_SHOTS, `${name}.png`), (await win.webContents.capturePage()).toPNG());
       };
       if (folderMissing) {
         report.checks.missing = { text: await js('document.body.innerText'), serverStarted: !!port, folderCreated: fs.existsSync(folder.dataDir) };
@@ -896,17 +896,17 @@ function runSelfTest(port) {
         clearTimeout(timer);
         return done();
       }
-      // LIFELINE_TEST_HEALTH: only the "stopped responding" handling (npm test -- --only health).
-      if (process.env.LIFELINE_TEST_HEALTH) {
+      // ALLMYLIFE_TEST_HEALTH: only the "stopped responding" handling (npm test -- --only health).
+      if (process.env.ALLMYLIFE_TEST_HEALTH) {
         report.checks.health = await healthSelfTest(js);
         clearTimeout(timer);
         return done();
       }
       report.checks.serverPort = port;
       const shot = async (name) => {
-        if (!process.env.LIFELINE_TEST_SHOTS) return;
-        fs.mkdirSync(process.env.LIFELINE_TEST_SHOTS, { recursive: true });
-        fs.writeFileSync(path.join(process.env.LIFELINE_TEST_SHOTS, `${name}.png`), (await win.webContents.capturePage()).toPNG());
+        if (!process.env.ALLMYLIFE_TEST_SHOTS) return;
+        fs.mkdirSync(process.env.ALLMYLIFE_TEST_SHOTS, { recursive: true });
+        fs.writeFileSync(path.join(process.env.ALLMYLIFE_TEST_SHOTS, `${name}.png`), (await win.webContents.capturePage()).toPNG());
       };
       await shot('whats-new-after-update');
       report.checks.whatsNewOnStart = await js(`(() => { const h = document.querySelector('#modal:not([hidden]) h2'); const t = h ? h.textContent : ''; const c = document.querySelector('#modal [data-close]'); if (c) c.click(); return t; })()`);
@@ -915,14 +915,14 @@ function runSelfTest(port) {
         title: document.title,
         hasTimeline: !!document.querySelector('#lensBar'),
         storeMode: typeof fetch === 'function',
-        desktopBridge: typeof window.lifelineDesktop === 'object' && typeof window.lifelineDesktop.onUpdateState === 'function' && typeof window.lifelineDesktop.checkForUpdates === 'function',
-        safeClose: typeof window.__lifelinePrepareToClose === 'function',
-        updateState: await window.lifelineDesktop.getUpdateState(),
+        desktopBridge: typeof window.allmylifeDesktop === 'object' && typeof window.allmylifeDesktop.onUpdateState === 'function' && typeof window.allmylifeDesktop.checkForUpdates === 'function',
+        safeClose: typeof window.__allmylifePrepareToClose === 'function',
+        updateState: await window.allmylifeDesktop.getUpdateState(),
         updateRowInAbout: (() => { document.querySelector('#menu [data-act="about"]').click(); const ok = !!document.querySelector('#modal [data-update-row]'); return ok; })(),
       }))()`);
       // Feed each update state through the real IPC path and read what About shows.
-      // LIFELINE_TEST_SHOTS=<folder> also saves a picture of each.
-      const shots = process.env.LIFELINE_TEST_SHOTS;
+      // ALLMYLIFE_TEST_SHOTS=<folder> also saves a picture of each.
+      const shots = process.env.ALLMYLIFE_TEST_SHOTS;
       report.checks.updateRows = {};
       for (const state of [{ status: 'checking' }, { status: 'latest' }, { status: 'available', version: '9.9.9' }, { status: 'downloading', version: '9.9.9', percent: 42 }, { status: 'ready', version: '9.9.9' }, { status: 'error' }, { status: 'portable' }]) {
         setUpdate(state);
@@ -989,7 +989,7 @@ function runSelfTest(port) {
         const before = box.checked;
         box.click();
         await new Promise(r => setTimeout(r, 300));
-        const s = await window.lifelineDesktop.getUpdateState();
+        const s = await window.allmylifeDesktop.getUpdateState();
         return { shown: true, before, after: box.checked, stateAfter: s.autoDownload };
       })()`);
       await shot('settings-auto-download');
@@ -997,7 +997,7 @@ function runSelfTest(port) {
       await js(`(async () => { document.querySelector('#modal [data-update-auto]').click(); await new Promise(r => setTimeout(r, 300)); document.querySelector('#modal [type="submit"]').click(); })()`);
       report.checks.autoDownload.fileBack = fs.existsSync(PREFS_FILE) ? JSON.parse(fs.readFileSync(PREFS_FILE, 'utf8')) : null;
       // Settings: rows with no ×, the update status with when it was checked, and Back up now
-      // (saved into LIFELINE_TEST_BACKUP_TO instead of asking with the Save window).
+      // (saved into ALLMYLIFE_TEST_BACKUP_TO instead of asking with the Save window).
       checkedAt = Date.now() - 5 * 60 * 1000;
       setUpdate({ status: 'latest' });
       await new Promise((r) => setTimeout(r, 250));
@@ -1018,11 +1018,11 @@ function runSelfTest(port) {
         report.checks.settings.backupFile = JSON.parse(fs.readFileSync(BACKUP_FILE, 'utf8'));
       } catch {}
       // A backup that can't be written (an unplugged drive, say).
-      const testTo = process.env.LIFELINE_TEST_BACKUP_TO;
+      const testTo = process.env.ALLMYLIFE_TEST_BACKUP_TO;
       if (testTo) {
         const blocker = path.join(testTo, 'not-a-folder'); // a file where the folder should be: the save fails
         fs.writeFileSync(blocker, 'x');
-        process.env.LIFELINE_TEST_BACKUP_TO = path.join(blocker, 'drive');
+        process.env.ALLMYLIFE_TEST_BACKUP_TO = path.join(blocker, 'drive');
         report.checks.settings.failed = await js(`(async () => {
           const m = document.querySelector('#modal');
           m.querySelector('[data-backup]').click();
@@ -1030,7 +1030,7 @@ function runSelfTest(port) {
           return m.querySelector('[data-backup-row]').innerText;
         })()`);
         await shot('settings-backup-failed');
-        process.env.LIFELINE_TEST_BACKUP_TO = testTo;
+        process.env.ALLMYLIFE_TEST_BACKUP_TO = testTo;
       }
       setUpdate({ status: 'ready', version: '9.9.9' });
       await new Promise((r) => setTimeout(r, 250));
@@ -1068,19 +1068,19 @@ function runSelfTest(port) {
           };
         })()`);
         const so = {};
-        process.env.LIFELINE_TEST_BACKUP_CANCEL = '1';
+        process.env.ALLMYLIFE_TEST_BACKUP_CANCEL = '1';
         so.cancelled = await eraseTry();
         await shot('start-over-cancelled');
-        delete process.env.LIFELINE_TEST_BACKUP_CANCEL;
-        process.env.LIFELINE_TEST_BACKUP_TO = path.join(testTo, 'not-a-folder', 'drive');
+        delete process.env.ALLMYLIFE_TEST_BACKUP_CANCEL;
+        process.env.ALLMYLIFE_TEST_BACKUP_TO = path.join(testTo, 'not-a-folder', 'drive');
         so.failed = await eraseTry();
         await shot('start-over-failed');
         const startOverDir = path.join(testTo, 'Start over');
         fs.mkdirSync(startOverDir, { recursive: true });
-        process.env.LIFELINE_TEST_BACKUP_TO = startOverDir;
+        process.env.ALLMYLIFE_TEST_BACKUP_TO = startOverDir;
         so.saved = await eraseTry();
         await shot('start-over-saved');
-        process.env.LIFELINE_TEST_BACKUP_TO = testTo;
+        process.env.ALLMYLIFE_TEST_BACKUP_TO = testTo;
         so.undo = await js(`(async () => {
           const b = document.querySelector('#toast:not([hidden]) button');
           if (!b) return { clicked: false };
@@ -1091,8 +1091,8 @@ function runSelfTest(port) {
         })()`);
         report.checks.startOver = so;
       }
-      // Snapshot → Save picture… (saved into LIFELINE_TEST_SNAPSHOT_TO instead of asking with the Save window).
-      if (process.env.LIFELINE_TEST_SNAPSHOT_TO) {
+      // Snapshot → Save picture… (saved into ALLMYLIFE_TEST_SNAPSHOT_TO instead of asking with the Save window).
+      if (process.env.ALLMYLIFE_TEST_SNAPSHOT_TO) {
         report.checks.snapshot = await js(`(async () => {
           const wait = (ms) => new Promise(r => setTimeout(r, ms));
           const m = document.querySelector('#modal');
@@ -1114,9 +1114,9 @@ function runSelfTest(port) {
         await shot('snapshot-saved');
       }
       // Settings → Restore from backup…: the Open window starts in the last backup's folder
-      // (LIFELINE_TEST_RESTORE_FROM picks instead of the window; "cancel" closes it).
+      // (ALLMYLIFE_TEST_RESTORE_FROM picks instead of the window; "cancel" closes it).
       if (testTo) {
-        const zip = fs.readdirSync(testTo).find((f) => /^LifeLine backup .*\.zip$/i.test(f));
+        const zip = fs.readdirSync(testTo).find((f) => /^AllMyLife backup .*\.zip$/i.test(f));
         const restore = {};
         const clickRestore = `(async () => {
           document.querySelector('#toast').hidden = true;
@@ -1124,13 +1124,13 @@ function runSelfTest(port) {
           await new Promise(r => setTimeout(r, 300));
           document.querySelector('#modal [data-restore]').click();
         })()`;
-        process.env.LIFELINE_TEST_RESTORE_FROM = 'cancel';
+        process.env.ALLMYLIFE_TEST_RESTORE_FROM = 'cancel';
         restoreAskedIn = null;
         await js(clickRestore);
         await new Promise((r) => setTimeout(r, 600));
         restore.cancelAskedIn = restoreAskedIn;
         restore.afterCancel = await js(`({ modalOpen: !document.querySelector('#modal').hidden && !!document.querySelector('#modal').innerText.trim(), toast: document.querySelector('#toast').hidden ? '' : document.querySelector('#toast').innerText })`);
-        process.env.LIFELINE_TEST_RESTORE_FROM = zip ? path.join(testTo, zip) : 'cancel';
+        process.env.ALLMYLIFE_TEST_RESTORE_FROM = zip ? path.join(testTo, zip) : 'cancel';
         restoreAskedIn = null;
         await js(clickRestore);
         restore.confirm = await js(`(async () => {
@@ -1146,7 +1146,7 @@ function runSelfTest(port) {
           for (let i = 0; i < 50 && !/Backup restored/.test(document.querySelector('#toast').innerText); i++) await new Promise(r => setTimeout(r, 100));
           return document.querySelector('#toast').innerText;
         })()`);
-        delete process.env.LIFELINE_TEST_RESTORE_FROM;
+        delete process.env.ALLMYLIFE_TEST_RESTORE_FROM;
         restore.saved = await askPageToSave(); // the restored timeline reaches the disk before the checks below
         report.checks.restore = restore;
       }
@@ -1154,14 +1154,14 @@ function runSelfTest(port) {
       report.checks.version = await js(`fetch('api/version').then(r => r.json())`);
       report.checks.save = await js(`(async () => {
         const body = { version: 1, updatedAt: 'selftest-' + Date.now(), events: [], layers: [] };
-        const put = await fetch('api/data', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'x-lifeline-force': '1' }, body: JSON.stringify(body) });
+        const put = await fetch('api/data', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'x-allmylife-force': '1' }, body: JSON.stringify(body) });
         const after = await fetch('api/data', { cache: 'no-store' }).then(r => r.json());
         return { putStatus: put.status, savedBack: after.updatedAt === body.updatedAt };
       })()`);
-      await js(`window.open('https://github.com/alistotleLB/LifeLine'); 1`);
+      await js(`window.open('https://github.com/alistotleLB/AllMyLife'); 1`);
       report.checks.linksOpenOutside = opened.slice();
       report.checks.dataDir = server.DATA_DIR;
-      if (process.env.LIFELINE_TEST_PICK) {
+      if (process.env.ALLMYLIFE_TEST_PICK) {
         const st = {};
         st.shown = await js(`(async () => {
           document.querySelector('#modal [data-close]') && document.querySelector('#modal [data-close]').click();

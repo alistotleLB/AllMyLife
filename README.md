@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="docs/img/icon.png" width="110" alt="LifeLine icon">
+  <img src="docs/img/icon.png" width="110" alt="AllMyLife icon">
 </p>
 
-<h1 align="center">LifeLine</h1>
+<h1 align="center">AllMyLife</h1>
 
 <p align="center"><b>Your whole life, on one timeline.</b></p>
 
@@ -13,14 +13,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/alistotleLB/LifeLine/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/alistotleLB/LifeLine?color=4657d6&label=release"></a>
+  <a href="https://github.com/alistotleLB/AllMyLife/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/alistotleLB/AllMyLife?color=4657d6&label=release"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-4657d6"></a>
   <img alt="Windows, or any browser" src="https://img.shields.io/badge/runs%20on-Windows%20%7C%20any%20browser-444">
   <img alt="No account, no cloud" src="https://img.shields.io/badge/data-stays%20on%20your%20computer-2e9d6a">
 </p>
 
 <p align="center">
-  <a href="https://github.com/alistotleLB/LifeLine/releases/latest/download/LifeLine-Setup.exe"><img alt="Download LifeLine for Windows" src="https://img.shields.io/badge/%E2%AC%87%20Download%20LifeLine-for%20Windows-4657d6?style=for-the-badge" height="44"></a>
+  <a href="https://github.com/alistotleLB/AllMyLife/releases/latest/download/AllMyLife-Setup.exe"><img alt="Download AllMyLife for Windows" src="https://img.shields.io/badge/%E2%AC%87%20Download%20AllMyLife-for%20Windows-4657d6?style=for-the-badge" height="44"></a>
 </p>
 
 <p align="center">
@@ -31,22 +31,22 @@
 
 **How to install it**
 
-1. Click the **Download LifeLine** button above. Your browser saves `LifeLine-Setup.exe`, usually in your Downloads folder.
+1. Click the **Download AllMyLife** button above. Your browser saves `AllMyLife-Setup.exe`, usually in your Downloads folder.
 2. Open that file.
-3. If Windows shows "Windows protected your PC", click **More info**, then **Run anyway**. (LifeLine isn't signed yet; it's safe.)
-4. Click **Install**. LifeLine opens when it's done, and you'll find it in the Start menu from then on.
+3. If Windows shows "Windows protected your PC", click **More info**, then **Run anyway**. (AllMyLife isn't signed yet; it's safe.)
+4. Click **Install**. AllMyLife opens when it's done, and you'll find it in the Start menu from then on.
 
 <p align="center">
-  <img src="docs/img/01-whole-life.png" alt="LifeLine showing a whole life from 1990 to today: chapters across the top, then layers for countries, homes, education, work and relationships">
+  <img src="docs/img/01-whole-life.png" alt="AllMyLife showing a whole life from 1990 to today: chapters across the top, then layers for countries, homes, education, work and relationships">
 </p>
 
 <p align="center"><sub>Every screenshot shows Maya, a made-up person. Your own timeline never leaves your computer.</sub></p>
 
-## Why LifeLine
+## Why AllMyLife
 
 You don't remember your life as a list. You remember it in layers. The flat you lived in when you started that job. Who you were dating the summer you moved countries. The year everything changed at once.
 
-LifeLine puts those layers side by side, like tracks in an editing timeline, so you can finally see what was happening at the same time. Start with whatever comes back first, whether it's a single afternoon or ten years in one city. Dates can be as fuzzy as your memory. Over a few evenings, the story takes shape.
+AllMyLife puts those layers side by side, like tracks in an editing timeline, so you can finally see what was happening at the same time. Start with whatever comes back first, whether it's a single afternoon or ten years in one city. Dates can be as fuzzy as your memory. Over a few evenings, the story takes shape.
 
 It was made by a TV producer who spends his days on edit timelines and wanted one for the thing that matters most.
 
@@ -66,7 +66,7 @@ It was made by a TV producer who spends his days on edit timelines and wanted on
 - **Keep what you watched and played.** Add movies, series, songs and games with their poster and story, rate them out of five stars, and drag them from Your library onto a memory.
 - **Scrub through the years.** Drag along the dates at the top to see your age, the country you lived in and a post from that time.
 - **Watch it back.** Play turns your life, a chapter or a friendship into a slideshow.
-- **Never lose a thing.** Every change saves instantly, undo goes back step by step (even after you close LifeLine), and a daily backup is kept automatically.
+- **Never lose a thing.** Every change saves instantly, undo goes back step by step (even after you close AllMyLife), and a daily backup is kept automatically.
 
 ## Screenshots
 
@@ -86,19 +86,19 @@ It was made by a TV producer who spends his days on edit timelines and wanted on
 
 ## Download
 
-Get the latest version from the **[Releases page](https://github.com/alistotleLB/LifeLine/releases/latest)**.
+Get the latest version from the **[Releases page](https://github.com/alistotleLB/AllMyLife/releases/latest)**.
 
 | You want | Download | Notes |
 |---|---|---|
-| The Windows app (recommended) | [`LifeLine-Setup.exe`](https://github.com/alistotleLB/LifeLine/releases/latest/download/LifeLine-Setup.exe) | Installs in seconds, adds a Start menu entry and keeps itself up to date |
-| The Windows app with no install | `LifeLine-<version>-portable.exe` | Run it from anywhere, such as a USB stick. It doesn't update itself |
+| The Windows app (recommended) | [`AllMyLife-Setup.exe`](https://github.com/alistotleLB/AllMyLife/releases/latest/download/AllMyLife-Setup.exe) | Installs in seconds, adds a Start menu entry and keeps itself up to date |
+| The Windows app with no install | `AllMyLife-<version>-portable.exe` | Run it from anywhere, such as a USB stick. It doesn't update itself |
 | Mac, Linux or any browser | The source code | Install [Node.js](https://nodejs.org), then run `npm start` in the folder. See [Developing](docs/DEVELOPING.md) |
 
-> **Windows says "Windows protected your PC".** LifeLine isn't code-signed yet, so SmartScreen warns about it like any new app. Click **More info**, then **Run anyway**. All the source code is in this repository.
+> **Windows says "Windows protected your PC".** AllMyLife isn't code-signed yet, so SmartScreen warns about it like any new app. Click **More info**, then **Run anyway**. All the source code is in this repository.
 
 ## Quick start
 
-1. **Open LifeLine** and add your birthday in **⋯ → Settings**, so every year shows how old you were.
+1. **Open AllMyLife** and add your birthday in **⋯ → Settings**, so every year shows how old you were.
 2. **Start with the big pieces.** Click the Country layer and pick the countries you've lived in. Then add your homes, schools and jobs as periods.
 3. **Click anywhere on a layer** to add a memory at that moment. Or press `N`.
 4. **Name your chapters** on the strip under the years, such as "School years" or "First job".
@@ -109,9 +109,9 @@ The full list of everything you can do, with shortcuts, is in the **[user guide]
 
 ## Your memories are yours
 
-- **Nothing leaves your computer.** No account, no cloud and no tracking. LifeLine only goes online to check for a new version, and when you look something up: for a song, only the words you type go to Apple, and the song's name, artist and length to MusicBrainz; for a movie, series or game, only the words you type go to TMDB or RAWG, with your own free key.
+- **Nothing leaves your computer.** No account, no cloud and no tracking. AllMyLife only goes online to check for a new version, and when you look something up: for a song, only the words you type go to Apple, and the song's name, artist and length to MusicBrainz; for a movie, series or game, only the words you type go to TMDB or RAWG, with your own free key.
 - **Plain files you own, where you want them.** Your timeline is one JSON file with your photos in a folder next to it. **⋯ → Settings** shows where, and **Change folder…** moves everything to a folder you choose, such as OneDrive or a USB drive.
-- **Backups built in.** A copy is kept for each of the last 30 days you used LifeLine. **Settings → Back up now** makes one `.zip` with all your memories and photos.
+- **Backups built in.** A copy is kept for each of the last 30 days you used AllMyLife. **Settings → Back up now** makes one `.zip` with all your memories and photos.
 
 ## FAQ
 
@@ -120,6 +120,8 @@ The full list of everything you can do, with shortcuts, is in the **[user guide]
 **Do I need an account or the internet?** Neither. Everything works offline, the world map included. Only looking up a song needs the internet.
 
 **How do I move to a new computer?** Choose **Settings → Back up now** for one `.zip` file, then **Settings → Restore from backup…** on the new computer.
+
+**I used LifeLine. How do I move to AllMyLife?** AllMyLife is LifeLine's new name. Uninstall LifeLine and leave **Save a backup of my timeline first** ticked: the backup goes to your Documents folder. Then install AllMyLife and choose **⋯ → Settings → Restore from backup…** with that file. Everything comes back: memories, photos and videos.
 
 **What if I don't remember the exact date?** Put in what you know. A year alone is fine; month and day are optional. Memories you can't date yet wait under **Unplaced**.
 

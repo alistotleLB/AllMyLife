@@ -23,7 +23,53 @@ const EXPECTED = path.join(__dirname, 'fixtures', 'facebook-expected.json');
 function expect(cond, msg) {
   if (!cond) throw new Error(msg);
 }
-const tmpDir = (name) => fs.mkdtempSync(path.join(os.tmpdir(), `lifeline-import-${name}-`));
+// A plain (stored, not compressed) .zip of [{ name, data }], made here so a test can hand the app a
+// backup in an older layout.
+function storedZip(entries) {
+  const zlib = require('zlib');
+  const parts = [];
+  const table = [];
+  let at = 0;
+  for (const { name, data } of entries) {
+    const n = Buffer.from(name);
+    const crc = zlib.crc32(data);
+    const head = (sig, size) => {
+      const h = Buffer.alloc(size);
+      h.writeUInt32LE(sig, 0);
+      return h;
+    };
+    const local = head(0x04034b50, 30);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(0x0800, 6);
+    local.writeUInt16LE(0x21, 12);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(data.length, 18);
+    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(n.length, 26);
+    const central = head(0x02014b50, 46);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(0x0800, 8);
+    central.writeUInt16LE(0x21, 14);
+    central.writeUInt32LE(crc, 16);
+    central.writeUInt32LE(data.length, 20);
+    central.writeUInt32LE(data.length, 24);
+    central.writeUInt16LE(n.length, 28);
+    central.writeUInt32LE(at, 42);
+    parts.push(local, n, data);
+    table.push(central, n);
+    at += 30 + n.length + data.length;
+  }
+  const dir = Buffer.concat(table);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(entries.length, 8);
+  end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(dir.length, 12);
+  end.writeUInt32LE(at, 16);
+  return Buffer.concat([...parts, dir, end]);
+}
+const tmpDir = (name) => fs.mkdtempSync(path.join(os.tmpdir(), `allmylife-import-${name}-`));
 const photosIn = (dir) => {
   try {
     return fs.readdirSync(path.join(dir, 'photos'));
@@ -33,8 +79,8 @@ const photosIn = (dir) => {
 };
 // A small made-up timeline to import into.
 function seed(dir) {
-  fs.writeFileSync(path.join(dir, 'lifeline.json'), JSON.stringify({
-    app: 'LifeLine', version: 2, updatedAt: 'seed',
+  fs.writeFileSync(path.join(dir, 'allmylife.json'), JSON.stringify({
+    app: 'AllMyLife', version: 2, updatedAt: 'seed',
     settings: { name: 'Sample', birth: '1990-06-01', theme: 'auto', tourDone: true, seenVersion: VERSION },
     layers: [{ id: 'l1', name: 'Events', icon: '⭐', glyph: 'star', color: '#e2a614', kind: 'moment' }],
     events: [{ id: 'e1', layerId: 'l1', title: 'Seed memory', start: '2019-01-05' }],
@@ -52,7 +98,7 @@ async function openCard(b, id, query) {
   await b.click(`#searchResults [data-id="${id}"]`);
   await b.waitFor(`(!document.querySelector('#popover').hidden && document.querySelector('#popover .ev-card')) || (!document.querySelector('#daySheet').hidden && document.querySelector('#daySheet .ds-page'))`, 6000).catch(() => { throw new Error(`the card or day sheet of “${query}” did not open`); });
 }
-const imported = (b) => b.ev(`__lifelineUndo.data().events.filter((e) => e.source).length`);
+const imported = (b) => b.ev(`__allmylifeUndo.data().events.filter((e) => e.source).length`);
 
 // ───────────────────────────────────────────── part 1: the engine alone
 // Two days, three posts, four photos drawn on a canvas in the page, and one empty entry that must never come in.
@@ -81,7 +127,7 @@ async function part1(browser) {
   seed(dir);
   const b = await browser.open({ dataDir: dir, width: 1400, height: 900 });
   try {
-    await b.waitFor(`window.__lifelineImport && window.LLImport && window.__lifelineUndo && document.querySelector('#lanes [data-ev="e1"]')`, 10000).catch(() => { throw new Error('the app or its import part did not load'); });
+    await b.waitFor(`window.__allmylifeImport && window.LLImport && window.__allmylifeUndo && document.querySelector('#lanes [data-ev="e1"]')`, 10000).catch(() => { throw new Error('the app or its import part did not load'); });
     // The photos and the sources, made in the page.
     await b.ev(`(async () => {
       const draw = (color, w, h) => new Promise((r) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.fillStyle = color; x.fillRect(0, 0, w, h); x.fillStyle = '#fff'; x.fillRect(4, 4, 10, 10); c.toBlob(r, 'image/jpeg', 0.9); });
@@ -122,25 +168,25 @@ async function part1(browser) {
     expect(f.range.a === '2014-12-01' && f.range.b === '2014-12-31' && f.feb.b === '2016-02-29', `a month is not widened to its days: ${JSON.stringify(f.range)} ${JSON.stringify(f.feb)}`);
 
     // dryRun and a bad range change nothing.
-    const stepsBefore = await b.ev('__lifelineUndo.steps().past');
-    const dry = await b.ev(`__lifelineImport.run(__t.src, { records: __t.records, videos: false, categories: 'all', dryRun: true })`);
+    const stepsBefore = await b.ev('__allmylifeUndo.steps().past');
+    const dry = await b.ev(`__allmylifeImport.run(__t.src, { records: __t.records, videos: false, categories: 'all', dryRun: true })`);
     expect(dry.ok && dry.plan.posts === 3 && dry.plan.memories === 3 && dry.plan.photos === 4, `the dry run planned ${JSON.stringify(dry.plan)}`);
     const pd = await b.ev(`(() => { const p = LLImport.plan(LLImport.filter(__t.records, { videos: false, categories: 'all' }), null); return [p.postDays.size, p.picDays.size, p.mediaDays.size, p.memories]; })()`);
     expect(pd.join() === '1,1,1,3', `the plan should have 1 posts day, 1 day of posts with pictures and 1 photos day (3 memories), got ${pd}`);
-    const bad = await b.ev(`__lifelineImport.run(__t.src, { records: __t.records, from: '2019-04', to: '2019-03' })`);
+    const bad = await b.ev(`__allmylifeImport.run(__t.src, { records: __t.records, from: '2019-04', to: '2019-03' })`);
     expect(!bad.ok && bad.reason === 'bad-range', `a bad range gave ${bad.reason}`);
-    expect((await imported(b)) === 0 && (await b.ev('__lifelineUndo.steps().past')) === stepsBefore && photosIn(dir).length === 0, 'a dry run or a refused run changed the timeline or copied files');
+    expect((await imported(b)) === 0 && (await b.ev('__allmylifeUndo.steps().past')) === stepsBefore && photosIn(dir).length === 0, 'a dry run or a refused run changed the timeline or copied files');
 
     // The import.
-    const r = await b.ev(`__lifelineImport.run(__t.src, { records: __t.records, videos: false, categories: 'all' })`);
+    const r = await b.ev(`__allmylifeImport.run(__t.src, { records: __t.records, videos: false, categories: 'all' })`);
     expect(r.ok && !r.reason, `the import failed: ${r.reason}`);
     // 1 posts day (2 March); on the photos layer, the photo post's day and the photos day (10 March).
     expect(r.posts.added === 3 && r.posts.empty === 1 && r.made.postDays === 1 && r.made.mediaDays === 2, `expected 3 posts, 1 posts day and 2 photos-layer days, got ${JSON.stringify({ posts: r.posts, made: r.made })}`);
     expect(r.photos.copied === 4 && r.photos.failed === 0, `expected 4 photos copied, got ${JSON.stringify(r.photos)}`);
-    expect((await b.ev('__lifelineUndo.steps().past')) === stepsBefore + 1, 'the import was not exactly one Undo step');
+    expect((await b.ev('__allmylifeUndo.steps().past')) === stepsBefore + 1, 'the import was not exactly one Undo step');
     const files = photosIn(dir);
     expect(files.length === 8 && files.every((n) => /^fb[0-9a-f]{22}(\.thumb)?\.jpg$/.test(n)), `expected 4 photos and 4 thumbnails named from their content, found ${files.join(', ')}`);
-    const d = await b.ev(`(() => { const d = __lifelineUndo.data(); const evs = d.events.filter((e) => e.source); return { evs, layers: d.layers.filter((l) => evs.some((e) => e.layerId === l.id)).map((l) => ({ id: l.id, name: l.name, folded: l.folded })) }; })()`);
+    const d = await b.ev(`(() => { const d = __allmylifeUndo.data(); const evs = d.events.filter((e) => e.source); return { evs, layers: d.layers.filter((l) => evs.some((e) => e.layerId === l.id)).map((l) => ({ id: l.id, name: l.name, folded: l.folded })) }; })()`);
     const day = (part, dd, pics = false) => d.evs.find((e) => e.source.part === part && e.source.day === dd && !!e.source.pics === pics);
     const m2 = day('posts', '2019-03-02');
     const m10 = day('posts', '2019-03-10', true); // the photo post: a day of posts with pictures
@@ -173,21 +219,21 @@ async function part1(browser) {
     await b.click('#daySheet [data-ds-close]');
 
     // A second run adds nothing and makes no Undo step.
-    const steps1 = await b.ev('__lifelineUndo.steps().past');
-    const again = await b.ev(`__lifelineImport.run(__t.src, { records: __t.records, videos: false, categories: 'all' })`);
+    const steps1 = await b.ev('__allmylifeUndo.steps().past');
+    const again = await b.ev(`__allmylifeImport.run(__t.src, { records: __t.records, videos: false, categories: 'all' })`);
     expect(again.ok && again.posts.added === 0 && again.posts.already === 3 && again.photos.copied === 0 && again.eventIds.length === 0 && again.plan.memories === 0 && again.plan.photos === 0, `a second run was not empty: ${JSON.stringify({ posts: again.posts, photos: again.photos, plan: again.plan, ids: again.eventIds })}`);
-    expect((await b.ev('__lifelineUndo.steps().past')) === steps1 && (await imported(b)) === 3, 'a second run changed the timeline');
+    expect((await b.ev('__allmylifeUndo.steps().past')) === steps1 && (await imported(b)) === 3, 'a second run changed the timeline');
 
     // A run whose posts now know their page on Facebook gives that link to the posts already in (one Undo step).
-    const linked = await b.ev(`__lifelineImport.run(__t.src, { records: { ...__t.records, posts: __t.records.posts.map((p, i) => ({ ...p, url: i === 0 ? 'https://www.facebook.com/dyi/l/?l=t1&s=518' : i === 1 ? 'javascript:alert(1)' : '' })) }, videos: false, categories: 'all' })`);
-    const urls = await b.ev(`__lifelineUndo.data().events.flatMap((e) => (e.posts || []).map((p) => p.url || ''))`);
-    expect(linked.ok && linked.posts.added === 0 && urls.filter(Boolean).join() === 'https://www.facebook.com/dyi/l/?l=t1&s=518' && (await b.ev('__lifelineUndo.steps().past')) === steps1 + 1, `a later run did not add the post's link once: ${JSON.stringify({ urls, posts: linked.posts })}`);
-    await b.ev('__lifelineUndo.undo(); 1');
-    expect(!(await b.ev(`__lifelineUndo.data().events.some((e) => (e.posts || []).some((p) => p.url))`)), 'Undo did not take the link away again');
+    const linked = await b.ev(`__allmylifeImport.run(__t.src, { records: { ...__t.records, posts: __t.records.posts.map((p, i) => ({ ...p, url: i === 0 ? 'https://www.facebook.com/dyi/l/?l=t1&s=518' : i === 1 ? 'javascript:alert(1)' : '' })) }, videos: false, categories: 'all' })`);
+    const urls = await b.ev(`__allmylifeUndo.data().events.flatMap((e) => (e.posts || []).map((p) => p.url || ''))`);
+    expect(linked.ok && linked.posts.added === 0 && urls.filter(Boolean).join() === 'https://www.facebook.com/dyi/l/?l=t1&s=518' && (await b.ev('__allmylifeUndo.steps().past')) === steps1 + 1, `a later run did not add the post's link once: ${JSON.stringify({ urls, posts: linked.posts })}`);
+    await b.ev('__allmylifeUndo.undo(); 1');
+    expect(!(await b.ev(`__allmylifeUndo.data().events.some((e) => (e.posts || []).some((p) => p.url))`)), 'Undo did not take the link away again');
 
     // A post you deleted in the day sheet, or a picture you took off a post, isn't brought back by a
     // later import (the file's removedImports, set here as the sheet sets it); it is counted instead.
-    await b.ev(`__lifelineUndo.change((d) => {
+    await b.ev(`__allmylifeUndo.change((d) => {
       const day = (dd) => d.events.find((e) => e.source && e.source.part === 'posts' && e.source.day === dd); // 10 March: the pics day
       const m2 = day('2019-03-02');
       const m10 = day('2019-03-10');
@@ -196,38 +242,38 @@ async function part1(browser) {
       m10.posts[0].photos = m10.posts[0].photos.filter((id) => id !== ph.id);
       d.removedImports = { posts: [post.key], media: [], postMedia: [ph.key] };
     }, 'Delete a post'); 1`);
-    const steps2 = await b.ev('__lifelineUndo.steps().past');
-    const skip = await b.ev(`__lifelineImport.run(__t.src, { records: __t.records, videos: false, categories: 'all' })`);
-    const after = await b.ev(`(() => { const d = __lifelineUndo.data(); const day = (part, dd) => d.events.find((e) => e.source && e.source.part === part && e.source.day === dd);
+    const steps2 = await b.ev('__allmylifeUndo.steps().past');
+    const skip = await b.ev(`__allmylifeImport.run(__t.src, { records: __t.records, videos: false, categories: 'all' })`);
+    const after = await b.ev(`(() => { const d = __allmylifeUndo.data(); const day = (part, dd) => d.events.find((e) => e.source && e.source.part === part && e.source.day === dd);
       return { m2: day('posts', '2019-03-02').posts.length, m10: [day('posts', '2019-03-10').photos.length, day('posts', '2019-03-10').posts[0].photos.length, !!day('posts', '2019-03-10').source.pics], media: day('media', '2019-03-10').photos.length }; })()`);
     expect(skip.ok && skip.posts.added === 0 && skip.posts.removed === 1 && skip.posts.already === 2 && skip.photos.copied === 0, `a run after deleting a post brought something back: ${JSON.stringify({ posts: skip.posts, photos: skip.photos })}`);
-    expect(after.m2 === 1 && after.m10.join() === '1,1,true' && after.media === 2 && (await b.ev('__lifelineUndo.steps().past')) === steps2, `a deleted post or removed picture came back: ${JSON.stringify(after)}`);
-    const pure2 = await b.ev(`LLImport.plan(LLImport.filter(__t.records, { videos: false, categories: 'all' }), LLImport.index(__lifelineUndo.data().events, { posts: [], media: ['fbm-1000000003'] }))`);
+    expect(after.m2 === 1 && after.m10.join() === '1,1,true' && after.media === 2 && (await b.ev('__allmylifeUndo.steps().past')) === steps2, `a deleted post or removed picture came back: ${JSON.stringify(after)}`);
+    const pure2 = await b.ev(`LLImport.plan(LLImport.filter(__t.records, { videos: false, categories: 'all' }), LLImport.index(__allmylifeUndo.data().events, { posts: [], media: ['fbm-1000000003'] }))`);
     expect(pure2.removed === 0 && pure2.mediaAlready === 2 && pure2.mediaRemoved === 0, `a picture still on the photos layer should count as already in, not removed: ${JSON.stringify({ removed: pure2.removed, mediaAlready: pure2.mediaAlready, mediaRemoved: pure2.mediaRemoved })}`);
-    await b.ev('__lifelineUndo.undo(); 1');
-    expect(!(await b.ev('__lifelineUndo.data().removedImports')), 'Undo did not forget the deleted post');
+    await b.ev('__allmylifeUndo.undo(); 1');
+    expect(!(await b.ev('__allmylifeUndo.data().removedImports')), 'Undo did not forget the deleted post');
 
     // Undo removes everything; Redo brings it back.
-    await b.ev('__lifelineUndo.undo(); 1');
-    expect((await imported(b)) === 0 && !(await b.ev(`__lifelineUndo.data().layers.some((l) => /^Facebook/.test(l.name))`)), 'Undo left part of the import');
-    await b.ev('__lifelineUndo.redo(); 1');
+    await b.ev('__allmylifeUndo.undo(); 1');
+    expect((await imported(b)) === 0 && !(await b.ev(`__allmylifeUndo.data().layers.some((l) => /^Facebook/.test(l.name))`)), 'Undo left part of the import');
+    await b.ev('__allmylifeUndo.redo(); 1');
     expect((await imported(b)) === 3, 'Redo did not bring the import back');
 
     // Reopening keeps the posts and the source, and the file says version 3.
-    await b.ev('__lifelineUndo.save()');
-    const saved = JSON.parse(fs.readFileSync(path.join(dir, 'lifeline.json'), 'utf8'));
+    await b.ev('__allmylifeUndo.save()');
+    const saved = JSON.parse(fs.readFileSync(path.join(dir, 'allmylife.json'), 'utf8'));
     expect(saved.version === 3 && saved.events.filter((e) => e.source).length === 3, 'the saved file lacks the import or version 3');
     expect(!('posts' in saved.events.find((e) => e.id === 'e1')) && !('source' in saved.events.find((e) => e.id === 'e1')) && !('videos' in saved.events.find((e) => e.id === 'e1')), 'an ordinary memory gained empty import fields');
     await b.reload();
-    await b.waitFor(`window.__lifelineUndo && __lifelineUndo.data()`, 8000);
-    const back = await b.ev(`__lifelineUndo.data().events.filter((e) => e.source).map((e) => ({ s: e.source, posts: (e.posts || []).length, photos: e.photos.length }))`);
+    await b.waitFor(`window.__allmylifeUndo && __allmylifeUndo.data()`, 8000);
+    const back = await b.ev(`__allmylifeUndo.data().events.filter((e) => e.source).map((e) => ({ s: e.source, posts: (e.posts || []).length, photos: e.photos.length }))`);
     expect(back.length === 3 && back.reduce((n, e) => n + e.posts, 0) === 3 && back.every((e) => e.s.kind === 'facebook'), `after reopening: ${JSON.stringify(back)}`);
 
     // A crafted file is repaired as section 5.1 says.
     await b.stopServer();
     const xss = '"><img src=x onerror="window.__xss=1">';
-    fs.writeFileSync(path.join(dir, 'lifeline.json'), JSON.stringify({
-      app: 'LifeLine', version: 3, updatedAt: 'crafted',
+    fs.writeFileSync(path.join(dir, 'allmylife.json'), JSON.stringify({
+      app: 'AllMyLife', version: 3, updatedAt: 'crafted',
       settings: { tourDone: true, seenVersion: VERSION, photoPosts: true }, // posts already sorted: only the repair is checked here
       layers: [{ id: 'l1', name: 'Events', color: '#e2a614', kind: 'moment' }],
       events: [
@@ -252,8 +298,8 @@ async function part1(browser) {
     }));
     await b.startServer();
     await b.reload();
-    await b.waitFor(`window.__lifelineUndo && __lifelineUndo.data().events.length === 3`, 8000).catch(() => { throw new Error('the crafted file did not open'); });
-    const c = await b.ev(`__lifelineUndo.data().events`);
+    await b.waitFor(`window.__allmylifeUndo && __allmylifeUndo.data().events.length === 3`, 8000).catch(() => { throw new Error('the crafted file did not open'); });
+    const c = await b.ev(`__allmylifeUndo.data().events`);
     const c1 = c.find((e) => e.id === 'c1');
     const [ph] = c1.photos;
     const p = c1.posts[0];
@@ -283,7 +329,7 @@ async function failures(browser) {
   seed(dir);
   const b = await browser.open({ dataDir: dir, width: 1200, height: 800 });
   try {
-    await b.waitFor(`window.__lifelineImport && window.LLImport && window.__lifelineUndo && document.querySelector('#lanes [data-ev="e1"]')`, 10000).catch(() => { throw new Error('the app or its import part did not load'); });
+    await b.waitFor(`window.__allmylifeImport && window.LLImport && window.__allmylifeUndo && document.querySelector('#lanes [data-ev="e1"]')`, 10000).catch(() => { throw new Error('the app or its import part did not load'); });
     await b.ev(`(async () => {
       const draw = (color) => new Promise((r) => { const c = document.createElement('canvas'); c.width = 40; c.height = 30; const x = c.getContext('2d'); x.fillStyle = color; x.fillRect(0, 0, 40, 30); c.toBlob(r, 'image/jpeg', 0.9); });
       const pic = await draw('#8e44ad');
@@ -305,28 +351,28 @@ async function failures(browser) {
     })()`);
 
     // The same picture under two numbers is stored once, keeps both numbers, and a second run changes nothing.
-    const first = await b.ev(`__lifelineImport.run(__f.src, { records: __f.twins, categories: 'all' })`);
+    const first = await b.ev(`__allmylifeImport.run(__f.src, { records: __f.twins, categories: 'all' })`);
     // The post has pictures: one day of posts with pictures on the photos layer, and no separate photos day.
     expect(first.ok && first.made.postDays === 0 && first.made.mediaDays === 1 && first.photos.copied + first.photos.reused === 2, `the twin pictures: ${JSON.stringify({ ok: first.ok, reason: first.reason, made: first.made, photos: first.photos })}`);
-    const twin = await b.ev(`__lifelineUndo.data().events.filter((e) => e.source && e.source.day === '2019-05-01').map((e) => ({ part: e.source.part, pics: !!e.source.pics, photos: e.photos.map((p) => [p.key, ...(p.keys || [])]), post: e.posts ? e.posts[0].photos : null }))`);
+    const twin = await b.ev(`__allmylifeUndo.data().events.filter((e) => e.source && e.source.day === '2019-05-01').map((e) => ({ part: e.source.part, pics: !!e.source.pics, photos: e.photos.map((p) => [p.key, ...(p.keys || [])]), post: e.posts ? e.posts[0].photos : null }))`);
     const postDay = twin.find((e) => e.part === 'posts' && e.pics);
     expect(twin.length === 1 && postDay && postDay.photos.length === 1 && postDay.photos[0].join() === 'fbm-2000000001,fbm-2000000002' && postDay.post.length === 1, `the twin pictures are stored as ${JSON.stringify(twin)}`);
-    const steps = await b.ev('__lifelineUndo.steps().past');
-    const again = await b.ev(`__lifelineImport.run(__f.src, { records: __f.twins, categories: 'all' })`);
-    expect(again.ok && again.extended.days === 0 && again.plan.memories === 0 && (await b.ev('__lifelineUndo.steps().past')) === steps, `a second run of the twin pictures changed something: ${JSON.stringify({ plan: again.plan, extended: again.extended })}`);
+    const steps = await b.ev('__allmylifeUndo.steps().past');
+    const again = await b.ev(`__allmylifeImport.run(__f.src, { records: __f.twins, categories: 'all' })`);
+    expect(again.ok && again.extended.days === 0 && again.plan.memories === 0 && (await b.ev('__allmylifeUndo.steps().past')) === steps, `a second run of the twin pictures changed something: ${JSON.stringify({ plan: again.plan, extended: again.extended })}`);
     // The keys survive reopening the file.
-    await b.ev('__lifelineUndo.save()');
-    const saved = JSON.parse(fs.readFileSync(path.join(dir, 'lifeline.json'), 'utf8'));
+    await b.ev('__allmylifeUndo.save()');
+    const saved = JSON.parse(fs.readFileSync(path.join(dir, 'allmylife.json'), 'utf8'));
     expect(saved.events.some((e) => e.photos && e.photos.some((p) => (p.keys || []).join() === 'fbm-2000000002')), 'the second number of a picture was not saved');
 
     // A second run while one is going is 'busy', and cancel still stops the first.
     const busy = await b.ev(`(async () => {
-      const a = __lifelineImport.run(__f.slow, { records: __f.photo, categories: 'all' });
+      const a = __allmylifeImport.run(__f.slow, { records: __f.photo, categories: 'all' });
       await new Promise((r) => setTimeout(r, 100));
-      const second = await __lifelineImport.run(__f.slow, { records: __f.photo, categories: 'all' });
-      __lifelineImport.cancel();
+      const second = await __allmylifeImport.run(__f.slow, { records: __f.photo, categories: 'all' });
+      __allmylifeImport.cancel();
       const firstRun = await a;
-      return { second: second.reason, cancelled: firstRun.cancelled, ok: firstRun.ok, inTimeline: __lifelineUndo.data().events.some((e) => e.source && e.source.day === '2019-07-01') };
+      return { second: second.reason, cancelled: firstRun.cancelled, ok: firstRun.ok, inTimeline: __allmylifeUndo.data().events.some((e) => e.source && e.source.day === '2019-07-01') };
     })()`);
     expect(busy.second === 'busy' && busy.cancelled && !busy.ok && !busy.inTimeline, `a second run during an import: ${JSON.stringify(busy)}`);
 
@@ -354,13 +400,13 @@ async function failures(browser) {
     expect(refused[0] === 400 && refused[1] === 415, `refused video uploads answered ${refused.join(' and ')} (expected 400 and 415)`);
     expect(!b.errors.length, `the page reported errors: ${b.errors.join(' | ')}`);
 
-    // With LifeLine's server gone: the copy stops ('server-gone') before any memory is made, and an
+    // With AllMyLife's server gone: the copy stops ('server-gone') before any memory is made, and an
     // import with nothing to copy says its memories are not saved ('not-saved') but keeps them.
     await b.stopServer();
-    const gone = await b.ev(`__lifelineImport.run(__f.src, { records: __f.photo, categories: 'all' })`);
-    expect(!gone.ok && gone.reason === 'server-gone' && !(await b.ev(`__lifelineUndo.data().events.some((e) => e.source && e.source.day === '2019-07-01')`)), `an import with the server gone gave ${JSON.stringify({ ok: gone.ok, reason: gone.reason })}`);
-    const unsaved = await b.ev(`__lifelineImport.run(__f.src, { records: __f.words, categories: 'all' })`);
-    expect(!unsaved.ok && unsaved.reason === 'not-saved' && unsaved.posts.added === 1 && (await b.ev(`__lifelineUndo.data().events.some((e) => e.source && e.source.day === '2019-06-01')`)), `an import that could not be saved gave ${JSON.stringify({ ok: unsaved.ok, reason: unsaved.reason, added: unsaved.posts.added })}`);
+    const gone = await b.ev(`__allmylifeImport.run(__f.src, { records: __f.photo, categories: 'all' })`);
+    expect(!gone.ok && gone.reason === 'server-gone' && !(await b.ev(`__allmylifeUndo.data().events.some((e) => e.source && e.source.day === '2019-07-01')`)), `an import with the server gone gave ${JSON.stringify({ ok: gone.ok, reason: gone.reason })}`);
+    const unsaved = await b.ev(`__allmylifeImport.run(__f.src, { records: __f.words, categories: 'all' })`);
+    expect(!unsaved.ok && unsaved.reason === 'not-saved' && unsaved.posts.added === 1 && (await b.ev(`__allmylifeUndo.data().events.some((e) => e.source && e.source.day === '2019-06-01')`)), `an import that could not be saved gave ${JSON.stringify({ ok: unsaved.ok, reason: unsaved.reason, added: unsaved.posts.added })}`);
   } finally {
     await b.close();
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
@@ -401,14 +447,14 @@ async function photoPosts(browser) {
   const dir = tmpDir('photoposts');
   // (c) The start-up move: an older file (no settings.photoPosts) with posts with pictures on its posts days.
   const old = oldStyle();
-  fs.writeFileSync(path.join(dir, 'lifeline.json'), JSON.stringify({
-    app: 'LifeLine', version: 3, updatedAt: 'seed',
+  fs.writeFileSync(path.join(dir, 'allmylife.json'), JSON.stringify({
+    app: 'AllMyLife', version: 3, updatedAt: 'seed',
     settings: { name: 'Sample', birth: '1990-06-01', theme: 'auto', tourDone: true, seenVersion: VERSION },
     layers: old.layers, events: old.events,
   }));
   const b = await browser.open({ dataDir: dir, width: 1400, height: 900 });
   try {
-    await b.waitFor(`window.LLImport && window.__lifelineUndo && document.querySelector('#lanes [data-ev="e1"]')`, 10000).catch(() => { throw new Error('the app did not load'); });
+    await b.waitFor(`window.LLImport && window.__allmylifeUndo && document.querySelector('#lanes [data-ev="e1"]')`, 10000).catch(() => { throw new Error('the app did not load'); });
 
     // (b) sortPhotoPosts, pure, on the old-style timeline.
     const pure = await b.ev(`(() => {
@@ -553,42 +599,42 @@ async function photoPosts(browser) {
     expect(keep.big.posts === 12000 && keep.big.removed === 24000 && keep.bigN === 12000 && keep.bigMs < 800, `moving 12,000 posts days took ${keep.bigMs} ms: ${JSON.stringify(keep.big)} (${keep.bigN} days left)`);
 
     // (c) What the app did at start-up with the same file.
-    await b.waitFor(`__lifelineUndo.data().settings.photoPosts === true`, 6000).catch(() => { throw new Error('the start-up move did not set settings.photoPosts'); });
-    const st = await b.ev(`(() => { const d = __lifelineUndo.data(); const pics = d.events.filter((e) => e.source && e.source.pics); return { pics: pics.map((e) => [e.source.day, e.layerId, e.posts.map((p) => p.key).join()].join(' ')), p5: (d.events.find((e) => e.id === 'p5') || {}).posts, gone: ['m5', 'p6'].filter((id) => !d.events.some((e) => e.id === id)), steps: __lifelineUndo.steps().past, toast: document.querySelector('#toast').textContent }; })()`);
+    await b.waitFor(`__allmylifeUndo.data().settings.photoPosts === true`, 6000).catch(() => { throw new Error('the start-up move did not set settings.photoPosts'); });
+    const st = await b.ev(`(() => { const d = __allmylifeUndo.data(); const pics = d.events.filter((e) => e.source && e.source.pics); return { pics: pics.map((e) => [e.source.day, e.layerId, e.posts.map((p) => p.key).join()].join(' ')), p5: (d.events.find((e) => e.id === 'p5') || {}).posts, gone: ['m5', 'p6'].filter((id) => !d.events.some((e) => e.id === id)), steps: __allmylifeUndo.steps().past, toast: document.querySelector('#toast').textContent }; })()`);
     expect(st.pics.join('|') === '2020-01-05 lm fbp-old-2|2020-01-06 lm fbp-old-3' && st.p5.length === 1 && st.gone.join() === 'm5,p6', `the start-up move did not put the photo posts on the photos layer: ${JSON.stringify(st)}`);
     expect(/Posts with photos or videos now sit on the photos layers: 2 posts moved/.test(st.toast) && st.steps === 1, `the start-up move should toast and be one Undo step: ${JSON.stringify({ toast: st.toast, steps: st.steps })}`);
-    await b.ev('__lifelineUndo.save()');
-    const saved = JSON.parse(fs.readFileSync(path.join(dir, 'lifeline.json'), 'utf8'));
+    await b.ev('__allmylifeUndo.save()');
+    const saved = JSON.parse(fs.readFileSync(path.join(dir, 'allmylife.json'), 'utf8'));
     expect(saved.settings.photoPosts === true && saved.events.filter((e) => e.source && e.source.pics === true).length === 2, 'the saved file lacks settings.photoPosts or source.pics');
     // Reopening runs no second move (no toast, no Undo step, the same days).
     await b.reload();
-    await b.waitFor(`window.__lifelineUndo && __lifelineUndo.data() && document.querySelector('#lanes [data-ev="e1"]')`, 8000);
-    const again = await b.ev(`({ pics: __lifelineUndo.data().events.filter((e) => e.source && e.source.pics).length, n: __lifelineUndo.data().events.length, toast: document.querySelector('#toast').hidden ? '' : document.querySelector('#toast').textContent })`);
+    await b.waitFor(`window.__allmylifeUndo && __allmylifeUndo.data() && document.querySelector('#lanes [data-ev="e1"]')`, 8000);
+    const again = await b.ev(`({ pics: __allmylifeUndo.data().events.filter((e) => e.source && e.source.pics).length, n: __allmylifeUndo.data().events.length, toast: document.querySelector('#toast').hidden ? '' : document.querySelector('#toast').textContent })`);
     expect(again.pics === 2 && again.n === saved.events.length && !/now sit on the photos layers/.test(again.toast), `reopening moved posts again: ${JSON.stringify(again)}`);
 
     // Undoing the move keeps settings.photoPosts: reopening doesn't move the posts again.
-    const undoSteps = await b.ev('__lifelineUndo.steps().past');
-    await b.ev('__lifelineUndo.undo(); 1');
-    const undone = await b.ev(`({ flag: __lifelineUndo.data().settings.photoPosts, pics: __lifelineUndo.data().events.filter((e) => e.source && e.source.pics).length })`);
+    const undoSteps = await b.ev('__allmylifeUndo.steps().past');
+    await b.ev('__allmylifeUndo.undo(); 1');
+    const undone = await b.ev(`({ flag: __allmylifeUndo.data().settings.photoPosts, pics: __allmylifeUndo.data().events.filter((e) => e.source && e.source.pics).length })`);
     expect(undoSteps === 1 && undone.flag === true && undone.pics === 0, `undoing the start-up move: ${JSON.stringify({ undoSteps, ...undone })}`);
-    await b.ev('__lifelineUndo.save()');
+    await b.ev('__allmylifeUndo.save()');
     await b.reload();
-    await b.waitFor(`window.__lifelineUndo && __lifelineUndo.data() && document.querySelector('#lanes [data-ev="e1"]')`, 8000);
+    await b.waitFor(`window.__allmylifeUndo && __allmylifeUndo.data() && document.querySelector('#lanes [data-ev="e1"]')`, 8000);
     await new Promise((res) => setTimeout(res, 300));
-    const third = await b.ev(`({ pics: __lifelineUndo.data().events.filter((e) => e.source && e.source.pics).length, toast: document.querySelector('#toast').hidden ? '' : document.querySelector('#toast').textContent })`);
+    const third = await b.ev(`({ pics: __allmylifeUndo.data().events.filter((e) => e.source && e.source.pics).length, toast: document.querySelector('#toast').hidden ? '' : document.querySelector('#toast').textContent })`);
     expect(third.pics === 0 && !/now sit on the photos layers/.test(third.toast), `the undone move ran again on reopening: ${JSON.stringify(third)}`);
 
-    // A file LifeLine 1.14 saved after 1.15 (it drops socialLayers 'one', the one layer's mark and
+    // A file AllMyLife 1.14 saved after 1.15 (it drops socialLayers 'one', the one layer's mark and
     // source.pics, and keeps settings it doesn't know): the one layer, its mark and the pics days come back.
     const pic = (id) => ({ id, file: `${PIC(9)}.jpg`, thumb: `${PIC(9)}.thumb.jpg`, w: 40, h: 30 });
     const fbDay = (id, layerId, d, extra) => ({ id, layerId, title: '', start: d, notes: '', tags: ['Facebook'], photos: [], source: { kind: 'facebook', part: 'posts', day: d }, ...extra });
     const reopen = async (file) => {
-      fs.writeFileSync(path.join(dir, 'lifeline.json'), JSON.stringify({ app: 'LifeLine', version: 3, ...file }));
+      fs.writeFileSync(path.join(dir, 'allmylife.json'), JSON.stringify({ app: 'AllMyLife', version: 3, ...file }));
       fs.rmSync(path.join(dir, 'undo-history.json'), { force: true });
       await b.reload();
-      await b.waitFor(`window.__lifelineUndo && __lifelineUndo.data() && document.querySelector('#lanes [data-ev="e1"]')`, 8000);
+      await b.waitFor(`window.__allmylifeUndo && __allmylifeUndo.data() && document.querySelector('#lanes [data-ev="e1"]')`, 8000);
       await new Promise((res) => setTimeout(res, 300));
-      return b.ev(`(() => { const d = __lifelineUndo.data(); return { settings: d.settings, layers: d.layers.map((l) => l.id + ':' + (l.from || '')).join(), days: d.events.filter((e) => e.source).map((e) => e.id + ':' + LLImport.homeSlot(e.source)).join(), steps: __lifelineUndo.steps().past }; })()`);
+      return b.ev(`(() => { const d = __allmylifeUndo.data(); return { settings: d.settings, layers: d.layers.map((l) => l.id + ':' + (l.from || '')).join(), days: d.events.filter((e) => e.source).map((e) => e.id + ':' + LLImport.homeSlot(e.source)).join(), steps: __allmylifeUndo.steps().past }; })()`);
     };
     const one = await reopen({
       updatedAt: 'from-1.14', settings: { name: 'Sample', tourDone: true, seenVersion: VERSION, photoPosts: true, oneLayer: true },
@@ -636,23 +682,23 @@ async function part2(browser) {
   const expected = JSON.parse(fs.readFileSync(EXPECTED, 'utf8'));
   const dir = tmpDir('full');
   seed(dir);
-  process.env.LIFELINE_IMPORT_DIR = FIXTURE;
+  process.env.ALLMYLIFE_IMPORT_DIR = FIXTURE;
   let b;
   try {
     b = await browser.open({ dataDir: dir, width: 1400, height: 900 });
   } finally {
-    delete process.env.LIFELINE_IMPORT_DIR;
+    delete process.env.ALLMYLIFE_IMPORT_DIR;
   }
-  const run = (opts) => b.ev(`__lifelineImport.run(null, ${JSON.stringify(opts)})`);
+  const run = (opts) => b.ev(`__allmylifeImport.run(null, ${JSON.stringify(opts)})`);
   const undoAll = async () => {
-    for (let i = 0; i < 10 && (await imported(b)); i++) await b.ev('__lifelineUndo.undo(); 1');
+    for (let i = 0; i < 10 && (await imported(b)); i++) await b.ev('__allmylifeUndo.undo(); 1');
     expect((await imported(b)) === 0, 'Undo did not take the import away');
   };
   try {
-    await b.waitFor(`window.__lifelineImport && window.LLImport && window.LLFacebook && document.querySelector('#lanes [data-ev="e1"]')`, 10000).catch(() => { throw new Error('the app, the reader or the import part did not load'); });
+    await b.waitFor(`window.__allmylifeImport && window.LLImport && window.LLFacebook && document.querySelector('#lanes [data-ev="e1"]')`, 10000).catch(() => { throw new Error('the app, the reader or the import part did not load'); });
 
     // The scan matches the expected counts, through the dev source and through picked File objects.
-    const scan = await b.ev('__lifelineImport.scan()');
+    const scan = await b.ev('__allmylifeImport.scan()');
     const want = expected.scan || expected.summary || expected;
     const cmp = sameLeaves(want, scan);
     expect(cmp.n >= 5, `facebook-expected.json and the scan share only ${cmp.n} numbers`);
@@ -662,7 +708,7 @@ async function part2(browser) {
       const dev = await LLImport.devSource();
       const files = [];
       for (const x of await dev.list()) { const f = new File([await dev.file(x.path)], x.path.split('/').pop()); Object.defineProperty(f, 'webkitRelativePath', { value: x.path }); files.push(f); }
-      return __lifelineImport.scan(__lifelineImport.source(files));
+      return __allmylifeImport.scan(__allmylifeImport.source(files));
     })()`);
     expect(JSON.stringify(viaFiles.posts) === JSON.stringify(scan.posts) && JSON.stringify(viaFiles.media) === JSON.stringify(scan.media), 'picked files and the dev source give different scans');
 
@@ -687,7 +733,7 @@ async function part2(browser) {
     expect(left.canvases >= 8 && !left.full, `canvases left full after the import: ${left.full} of ${left.canvases}`);
     // 16 posts: those with a stored picture or video sit on 4 days of the photos layer, the rest on 10 posts days; 3 photos days hold pictures in no post.
     expect(r.posts.added === 16 && r.made.postDays === 10 && r.made.mediaDays === 7, `expected 16 posts on 10 posts days and 7 photos-layer days, got ${r.posts.added} posts, ${r.made.postDays} and ${r.made.mediaDays} days`);
-    const slots = await b.ev(`(() => { const d = __lifelineUndo.data(); const evs = d.events.filter((e) => e.source); const lay = (id) => (d.layers.find((l) => l.id === id) || {}).name;
+    const slots = await b.ev(`(() => { const d = __allmylifeUndo.data(); const evs = d.events.filter((e) => e.source); const lay = (id) => (d.layers.find((l) => l.id === id) || {}).name;
       return { pics: evs.filter((e) => e.source.pics).length, media: evs.filter((e) => e.source.part === 'media').length,
         bad: evs.filter((e) => (e.source.pics ? !(e.posts.every((p) => (p.photos || []).length + (p.videos || []).length) && lay(e.layerId) === 'Facebook photos') : e.source.part === 'posts' ? e.posts.some((p) => (p.photos || []).length + (p.videos || []).length) || lay(e.layerId) !== 'Facebook posts' : lay(e.layerId) !== 'Facebook photos')).map((e) => e.source.day + ' ' + e.source.part) }; })()`);
     expect(slots.pics === 4 && slots.media === 3 && !slots.bad.length, `the fixture's days are not on the right layer for their posts: ${JSON.stringify(slots)}`);
@@ -696,7 +742,7 @@ async function part2(browser) {
     const files = photosIn(dir);
     expect(files.length === 16, `expected 16 files in photos/ (6 photos and their thumbnails, 2 videos and their posters), found ${files.length}: ${files.join(', ')}`);
     expect(files.some((n) => /^fb[0-9a-f]{22}\.png$/.test(n)) && files.filter((n) => /\.mp4$/.test(n)).length === 2 && !files.some((n) => /\.tmp$/.test(n)), `the extensionless PNG and MP4 were not stored with their right extensions: ${files.join(', ')}`);
-    const d = await b.ev(`__lifelineUndo.data().events.filter((e) => e.source)`);
+    const d = await b.ev(`__allmylifeUndo.data().events.filter((e) => e.source)`);
     const postsDay = (day, pics = false) => d.find((e) => e.source.part === 'posts' && e.source.day === day && !!e.source.pics === pics);
     const m2 = postsDay('2019-03-02');
     const m2p = postsDay('2019-03-02', true);
@@ -717,12 +763,12 @@ async function part2(browser) {
     expect(range[0] === 206 && range[1] === 100, `Range on a stored video gave ${range}`);
 
     // A second run adds nothing and copies nothing.
-    const steps = await b.ev('__lifelineUndo.steps().past');
+    const steps = await b.ev('__allmylifeUndo.steps().past');
     const again = await run({ categories: 'all' });
-    expect(again.posts.added === 0 && again.photos.copied === 0 && again.videos.copied === 0 && (await b.ev('__lifelineUndo.steps().past')) === steps, `a second run was not empty: ${JSON.stringify({ posts: again.posts, photos: again.photos, videos: again.videos })}`);
+    expect(again.posts.added === 0 && again.photos.copied === 0 && again.videos.copied === 0 && (await b.ev('__allmylifeUndo.steps().past')) === steps, `a second run was not empty: ${JSON.stringify({ posts: again.posts, photos: again.photos, videos: again.videos })}`);
 
     // The backup holds the videos and their posters.
-    const zip = await b.ev(`fetch('api/backup.zip').then((r) => r.arrayBuffer()).then((a) => { window.__zip = new File([a], 'LifeLine backup.zip', { type: 'application/zip' }); return [...new TextDecoder('latin1').decode(a).matchAll(/photos\\/fb[0-9a-f]{22}(?:\\.thumb)?\\.(?:mp4|jpg|png)/g)].map((m) => m[0]); })`);
+    const zip = await b.ev(`fetch('api/backup.zip').then((r) => r.arrayBuffer()).then((a) => { window.__zip = new File([a], 'AllMyLife backup.zip', { type: 'application/zip' }); return [...new TextDecoder('latin1').decode(a).matchAll(/photos\\/fb[0-9a-f]{22}(?:\\.thumb)?\\.(?:mp4|jpg|png)/g)].map((m) => m[0]); })`);
     const stored = files.filter((n) => /\.mp4$/.test(n));
     expect(stored.every((n) => zip.includes(`photos/${n}`) && zip.includes(`photos/${n.replace(/\.mp4$/, '.thumb.jpg')}`)), `the backup lacks a video or its poster: ${[...new Set(zip)].join(', ')}`);
     const check = await b.ev(`fetch('api/backup.zip?check=1').then((r) => r.json())`);
@@ -736,51 +782,68 @@ async function part2(browser) {
     await b.waitFor(`document.querySelector('#modal').hidden && !document.querySelector('[data-prog]')`, 15000);
     for (let i = 0; i < 40 && !stored.every((n) => fs.existsSync(path.join(dir, 'photos', n))); i++) await new Promise((res) => setTimeout(res, 100));
     expect(stored.every((n) => fs.existsSync(path.join(dir, 'photos', n))), 'restoring the backup did not put the videos back');
+
+    // A backup saved by LifeLine (the app's old name, up to 1.15.0) restores too: lifeline.json inside,
+    // "LifeLine backup <date>.zip" outside. The two people who used LifeLine move over this way.
+    const oldData = await b.ev(`JSON.stringify({ ...__allmylifeUndo.data(), app: 'LifeLine' })`);
+    const nEvents = JSON.parse(oldData).events.length;
+    const oldZip = storedZip([{ name: 'lifeline.json', data: Buffer.from(oldData) }, ...stored.map((n) => ({ name: `photos/${n}`, data: fs.readFileSync(path.join(dir, 'photos', n)) }))]);
+    for (const n of stored) fs.rmSync(path.join(dir, 'photos', n));
+    await b.ev(`(() => { const a = Uint8Array.from(atob('${oldZip.toString('base64')}'), (c) => c.charCodeAt(0)); const i = document.querySelector('#importFile'); const t = new DataTransfer(); t.items.add(new File([a], 'LifeLine backup 2026-12-03.zip', { type: 'application/zip' })); i.files = t.files; i.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
+    await b.waitFor(`document.querySelector('#modal [data-yes]')`, 5000).catch(async () => { throw new Error(`a LifeLine backup did not ask to replace the timeline: "${await b.ev(`document.querySelector('#toast').innerText`)}"`); });
+    const oldAsk = await b.ev(`document.querySelector('#modal').innerText`);
+    expect(/Saved (3 December|December 3,) 2026\./.test(oldAsk) && new RegExp(`backup’s ${nEvents} memor`).test(oldAsk), `restoring a LifeLine backup asked: "${oldAsk}"`);
+    await b.click('#modal [data-yes]');
+    await b.waitFor(`document.querySelector('#modal').hidden && !document.querySelector('[data-prog]')`, 15000);
+    for (let i = 0; i < 40 && !stored.every((n) => fs.existsSync(path.join(dir, 'photos', n))); i++) await new Promise((res) => setTimeout(res, 100));
+    expect(stored.every((n) => fs.existsSync(path.join(dir, 'photos', n))), 'restoring a LifeLine backup did not put the videos back');
+    const restoredOld = await b.ev(`({ n: __allmylifeUndo.data().events.length, app: __allmylifeUndo.data().app })`);
+    expect(restoredOld.n === nEvents && restoredOld.app === 'AllMyLife', `a restored LifeLine backup holds ${JSON.stringify(restoredOld)}, not ${nEvents} memories marked AllMyLife`);
     await undoAll();
 
     // Without videos, then with them: the videos join the posts already there.
     await run({ categories: 'all', videos: false });
-    expect(!(await b.ev(`__lifelineUndo.data().events.some((e) => (e.videos || []).length)`)), 'videos: false still added videos');
+    expect(!(await b.ev(`__allmylifeUndo.data().events.some((e) => (e.videos || []).length)`)), 'videos: false still added videos');
     const withVideos = await run({ categories: 'all' });
     // Without its video the 14 April post was words only (posts layer); with it, it moves to the photos layer.
-    const a14b = await b.ev(`__lifelineUndo.data().events.filter((e) => e.source && e.source.part === 'posts' && e.source.day === '2019-04-14').map((e) => ({ pics: !!e.source.pics, posts: e.posts }))`);
+    const a14b = await b.ev(`__allmylifeUndo.data().events.filter((e) => e.source && e.source.part === 'posts' && e.source.day === '2019-04-14').map((e) => ({ pics: !!e.source.pics, posts: e.posts }))`);
     expect(withVideos.posts.added === 0 && a14b.length === 1 && a14b[0].pics && a14b[0].posts.some((p) => (p.videos || []).length === 1), `the videos were not added to the posts already there (on the photos layer): ${JSON.stringify(a14b)}`);
     // …and that is saved, as one Undo step that puts the post back on the posts layer without its video.
     expect(withVideos.ok && withVideos.histStep, `the import with videos made no Undo step: ${JSON.stringify({ ok: withVideos.ok, reason: withVideos.reason })}`);
-    await b.ev('__lifelineUndo.save()');
-    const savedV = JSON.parse(fs.readFileSync(path.join(dir, 'lifeline.json'), 'utf8')).events.filter((e) => e.source && e.source.day === '2019-04-14' && e.source.part === 'posts');
+    await b.ev('__allmylifeUndo.save()');
+    const savedV = JSON.parse(fs.readFileSync(path.join(dir, 'allmylife.json'), 'utf8')).events.filter((e) => e.source && e.source.day === '2019-04-14' && e.source.part === 'posts');
     expect(savedV.length === 1 && savedV[0].source.pics === true && (savedV[0].videos || []).length === 1, `the moved video post was not saved: ${JSON.stringify(savedV.map((e) => e.source))}`);
-    await b.ev('__lifelineUndo.undo(); 1');
-    const a14c = await b.ev(`__lifelineUndo.data().events.filter((e) => e.source && e.source.part === 'posts' && e.source.day === '2019-04-14').map((e) => ({ pics: !!e.source.pics, videos: (e.videos || []).length }))`);
+    await b.ev('__allmylifeUndo.undo(); 1');
+    const a14c = await b.ev(`__allmylifeUndo.data().events.filter((e) => e.source && e.source.part === 'posts' && e.source.day === '2019-04-14').map((e) => ({ pics: !!e.source.pics, videos: (e.videos || []).length }))`);
     expect(a14c.length === 1 && !a14c[0].pics && !a14c[0].videos, `Undo did not put the 14 April post back without its video: ${JSON.stringify(a14c)}`);
     await undoAll();
 
     // Only April.
     const april = await run({ categories: 'all', from: '2019-04', to: '2019-04' });
-    const days = await b.ev(`__lifelineUndo.data().events.filter((e) => e.source).map((e) => e.source.day)`);
+    const days = await b.ev(`__allmylifeUndo.data().events.filter((e) => e.source).map((e) => e.source.day)`);
     expect(april.ok && days.length && days.every((x) => x.startsWith('2019-04')), `from April to April brought in ${days.join(', ')}`);
     await undoAll();
 
     // No stories: P7 stays out.
     const noStories = await run({ categories: 'all', stories: false });
-    const anyStory = await b.ev(`__lifelineUndo.data().events.some((e) => e.source && e.source.part === 'media' && [...e.photos, ...(e.videos || [])].some((x) => x.story))`);
+    const anyStory = await b.ev(`__allmylifeUndo.data().events.some((e) => e.source && e.source.part === 'media' && [...e.photos, ...(e.videos || [])].some((x) => x.story))`);
     expect(noStories.made.mediaDays === 6 && !anyStory, `stories: false still brought in a story (${noStories.made.mediaDays} photos days)`);
 
     // Undo and Redo.
     const n = await imported(b);
-    await b.ev('__lifelineUndo.undo(); 1');
+    await b.ev('__allmylifeUndo.undo(); 1');
     expect((await imported(b)) === 0, 'Undo left part of the import');
-    await b.ev('__lifelineUndo.redo(); 1');
+    await b.ev('__allmylifeUndo.redo(); 1');
     expect((await imported(b)) === n, 'Redo did not bring the import back');
     await undoAll();
 
     // Cancel during the video phase: nothing changes and no half-written file is left.
     for (const f of photosIn(dir).filter((x) => /\.mp4$/.test(x))) fs.rmSync(path.join(dir, 'photos', f));
-    const before = await b.ev('__lifelineUndo.data().events.length');
-    const cancelled = await b.ev(`__lifelineImport.run(null, { categories: 'all', onProgress: (p) => { if (p.phase === 'videos') __lifelineImport.cancel(); } })`);
+    const before = await b.ev('__allmylifeUndo.data().events.length');
+    const cancelled = await b.ev(`__allmylifeImport.run(null, { categories: 'all', onProgress: (p) => { if (p.phase === 'videos') __allmylifeImport.cancel(); } })`);
     expect(cancelled.cancelled && !cancelled.ok, `the cancelled run gave ${JSON.stringify({ ok: cancelled.ok, cancelled: cancelled.cancelled, reason: cancelled.reason })}`);
-    expect((await b.ev('__lifelineUndo.data().events.length')) === before && !photosIn(dir).some((x) => /\.tmp$/.test(x)), 'a cancelled import changed the timeline or left a .tmp file');
-    expect(!(await b.ev('__lifelineImport.state().running')), 'the import still says it is running');
+    expect((await b.ev('__allmylifeUndo.data().events.length')) === before && !photosIn(dir).some((x) => /\.tmp$/.test(x)), 'a cancelled import changed the timeline or left a .tmp file');
+    expect(!(await b.ev('__allmylifeImport.state().running')), 'the import still says it is running');
     expect(!b.errors.length, `the page reported errors: ${b.errors.join(' | ')}`);
   } finally {
     await b.close();

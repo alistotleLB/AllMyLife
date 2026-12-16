@@ -105,14 +105,14 @@ function bases(nativeImage) {
   return out;
 }
 // The same picture with its own bytes after the end marker: another file, the same decoding cost.
-const unique = (jpg, n) => Buffer.concat([jpg, Buffer.from(`LIFELINE-STRESS-${n}-${'x'.repeat(16)}`)]);
+const unique = (jpg, n) => Buffer.concat([jpg, Buffer.from(`ALLMYLIFE-STRESS-${n}-${'x'.repeat(16)}`)]);
 // The fixture clip, made unique and padded with a `free` box (players skip it).
 function video(clip, n) {
   const pad = Math.max(16, Math.round(VIDEO_MB * 1024 * 1024 * (0.3 + rnd() * 1.4)));
   const box = Buffer.alloc(pad);
   box.writeUInt32BE(pad, 0);
   box.write('free', 4, 'latin1');
-  box.write(`LIFELINE-STRESS-${n}`, 8, 'latin1');
+  box.write(`ALLMYLIFE-STRESS-${n}`, 8, 'latin1');
   return Buffer.concat([clip, box]);
 }
 

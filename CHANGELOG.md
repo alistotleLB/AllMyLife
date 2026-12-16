@@ -1,6 +1,11 @@
-# What's new in LifeLine
+# What's new in AllMyLife
 
 Version numbers follow MAJOR.MINOR.PATCH. A fix-only release raises the last number, new features raise the middle one, and a big change, such as a new saved-file layout that older versions can't open, raises the first. 1.0.0 is the first Windows app published on GitHub.
+
+## 2.0.0 (16 December 2026)
+
+- New name: LifeLine is now AllMyLife. Coming from LifeLine? Choose ⋯ → Settings → Restore from backup… and pick the backup LifeLine saved, and all your memories, photos and videos come back.
+- General performance and stability improvements.
 
 ## 1.15.0 (15 December 2026)
 

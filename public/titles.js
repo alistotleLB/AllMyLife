@@ -1,7 +1,7 @@
-/* LifeLine: movies, series and games in memories (window.LLTitles).
- * Searches TMDB (movies and series) and RAWG (games) through LifeLine's own server (/api/titles/search),
+/* AllMyLife: movies, series and games in memories (window.LLTitles).
+ * Searches TMDB (movies and series) and RAWG (games) through AllMyLife's own server (/api/titles/search),
  * with each person's own free keys, which the server keeps (/api/titles/keys) and the page never sees.
- * Turns a picked result into what a memory saves: LifeLine's own facts (kind, title, year, who made it,
+ * Turns a picked result into what a memory saves: AllMyLife's own facts (kind, title, year, who made it,
  * length, seasons or platforms) and a list of IDs (`ids.tmdb`, `ids.rawg`, `ids.imdb`).
  * Covers are TMDB's and RAWG's addresses, shown while online only, never copied.
  * Nothing here touches the timeline; app.js does that. docs/mockups/library/plan.md has the choices. */
@@ -73,7 +73,7 @@
     }
   }
   // A movie's or series' details from TMDB (director, length, seasons); null when they can't be had now
-  // (the memory then keeps the title, marked `needsDetails`, and app.js asks again later). LifeLine's own
+  // (the memory then keeps the title, marked `needsDetails`, and app.js asks again later). AllMyLife's own
   // limit (429) or a busy TMDB (503) is waited out once, as a search does.
   async function details(kind, id) {
     for (let tries = 0; ; tries++) {

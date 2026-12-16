@@ -18,7 +18,7 @@ const EDGE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
 module.exports = { decodePng, crop, writeBmp };
 
 if (require.main === module) {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lifeline-art-'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'allmylife-art-'));
   const shot = path.join(tmp, 'art.png');
 
   // The page is 328 px wide: the sidebar, a 20 px gap, then the header.

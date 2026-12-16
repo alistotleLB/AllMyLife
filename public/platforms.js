@@ -4,7 +4,7 @@
  * 24 July 2023). To add a platform, add a row here; the day sheet in app.js needs no change.
  *
  * Logos: Simple Icons paths (https://simpleicons.org, CC0 1.0). The logos stay their owners'
- * trademarks; LifeLine shows them only to say where a post came from. All drawn in a 24×24 box
+ * trademarks; AllMyLife shows them only to say where a post came from. All drawn in a 24×24 box
  * and coloured by the page (currentColor), so every logo has the same size and weight.
  */
 (function () {

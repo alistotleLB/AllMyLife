@@ -1,12 +1,12 @@
 <!doctype html>
-<!-- LifeLine's own message when its window stops responding or its page stops (electron/main.cjs, showTrouble).
+<!-- AllMyLife's own message when its window stops responding or its page stops (electron/main.cjs, showTrouble).
      A small window of its own, because the page it is about can't show anything. The buttons answer
      through the address (#wait, #quit, #reopen), which main.cjs watches; this page has no bridge to the app. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
-<title>LifeLine</title>
+<title>AllMyLife</title>
 <style>
   :root { --bg: #f6f6f8; --card: #fff; --text: #1d1f2b; --muted: #5b6072; --border: #e2e4ec; --accent: #4657d6; --accent-text: #fff; }
   @media (prefers-color-scheme: dark) {
@@ -28,9 +28,9 @@
 <body>
   <div class="head">
     <div class="icon" aria-hidden="true"><i style="left:7px;top:10px;width:15px;background:#fff"></i><i style="left:12px;top:16px;width:17px;background:#ffd27a"></i><i style="left:7px;top:22px;width:11px;background:#ff9db5"></i></div>
-    <h1 id="title">LifeLine stopped responding</h1>
+    <h1 id="title">AllMyLife stopped responding</h1>
   </div>
-  <p id="body">It may still be busy, for example copying a large import. You can wait for it, or reopen LifeLine.</p>
+  <p id="body">It may still be busy, for example copying a large import. You can wait for it, or reopen AllMyLife.</p>
   <p id="note">Reopening keeps everything already saved. An import that was still copying stops; start it again and it picks up the files it already copied.</p>
   <div class="actions">
     <a class="btn" id="wait" href="#wait">Wait</a>
@@ -40,10 +40,10 @@
   // kind=gone: the page itself stopped. It can't be waited for, and the window behind is empty.
   const gone = new URLSearchParams(location.search).get('kind') === 'gone';
   if (gone) {
-    document.getElementById('title').textContent = 'LifeLine stopped';
-    document.getElementById('body').textContent = 'Part of LifeLine closed unexpectedly, so the window can’t show your timeline. Reopen it to carry on.';
+    document.getElementById('title').textContent = 'AllMyLife stopped';
+    document.getElementById('body').textContent = 'Part of AllMyLife closed unexpectedly, so the window can’t show your timeline. Reopen it to carry on.';
     const close = document.getElementById('wait');
-    close.textContent = 'Close LifeLine';
+    close.textContent = 'Close AllMyLife';
     close.id = 'quit';
     close.href = '#quit';
   }

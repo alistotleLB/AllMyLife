@@ -105,8 +105,8 @@ const PAGE_SIDE = (pages, files, root) => `(async () => {
 })()`;
 
 function seed(dir) {
-  fs.writeFileSync(path.join(dir, 'lifeline.json'), JSON.stringify({
-    app: 'LifeLine', version: 3, updatedAt: 'seed',
+  fs.writeFileSync(path.join(dir, 'allmylife.json'), JSON.stringify({
+    app: 'AllMyLife', version: 3, updatedAt: 'seed',
     settings: { name: 'Sample', birth: '1990-06-01', theme: 'auto', tourDone: true, seenVersion: VERSION },
     layers: [{ id: 'l1', name: 'Events', icon: '⭐', glyph: 'star', color: '#e2a614', kind: 'moment' }, { id: 'lf', name: 'Facebook posts', icon: '💬', glyph: '', color: '#5468c4', kind: 'moment', from: 'facebook:posts' }],
     events: [
@@ -119,13 +119,13 @@ function seed(dir) {
 
 async function check({ shots = null } = {}) {
   const browser = require('./browser.cjs');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lifeline-x-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'allmylife-x-'));
   seed(dir);
   const b = await browser.open({ dataDir: dir, width: 1440, height: 900 });
   const text = (sel) => b.ev(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); return el ? el.textContent.replace(/\\s+/g, ' ').trim() : null; })()`);
-  const st = () => b.ev('__lifelineImportScreen.state()');
+  const st = () => b.ev('__allmylifeImportScreen.state()');
   try {
-    await b.waitFor(`window.LLX && window.LLImport && window.__lifelineImportScreen && document.querySelector('#lanes [data-ev="e1"]')`, 10000).catch(() => { throw new Error('the app or the X reader did not load'); });
+    await b.waitFor(`window.LLX && window.LLImport && window.__allmylifeImportScreen && document.querySelector('#lanes [data-ev="e1"]')`, 10000).catch(() => { throw new Error('the app or the X reader did not load'); });
     expect((await b.ev(PAGE_SIDE(PAGES, FILES, ROOT))) > 8, 'the made-up archive was not built in the page');
 
     // ── the reader
@@ -216,7 +216,7 @@ async function check({ shots = null } = {}) {
     // ── the engine: X's own layers, never a Facebook day; X's posts with pictures on its photos layer (1.15.0)
     const built = await b.ev(`(async () => {
       const rec = await __x.read();
-      const data = JSON.parse(JSON.stringify(__lifelineUndo.data()));
+      const data = JSON.parse(JSON.stringify(__allmylifeUndo.data()));
       const f = LLImport.filter(rec, { kind: 'x' });
       const stored = new Map(rec.media.filter((m) => m.path).map((m, i) => [m.key, { kind: m.type === 'video' ? 'video' : 'photo', rec: m.type === 'video' ? { id: 'v' + i, file: 'fb' + i + '.mp4', poster: '', w: 1, h: 1, dur: 1, size: 1 } : { id: 'f' + i, file: 'fb' + i + '.jpg', thumb: '', w: 1, h: 1 } }]));
       let n = 0;
@@ -248,13 +248,13 @@ async function check({ shots = null } = {}) {
     expect(xLogo, 'the X button shows the Twitter bird, not X’s logo');
     expect((await text('#fbiTitle')) === 'Bring in your X posts' && /Download an archive of your data/.test(await text('#fbDrawer .fbi-how')) && /twitter-2025/.test(await text('#fbDrawer .fbi-pick')), `the X drawer's words: ${await text('#fbDrawer .fbi-head')} / ${await text('#fbDrawer .fbi-how')}`);
     expect(/Grok chats are never imported/.test(await text('#fbDrawer .fbi-note')), `the privacy line: ${await text('#fbDrawer .fbi-note')}`);
-    await b.ev(`(() => { const f = new File(['hello'], 'readme.txt'); Object.defineProperty(f, 'webkitRelativePath', { value: 'Holiday notes/readme.txt' }); return __lifelineImportScreen.files([f]); })()`);
-    await b.waitFor(`__lifelineImportScreen.state().state === 'no-backup'`, 4000);
+    await b.ev(`(() => { const f = new File(['hello'], 'readme.txt'); Object.defineProperty(f, 'webkitRelativePath', { value: 'Holiday notes/readme.txt' }); return __allmylifeImportScreen.files([f]); })()`);
+    await b.waitFor(`__allmylifeImportScreen.state().state === 'no-backup'`, 4000);
     expect(/isn’t an X backup/.test(await text('#fbDrawer .fbi-pick')), `a folder that isn't an archive: ${await text('#fbDrawer .fbi-pick')}`);
     // An X archive chosen in the Facebook drawer is read as X.
     await b.click('#fbDrawer [data-fbi="plat"][data-kind="facebook"]');
-    await b.ev(`__lifelineImportScreen.files(__x.asFiles(${JSON.stringify(ROOT)}))`);
-    await b.waitFor(`__lifelineImportScreen.state().step === 'choose' && __lifelineImportScreen.state().calc`, 8000).catch(async () => { throw new Error(`the X archive was not read: ${JSON.stringify(await st())}`); });
+    await b.ev(`__allmylifeImportScreen.files(__x.asFiles(${JSON.stringify(ROOT)}))`);
+    await b.waitFor(`__allmylifeImportScreen.state().step === 'choose' && __allmylifeImportScreen.state().calc`, 8000).catch(async () => { throw new Error(`the X archive was not read: ${JSON.stringify(await st())}`); });
     const s1 = await st();
     expect(s1.kind === 'x' && (await text('#fbiTitle')) === 'Bring in your X posts', `an X archive in the Facebook drawer: ${JSON.stringify(s1)}`);
     const kinds = await b.ev(`[...document.querySelectorAll('#fbDrawer .fbi-kind')].map((k) => k.querySelector('.nm').textContent + ':' + k.querySelector('input').checked + ':' + k.querySelector('.n').textContent)`);
@@ -281,16 +281,16 @@ async function check({ shots = null } = {}) {
 
     // Import, Done, the day sheet, then Undo takes it all back.
     await b.click('#fbiGo');
-    await b.waitFor(`__lifelineImportScreen.state().step === 'done'`, 30000).catch(async () => { throw new Error(`the import did not finish: ${JSON.stringify(await st())} ${await text('#fbDrawer .fbi-body')}`); });
+    await b.waitFor(`__allmylifeImportScreen.state().step === 'done'`, 30000).catch(async () => { throw new Error(`the import did not finish: ${JSON.stringify(await st())} ${await text('#fbDrawer .fbi-body')}`); });
     const done = await text('#fbiDoneHead');
     expect(done === 'Added 8 posts on 8 days and 2 photos.', `Done says “${done}” / “${await text('#fbiDoneLines')}”`);
     await shot('x-04-done');
-    const after = await b.ev(`(() => { const D = __lifelineUndo.data(); const xs = D.events.filter((e) => e.source && e.source.kind === 'x'); return { days: xs.length, layers: [...new Set(xs.map((e) => D.layers.find((l) => l.id === e.layerId).name))], reply: (xs.find((e) => e.start === '2023-03-16') || {}).id }; })()`);
+    const after = await b.ev(`(() => { const D = __allmylifeUndo.data(); const xs = D.events.filter((e) => e.source && e.source.kind === 'x'); return { days: xs.length, layers: [...new Set(xs.map((e) => D.layers.find((l) => l.id === e.layerId).name))], reply: (xs.find((e) => e.start === '2023-03-16') || {}).id }; })()`);
     expect(after.days === 8 && same(after.layers.sort(), ['X photos', 'X posts']), `after the import: ${JSON.stringify(after)}`);
-    const again = await b.ev(`__lifelineImport.run(__x.source(), { kind: 'x', categories: ['posts', 'instagram', 'reply'], dryRun: true })`);
+    const again = await b.ev(`__allmylifeImport.run(__x.source(), { kind: 'x', categories: ['posts', 'instagram', 'reply'], dryRun: true })`);
     expect(again.ok && again.plan.memories === 0 && again.plan.posts === 0, `a second import of the same archive would add: ${JSON.stringify(again.plan)}`);
     await b.ev(`document.querySelector('#fbDrawer [data-fbi="close"]')?.click(), 1`);
-    await b.ev(`__lifelineDayLayer.show(Date.UTC(2023, 2, 10), Date.UTC(2023, 2, 22)), 1`);
+    await b.ev(`__allmylifeDayLayer.show(Date.UTC(2023, 2, 10), Date.UTC(2023, 2, 22)), 1`);
     await b.waitFor(`document.querySelector('#lanes [data-ev="${after.reply}"]')`, 4000).catch(() => { throw new Error('the reply\'s day is not on the timeline'); });
     await b.click(`#lanes [data-ev="${after.reply}"]`);
     await b.waitFor(`document.querySelector('#daySheet:not([hidden]) .ds-said')`, 4000).catch(async () => { throw new Error(`the reply's day sheet did not open: ${await text('#daySheet')}`); });
@@ -300,12 +300,12 @@ async function check({ shots = null } = {}) {
     expect(logo === `Open in Twitter|https://x.com/i/web/status/${id(4)}`, `a 2023 post before the rename opens with Twitter's logo: ${logo}`);
     await shot('x-05-sheet');
     await b.key('Escape');
-    await b.ev(`__lifelineUndo.undo()`);
-    expect((await b.ev(`__lifelineUndo.data().events.filter((e) => e.source && e.source.kind === 'x').length`)) === 0, 'Undo did not take the X import back');
+    await b.ev(`__allmylifeUndo.undo()`);
+    expect((await b.ev(`__allmylifeUndo.data().events.filter((e) => e.source && e.source.kind === 'x').length`)) === 0, 'Undo did not take the X import back');
 
     // With no Facebook posts on the timeline (Facebook photos don't count), the ones Facebook sent to X
     // start ticked; with Instagram posts there, Instagram's start unticked and X would share Instagram's layers.
-    await b.ev(`__lifelineUndo.change((d) => {
+    await b.ev(`__allmylifeUndo.change((d) => {
       const f = d.events.find((e) => e.id === 'f1');
       f.source = { ...f.source, part: 'media' };
       d.layers.push({ id: 'li', name: 'Instagram posts', icon: '💬', glyph: '', color: '#b5386e', kind: 'moment', from: 'instagram:posts' });
@@ -316,12 +316,12 @@ async function check({ shots = null } = {}) {
     await b.click('#menu [data-act="social"]');
     await b.waitFor(`document.querySelector('#fbDrawer [data-fbi="plat"][data-kind="x"]')`, 3000);
     await b.click('#fbDrawer [data-fbi="plat"][data-kind="x"]');
-    await b.ev(`__lifelineImportScreen.files(__x.asFiles(${JSON.stringify(ROOT)}))`);
-    await b.waitFor(`__lifelineImportScreen.state().step === 'choose' && __lifelineImportScreen.state().calc`, 8000).catch(async () => { throw new Error(`the X archive was not read again: ${JSON.stringify(await st())}`); });
+    await b.ev(`__allmylifeImportScreen.files(__x.asFiles(${JSON.stringify(ROOT)}))`);
+    await b.waitFor(`__allmylifeImportScreen.state().step === 'choose' && __allmylifeImportScreen.state().calc`, 8000).catch(async () => { throw new Error(`the X archive was not read again: ${JSON.stringify(await st())}`); });
     const ticks = await b.ev(`[...document.querySelectorAll('#fbDrawer .fbi-kind input')].map((x) => x.value + ':' + x.checked).join()`);
     expect(ticks === 'posts:true,facebook:true,instagram:false,reply:true,repost:false' && (await st()).calc.posts === 8, `with Facebook photos and Instagram posts on the timeline: ${ticks} ${JSON.stringify((await st()).calc)}`);
     // Facebook has only photos there, so X would share Instagram's posts layer, and says so.
-    const shareWith = await b.ev(`[document.querySelector('#fbDrawer [data-fbi="lay-shared"]').textContent, (LLImport.findLayer(__lifelineUndo.data(), 'x', 'posts', true) || {}).id].join('|')`);
+    const shareWith = await b.ev(`[document.querySelector('#fbDrawer [data-fbi="lay-shared"]').textContent, (LLImport.findLayer(__allmylifeUndo.data(), 'x', 'posts', true) || {}).id].join('|')`);
     expect(shareWith === 'Shared with Instagram|li', `the layers choice with Facebook photos and Instagram posts: ${shareWith}`);
 
     expect(!b.errors.length, `the page reported errors: ${b.errors.join(' | ')}`);

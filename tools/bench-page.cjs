@@ -1,9 +1,9 @@
 /*
  * What a very large timeline costs the page. By hand, not in `npm test`.
  *
- *   npx electron tools/bench-page.cjs --data <made-up lifeline.json> [--scale 1,2,4] [--limit-mb 64]
+ *   npx electron tools/bench-page.cjs --data <made-up allmylife.json> [--scale 1,2,4] [--limit-mb 64]
  *
- * For each size (memories copied a few decades earlier, see bench-save.cjs) it starts LifeLine's
+ * For each size (memories copied a few decades earlier, see bench-save.cjs) it starts AllMyLife's
  * server on a temp folder in this (main) process, opens the app in a window and times:
  * load (until the timeline is drawn), one change (commit: Undo snapshot, diff, redraw), Undo,
  * typing in a form (changes in one Undo step), the save's own work in the page (the JSON text and its
@@ -26,7 +26,7 @@ const arg = (name, def) => {
 const DATA = arg('data', '');
 const SCALES = String(arg('scale', '1,2,4')).split(',').map(Number);
 const LIMIT_MB = Number(arg('limit-mb', 0));
-// --root <folder>: another copy of LifeLine (server.js, public/, package.json), say from `git archive`, to compare.
+// --root <folder>: another copy of AllMyLife (server.js, public/, package.json), say from `git archive`, to compare.
 const ROOT = path.resolve(arg('root', path.join(__dirname, '..')));
 const median = (a) => a.slice().sort((x, y) => x - y)[Math.floor(a.length / 2)];
 
@@ -35,8 +35,8 @@ for (const sw of ['disable-renderer-backgrounding', 'disable-background-timer-th
 app.on('window-all-closed', () => {}); // one window per size: keep going between them
 app.whenReady().then(async () => {
   const base = JSON.parse(fs.readFileSync(DATA, 'utf8'));
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lifeline-benchpage-'));
-  process.env.LIFELINE_DATA_DIR = dir;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'allmylife-benchpage-'));
+  process.env.ALLMYLIFE_DATA_DIR = dir;
   let file = path.join(ROOT, 'server.js');
   if (LIMIT_MB) {
     const src = fs.readFileSync(file, 'utf8').replace(/const MAX_JSON = [^;]+;/, `const MAX_JSON = ${LIMIT_MB} * 1024 * 1024;`);
@@ -51,7 +51,7 @@ app.whenReady().then(async () => {
     const d = scaled(base, n);
     d.updatedAt = `bench-${n}`;
     d.settings = { ...(d.settings || {}), tourDone: true, seenVersion: require('../package.json').version };
-    fs.writeFileSync(path.join(dir, 'lifeline.json'), JSON.stringify(d));
+    fs.writeFileSync(path.join(dir, 'allmylife.json'), JSON.stringify(d));
     fs.rmSync(path.join(dir, 'undo-history.json'), { force: true });
     const win = new BrowserWindow({ width: 1400, height: 900, show: true, webPreferences: { backgroundThrottling: false } });
     win.webContents.on('console-message', (e, level, message) => {
@@ -72,7 +72,7 @@ app.whenReady().then(async () => {
     }
     const js = (code) => win.webContents.executeJavaScript(code, true);
     for (let i = 0; i < 600; i++) {
-      if (await js('!!(window.__lifelineUndo && __lifelineUndo.data() && __lifelineUndo.data().events.length > 1 && document.querySelector("#lanes .ev, .ev"))')) break;
+      if (await js('!!(window.__allmylifeUndo && __allmylifeUndo.data() && __allmylifeUndo.data().events.length > 1 && document.querySelector("#lanes .ev, .ev"))')) break;
       await new Promise((r) => setTimeout(r, 50));
     }
     const load = Date.now() - t0;
@@ -81,7 +81,7 @@ app.whenReady().then(async () => {
     const loop = monitorEventLoopDelay({ resolution: 5 });
     loop.enable();
     const r = await js(`(async () => {
-      const U = window.__lifelineUndo;
+      const U = window.__allmylifeUndo;
       const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
       await new Promise((r) => setTimeout(r, 1500));
       const out = { change: [], undo: [], json: [], bytes: [], save: [], render: [], frame: [] };
@@ -101,7 +101,7 @@ app.whenReady().then(async () => {
         t = performance.now();
         new Blob([s]).size;
         out.bytes.push(performance.now() - t);
-        if (window.__lifelineDayLayer) out.render.push(__lifelineDayLayer.renderMs());
+        if (window.__allmylifeDayLayer) out.render.push(__allmylifeDayLayer.renderMs());
       }
       for (let i = 0; i < 4; i++) {
         const t = performance.now();

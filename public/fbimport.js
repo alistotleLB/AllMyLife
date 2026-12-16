@@ -1,5 +1,5 @@
 /*
- * LifeLine: the Facebook backup reader (window.LLFacebook).
+ * AllMyLife: the Facebook backup reader (window.LLFacebook).
  *
  * Turns a Facebook backup ("Download your information", as HTML or JSON) into plain records: posts,
  * dated photos and videos, albums, and a report of how well it could be read. It only reads. It
@@ -590,7 +590,7 @@
     return /^https:\/\/(www\.|m\.)?facebook\.com\//i.test(url) && url.length <= 2048 ? url : '';
   }
 
-  // Where a picture or video lives. Always getAttribute: `.src` would resolve against LifeLine's
+  // Where a picture or video lives. Always getAttribute: `.src` would resolve against AllMyLife's
   // own address.
   function mediaSrc(el) {
     const own = (el.getAttribute('src') || '').trim();

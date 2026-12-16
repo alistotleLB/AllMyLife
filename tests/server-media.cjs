@@ -75,9 +75,9 @@ function fakeWebm(size) {
 const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 
 function serverEnv(port, dataDir, importDir) {
-  const env = { ...process.env, LIFELINE_PORT: String(port), LIFELINE_DATA_DIR: dataDir };
-  delete env.LIFELINE_IMPORT_DIR;
-  if (importDir) env.LIFELINE_IMPORT_DIR = importDir;
+  const env = { ...process.env, ALLMYLIFE_PORT: String(port), ALLMYLIFE_DATA_DIR: dataDir };
+  delete env.ALLMYLIFE_IMPORT_DIR;
+  if (importDir) env.ALLMYLIFE_IMPORT_DIR = importDir;
   return env;
 }
 function stopped(child) {
@@ -89,7 +89,7 @@ async function startScript(dataDir, importDir) {
   const port = await freePort();
   const child = spawn(process.execPath, [SERVER], { env: serverEnv(port, dataDir, importDir), stdio: 'pipe', windowsHide: true });
   await new Promise((resolve, reject) => {
-    child.stdout.on('data', (d) => String(d).includes('LifeLine is running') && resolve());
+    child.stdout.on('data', (d) => String(d).includes('AllMyLife is running') && resolve());
     child.on('exit', () => reject(new Error('the server stopped while starting')));
     setTimeout(() => reject(new Error('the server did not start')), 8000);
   });
@@ -103,7 +103,7 @@ async function startModule(dir, dataDir, importDir) {
   fs.writeFileSync(
     script,
     `const srv = require(${JSON.stringify(SERVER)});
-srv.start(Number(process.env.LIFELINE_PORT)).then((port) => process.send({ ready: port }));
+srv.start(Number(process.env.ALLMYLIFE_PORT)).then((port) => process.send({ ready: port }));
 process.on('message', async (m) => {
   if (m.cmd === 'mem') {
     global.gc();
@@ -274,7 +274,7 @@ async function idle(a) {
   try {
     expect(res.statusCode === 200, `the held video answered ${res.statusCode}`);
     await sleep(200);
-    const save = await request(port, 'PUT', '/api/data', { body: JSON.stringify({ updatedAt: 'idle', layers: [], events: [] }), headers: { 'Content-Type': 'application/json', 'x-lifeline-force': '1' } });
+    const save = await request(port, 'PUT', '/api/data', { body: JSON.stringify({ updatedAt: 'idle', layers: [], events: [] }), headers: { 'Content-Type': 'application/json', 'x-allmylife-force': '1' } });
     expect(save.status === 200, `a save during a paused video answered ${save.status}`);
     const ms = await a.ask('idle');
     expect(ms < 1000, `whenIdle() waited ${ms} ms for a paused video (quitting would be delayed)`);
@@ -340,7 +340,7 @@ async function backup(a) {
       { id: 'e2', photos: [], videos: [{ id: 'v1', file: 'used01.mp4', poster: 'used01.thumb.jpg' }] },
     ],
   };
-  expect((await request(port, 'PUT', '/api/data', { body: JSON.stringify(timeline), headers: { 'Content-Type': 'application/json', 'x-lifeline-force': '1' } })).status === 200, 'the timeline with a video was not saved');
+  expect((await request(port, 'PUT', '/api/data', { body: JSON.stringify(timeline), headers: { 'Content-Type': 'application/json', 'x-allmylife-force': '1' } })).status === 200, 'the timeline with a video was not saved');
 
   const c = json(await request(port, 'GET', '/api/backup.zip?check=1'));
   expect(c.ok === true && c.photos === 1 && c.videos === 1 && c.bytes > 9 * MB, `?check answered ${JSON.stringify(c)}`);
@@ -348,11 +348,11 @@ async function backup(a) {
   expect(r.status === 200 && r.headers['content-type'] === 'application/zip', `the backup answered ${r.status}`);
   const zip = readZip(r.buf);
   const names = [...zip.keys()].join(', ');
-  expect(names === 'lifeline.json, README.txt, photos/keep01.jpg, photos/keep01.thumb.jpg, photos/used01.mp4, photos/used01.thumb.jpg', `the backup holds: ${names}`);
+  expect(names === 'allmylife.json, README.txt, photos/keep01.jpg, photos/keep01.thumb.jpg, photos/used01.mp4, photos/used01.thumb.jpg', `the backup holds: ${names}`);
   const v = zip.get('photos/used01.mp4');
   expect(v.method === 0 && v.data.equals(used), 'the 9 MB video in the backup is compressed or changed');
   expect(zip.get('README.txt').data.toString('utf8').includes('photos and videos'), 'the README does not mention videos');
-  expect(JSON.parse(zip.get('lifeline.json').data.toString('utf8')).updatedAt === 'bk', 'the backup holds the wrong timeline');
+  expect(JSON.parse(zip.get('allmylife.json').data.toString('utf8')).updatedAt === 'bk', 'the backup holds the wrong timeline');
 }
 
 // ---------- 5. The dev import source ----------
@@ -385,7 +385,7 @@ async function importSource(root, folder) {
   };
   const plain = await startScript(path.join(root, 'data-plain'));
   try {
-    await off(plain.port, 'without LIFELINE_IMPORT_DIR');
+    await off(plain.port, 'without ALLMYLIFE_IMPORT_DIR');
   } finally {
     plain.child.kill();
     await stopped(plain.child);
@@ -451,7 +451,7 @@ async function importSource(root, folder) {
 }
 
 async function check() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lifeline-test-media-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'allmylife-test-media-'));
   const dataDir = path.join(root, 'data');
   fs.mkdirSync(dataDir);
   const folder = makeImportFolder(root);

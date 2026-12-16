@@ -18,7 +18,7 @@
  *     Node process that started it) has gone. Copies of a run still going are never touched.
  *
  *   const { launch, stop } = require('./edge.cjs');   // from tools/: require('../tests/edge.cjs')
- *   const edge = launch(['--headless=new', ..., `--user-data-dir=${profile}`, ...]);   // profile name starts "lifeline-"
+ *   const edge = launch(['--headless=new', ..., `--user-data-dir=${profile}`, ...]);   // profile name starts "allmylife-"
  *   ...
  *   stop(edge);
  */
@@ -32,9 +32,9 @@ const EDGE_PATHS = [
   'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
   'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
 ];
-const OURS = 'lifeline-';        // hidden profile folders are named lifeline-..., directly inside the temp folder; nothing else is touched
+const OURS = 'allmylife-';        // hidden profile folders are named allmylife-..., directly inside the temp folder; nothing else is touched
 const TEMP = path.resolve(os.tmpdir());
-const OWNER = 'lifeline-owner.txt';   // "<pid> <start time in ms>" of the Node process that started this Edge
+const OWNER = 'allmylife-owner.txt';   // "<pid> <start time in ms>" of the Node process that started this Edge
 
 const running = new Map();       // profile folder -> watchdog pid
 const guards = new Map();        // other child process pid (the test server) -> watchdog pid

@@ -4,7 +4,7 @@
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
-<title>LifeLine</title>
+<title>AllMyLife</title>
 <style>
   :root { --bg: #f6f6f8; --card: #fff; --text: #1d1f2b; --muted: #5b6072; --border: #e2e4ec; --accent: #4657d6; --accent-text: #fff; }
   @media (prefers-color-scheme: dark) {
@@ -28,7 +28,7 @@
 <body>
   <div class="card">
     <div class="icon"><i style="left:10px;top:13px;width:20px;background:#fff"></i><i style="left:17px;top:21px;width:22px;background:#ffd27a"></i><i style="left:10px;top:29px;width:14px;background:#ff9db5"></i></div>
-    <h1>LifeLine can’t find your memories folder</h1>
+    <h1>AllMyLife can’t find your memories folder</h1>
     <p>You chose to keep your memories here:</p>
     <div class="path" id="path"></div>
     <p>If it’s on a USB drive or a network drive, connect it and choose <b>Try again</b>. If you moved or renamed the folder, choose <b>Find the folder</b>.</p>
@@ -40,16 +40,16 @@
     <p class="msg" id="msg" role="status"></p>
   </div>
 <script>
-  const D = window.lifelineDesktop && window.lifelineDesktop.storage;
+  const D = window.allmylifeDesktop && window.allmylifeDesktop.storage;
   const $ = (id) => document.getElementById(id);
-  $('path').textContent = new URLSearchParams(location.search).get('path') || 'LifeLine couldn’t read which folder you chose.';
+  $('path').textContent = new URLSearchParams(location.search).get('path') || 'AllMyLife couldn’t read which folder you chose.';
   const say = (t) => { $('msg').textContent = t; };
   const busy = (b) => document.querySelectorAll('button').forEach((x) => (x.disabled = b));
   $('retry').onclick = () => { say('Looking again…'); D.retry(); };
   $('find').onclick = async () => {
     const r = await D.pick();
     if (!r || r.canceled) return;
-    if (!r.existing) return say('That folder has no LifeLine timeline in it. Pick the folder that has lifeline.json inside.');
+    if (!r.existing) return say('That folder has no AllMyLife timeline in it. Pick the folder that has allmylife.json inside.');
     busy(true);
     const a = await D.apply(r.target, 'use');
     if (a && a.error) { busy(false); say(a.error); }

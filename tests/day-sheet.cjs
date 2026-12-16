@@ -88,8 +88,8 @@ function seed(dir) {
     day('tw1', 'tw', '2014-12-16', 'twitter', 'posts', { posts: [{ id: 'p1', time: '2014-12-16T08:10:00', cat: 'status', title: '', text: 'Day two in London.' }] }),
     day('tw2', 'tw', '2023-07-24', 'twitter', 'posts', { posts: [{ id: 'p1', time: '2023-07-24T09:00:00', cat: 'status', title: '', text: 'Same app, new letter.', url: 'https://x.com/sample/status/1' }] }),
   ];
-  fs.writeFileSync(path.join(dir, 'lifeline.json'), JSON.stringify({
-    app: 'LifeLine', version: 3, updatedAt: 'seed',
+  fs.writeFileSync(path.join(dir, 'allmylife.json'), JSON.stringify({
+    app: 'AllMyLife', version: 3, updatedAt: 'seed',
     settings: { name: 'Maya', birth: '1989-04-11', theme: 'light', tourDone: true, seenVersion: VERSION, photoPosts: true },
     layers: [L('l1', 'Events', '#e2a614'), L('fbp', 'Facebook posts', '#5468c4'), L('fbm', 'Facebook photos', '#2aa9c4'), L('tw', 'Twitter posts', '#3a8fc9'), { ...L('sh', 'Social media posts', '#5468c4'), from: 'shared:posts' }],
     colors: [{ id: 'c1', name: 'Family', hex: '#d0453a' }], chapters: [], people: [{ id: 'pp0', name: 'Kemi Ade' }], events,
@@ -99,7 +99,7 @@ function seed(dir) {
 
 async function sheet() {
   const browser = require('./browser.cjs');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lifeline-daysheet-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'allmylife-daysheet-'));
   seed(dir);
   const b = await browser.open({ dataDir: dir, width: 1440, height: 900 });
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -111,7 +111,7 @@ async function sheet() {
   };
   const view = { start: Date.UTC(2014, 10, 27), end: Date.UTC(2015, 0, 4) };
   try {
-    await b.ev(`localStorage.setItem('lifeline.view.v1', ${JSON.stringify(JSON.stringify(view))}); 1`);
+    await b.ev(`localStorage.setItem('allmylife.view.v1', ${JSON.stringify(JSON.stringify(view))}); 1`);
     await b.reload();
     await b.waitFor(`document.querySelector('#lanes [data-ev="d13"]')`, 10000).catch(() => { throw new Error('the made-up timeline did not load'); });
     const tlBefore = await b.ev(`document.querySelector('#timeline').offsetWidth`);
@@ -227,7 +227,7 @@ async function sheet() {
     expect(await b.ev(`document.activeElement && document.activeElement.getAttribute('data-ev') === 'tw2'`), 'after Esc the keyboard should be on the day\'s mark on the timeline');
 
     // An ordinary memory still opens the usual card, and closes an open sheet.
-    await b.ev(`localStorage.setItem('lifeline.view.v1', ${JSON.stringify(JSON.stringify(view))}); 1`);
+    await b.ev(`localStorage.setItem('allmylife.view.v1', ${JSON.stringify(JSON.stringify(view))}); 1`);
     await b.reload();
     await b.waitFor(`document.querySelector('#lanes [data-ev="d13"]')`, 8000);
     await b.click('#lanes [data-ev="d13"] .shape');
@@ -271,7 +271,7 @@ async function sheet() {
 
     // A day from an earlier build: the loader repaired its post's details, and the day's own
     // details and note still show (the tag and person under the date, the note as yours).
-    const d17 = await b.ev(`JSON.stringify([__lifelineUndo.data().events.find((e) => e.id === 'd17').posts[0], __lifelineUndo.data().removedImports])`);
+    const d17 = await b.ev(`JSON.stringify([__allmylifeUndo.data().events.find((e) => e.id === 'd17').posts[0], __allmylifeUndo.data().removedImports])`);
     expect(d17 === JSON.stringify([{ id: 'p1', key: '', time: '2014-12-17T07:48:00', cat: 'checkin', title: 'was at Peckham Rye Park.', text: 'It is eight degrees.', people: ['pp0'], tags: ['Moving day'], related: ['d09'] }, { posts: ['fbp-old'], media: [], postMedia: [] }]), `the loader did not repair a post's details or the removed list: ${d17}`);
     await b.click('#lanes [data-ev="d17"] .shape');
     const legacy = await b.ev(`[(document.querySelector('#daySheet .ds-daymeta') || {}).textContent, (document.querySelector('#daySheet .ds-notes') || {}).textContent, !!document.querySelector('#daySheet [data-ds-edit]'), [...document.querySelectorAll('#daySheet .ds-post .ds-meta > *')].map((e) => e.textContent).join('|')]`);
@@ -286,12 +286,12 @@ async function sheet() {
     expect(tools === 'Edit the 9:12 am post+Delete the 9:12 am post|Edit the 4:05 pm post+Delete the 4:05 pm post', `each post should have Edit and Delete in its margin: ${tools}`);
 
     // Opening and closing a post's form without changing anything makes no Undo step.
-    const steps0 = await b.ev('__lifelineUndo.steps().past');
+    const steps0 = await b.ev('__allmylifeUndo.steps().past');
     await tap('#daySheet [data-ds-post-edit="p1"]');
     await b.waitFor(`!!document.querySelector('#popover form.details-form')`, 3000);
     await b.key('Escape');
     await sleep(250);
-    expect((await b.ev('__lifelineUndo.steps().past')) === steps0, 'opening and closing Edit post without a change made an Undo step');
+    expect((await b.ev('__allmylifeUndo.steps().past')) === steps0, 'opening and closing Edit post without a change made an Undo step');
 
     // Edit post: only its Color, the pictures and the extra details (its link as a field, the empty ones as "+" chips), for that one post.
     await tap('#daySheet [data-ds-post-edit="p3"]');
@@ -320,7 +320,7 @@ async function sheet() {
     await b.type('goodbye');
     await b.key('Enter');
     await sleep(300);
-    const after = await b.ev(`(() => { const p = __lifelineUndo.data().events.find((e) => e.id === 'd13'); const art = document.querySelector('#daySheet [data-post="p3"]');
+    const after = await b.ev(`(() => { const p = __allmylifeUndo.data().events.find((e) => e.id === 'd13'); const art = document.querySelector('#daySheet [data-post="p3"]');
       const p3 = p.posts.find((x) => x.id === 'p3');
       return { post: [p3.colorId, p3.people.length, p3.tags.join()], day: [p.colorId, p.people.length, p.tags.length],
         dot: !!art.querySelector('.ds-time .ds-dot'), meta: [...art.querySelectorAll('.ds-meta > *')].map((e) => e.textContent).join('|'),
@@ -347,10 +347,10 @@ async function sheet() {
     await b.ev(`document.querySelector('#daySheet .ds-page').focus(); 1`);
     await b.key('z', { ctrl: true });
     await sleep(300);
-    expect(await b.ev(`(() => { const p = __lifelineUndo.data().events.find((e) => e.id === 'd13').posts.find((x) => x.id === 'p3'); return !p.colorId && !p.people && !p.tags && !document.querySelector('#daySheet [data-post="p3"] .ds-meta'); })()`), 'one Undo should take back the whole post edit');
+    expect(await b.ev(`(() => { const p = __allmylifeUndo.data().events.find((e) => e.id === 'd13').posts.find((x) => x.id === 'p3'); return !p.colorId && !p.people && !p.tags && !document.querySelector('#daySheet [data-post="p3"] .ds-meta'); })()`), 'one Undo should take back the whole post edit');
     await b.key('y', { ctrl: true });
     await sleep(300);
-    expect(await b.ev(`__lifelineUndo.data().events.find((e) => e.id === 'd13').posts.find((x) => x.id === 'p3').colorId === 'c1' && !!document.querySelector('#daySheet [data-post="p3"] .ds-dot')`), 'Redo did not bring the post edit back');
+    expect(await b.ev(`__allmylifeUndo.data().events.find((e) => e.id === 'd13').posts.find((x) => x.id === 'p3').colorId === 'c1' && !!document.querySelector('#daySheet [data-post="p3"] .ds-dot')`), 'Redo did not bring the post edit back');
 
     // Taking a photo off a post: it leaves the post and the day, and its key is remembered.
     await b.click('#lanes [data-ev="d13p"] .shape');
@@ -360,7 +360,7 @@ async function sheet() {
     expect((await b.ev(`document.querySelectorAll('#popover .photo-grid .ph[data-id]').length`)) === 3, 'the post form should show that post\'s three photos');
     await b.ev(`document.querySelector('#popover .ph[data-id="fbsampleb2"] [data-remove]').click(); 1`);
     await sleep(300);
-    const gone = await b.ev(`(() => { const d = __lifelineUndo.data(); const ev = d.events.find((e) => e.id === 'd13p'); return [ev.posts[0].photos.join(), ev.photos.map((p) => p.id).join(), JSON.stringify(d.removedImports), document.querySelectorAll('#daySheet [data-post="p2"] .ds-ph').length]; })()`);
+    const gone = await b.ev(`(() => { const d = __allmylifeUndo.data(); const ev = d.events.find((e) => e.id === 'd13p'); return [ev.posts[0].photos.join(), ev.photos.map((p) => p.id).join(), JSON.stringify(d.removedImports), document.querySelectorAll('#daySheet [data-post="p2"] .ds-ph').length]; })()`);
     expect(gone[0] === 'fbsamplea1,fbsamplec3' && gone[1] === 'fbsamplea1,fbsamplec3' && gone[2] === JSON.stringify({ posts: ['fbp-old'], media: [], postMedia: ['fbm-2002'] }) && gone[3] === 2, `removing a photo from a post: ${JSON.stringify(gone)}`);
     await b.key('Escape');
     await sleep(200);
@@ -368,21 +368,21 @@ async function sheet() {
     // Delete one post: it goes with its video, a toast offers Undo, and its key is remembered.
     await tap('#daySheet [data-ds-post-del="p4"]');
     await sleep(300);
-    const del = await b.ev(`(() => { const d = __lifelineUndo.data(); const ev = d.events.find((e) => e.id === 'd13p'); return [ev.posts.map((p) => p.id).join(), (ev.videos || []).length, document.querySelector('.ds-sub').textContent, document.querySelectorAll('#daySheet .ds-post').length, (document.querySelector('#toast') || document.body).textContent.includes('Deleted the 8:30 pm post')]; })()`);
+    const del = await b.ev(`(() => { const d = __allmylifeUndo.data(); const ev = d.events.find((e) => e.id === 'd13p'); return [ev.posts.map((p) => p.id).join(), (ev.videos || []).length, document.querySelector('.ds-sub').textContent, document.querySelectorAll('#daySheet .ds-post').length, (document.querySelector('#toast') || document.body).textContent.includes('Deleted the 8:30 pm post')]; })()`);
     expect(del[0] === 'p2' && del[1] === 0 && del[2] === '1 post from Facebook' && del[3] === 1 && del[4], `deleting the 8:30 pm post: ${JSON.stringify(del)}`);
     await b.click('#lanes [data-ev="d13"] .shape');
     await sleep(200);
     await tap('#daySheet [data-ds-post-del="p1"]');
     await sleep(300);
-    expect(await b.ev(`JSON.stringify(__lifelineUndo.data().removedImports.posts) === '["fbp-old","fbp-sample-1"]'`), 'a deleted post\'s key was not remembered');
+    expect(await b.ev(`JSON.stringify(__allmylifeUndo.data().removedImports.posts) === '["fbp-old","fbp-sample-1"]'`), 'a deleted post\'s key was not remembered');
     await b.ev(`document.querySelector('#daySheet .ds-page').focus(); 1`);
     await b.key('z', { ctrl: true });
     await sleep(300);
-    const back = await b.ev(`[__lifelineUndo.data().events.find((e) => e.id === 'd13').posts.map((p) => p.id).join(), JSON.stringify(__lifelineUndo.data().removedImports.posts), document.querySelectorAll('#daySheet .ds-post').length]`);
+    const back = await b.ev(`[__allmylifeUndo.data().events.find((e) => e.id === 'd13').posts.map((p) => p.id).join(), JSON.stringify(__allmylifeUndo.data().removedImports.posts), document.querySelectorAll('#daySheet .ds-post').length]`);
     expect(back[0] === 'p1,p3' && back[1] === '["fbp-old"]' && back[2] === 2, `Undo should bring the deleted post back and forget its key: ${JSON.stringify(back)}`);
     await b.key('y', { ctrl: true });
     await sleep(300);
-    expect(await b.ev(`__lifelineUndo.data().events.find((e) => e.id === 'd13').posts.map((p) => p.id).join() === 'p3'`), 'Redo did not delete the post again');
+    expect(await b.ev(`__allmylifeUndo.data().events.find((e) => e.id === 'd13').posts.map((p) => p.id).join() === 'p3'`), 'Redo did not delete the post again');
     await b.key('z', { ctrl: true });
     await sleep(300);
 
@@ -390,26 +390,26 @@ async function sheet() {
     await b.click('#lanes [data-ev="d09"] .shape');
     await tap('#daySheet [data-ds-post-del="p1"]');
     await sleep(300);
-    expect(await b.ev(`document.querySelector('#daySheet').hidden && !__lifelineUndo.data().events.some((e) => e.id === 'd09')`), 'deleting a day\'s only post should remove the day and close the sheet');
+    expect(await b.ev(`document.querySelector('#daySheet').hidden && !__allmylifeUndo.data().events.some((e) => e.id === 'd09')`), 'deleting a day\'s only post should remove the day and close the sheet');
     await b.key('z', { ctrl: true });
     await sleep(300);
-    expect(await b.ev(`__lifelineUndo.data().events.some((e) => e.id === 'd09')`), 'Undo did not bring back the day whose only post was deleted');
+    expect(await b.ev(`__allmylifeUndo.data().events.some((e) => e.id === 'd09')`), 'Undo did not bring back the day whose only post was deleted');
     // …but not when you gave the day a movie: the day stays, and so does the movie's record.
-    await b.ev(`__lifelineUndo.change((d) => { d.titles.push({ id: 'tt1', kind: 'movie', title: 'Up', year: '2009', ids: {} }); d.events.find((e) => e.id === 'd09').titles = ['tt1']; }, 'Add a movie'); 1`);
+    await b.ev(`__allmylifeUndo.change((d) => { d.titles.push({ id: 'tt1', kind: 'movie', title: 'Up', year: '2009', ids: {} }); d.events.find((e) => e.id === 'd09').titles = ['tt1']; }, 'Add a movie'); 1`);
     await b.click('#lanes [data-ev="d09"] .shape');
     await tap('#daySheet [data-ds-post-del="p1"]');
     await sleep(300);
-    const movie = await b.ev(`(() => { const d = __lifelineUndo.data(); const ev = d.events.find((e) => e.id === 'd09'); return [!!ev, ev && !ev.posts, ev && (ev.titles || []).join(), d.titles.some((t) => t.id === 'tt1')]; })()`);
+    const movie = await b.ev(`(() => { const d = __allmylifeUndo.data(); const ev = d.events.find((e) => e.id === 'd09'); return [!!ev, ev && !ev.posts, ev && (ev.titles || []).join(), d.titles.some((t) => t.id === 'tt1')]; })()`);
     expect(movie.join() === 'true,true,tt1,true', `a day holding a movie should stay when its last post goes: ${JSON.stringify(movie)}`);
-    await b.ev('__lifelineUndo.undo(); __lifelineUndo.undo(); 1');
+    await b.ev('__allmylifeUndo.undo(); __allmylifeUndo.undo(); 1');
     await sleep(300);
-    expect(await b.ev(`(() => { const ev = __lifelineUndo.data().events.find((e) => e.id === 'd09'); return ev.posts.length === 1 && !ev.titles; })()`), 'Undo did not bring back 9 December as it was');
+    expect(await b.ev(`(() => { const ev = __allmylifeUndo.data().events.find((e) => e.id === 'd09'); return ev.posts.length === 1 && !ev.titles; })()`), 'Undo did not bring back 9 December as it was');
 
     // Saved and read back: the post's details are still there.
     await sleep(800);
     await b.reload();
     await b.waitFor(`document.querySelector('#lanes [data-ev="d13"]')`, 8000);
-    const kept = await b.ev(`(() => { const p = __lifelineUndo.data().events.find((e) => e.id === 'd13').posts.find((x) => x.id === 'p3'); return [p.colorId, p.tags.join(), (__lifelineUndo.data().people.find((x) => x.id === p.people[0]) || {}).name]; })()`);
+    const kept = await b.ev(`(() => { const p = __allmylifeUndo.data().events.find((e) => e.id === 'd13').posts.find((x) => x.id === 'p3'); return [p.colorId, p.tags.join(), (__allmylifeUndo.data().people.find((x) => x.id === p.people[0]) || {}).name]; })()`);
     expect(kept.join('|') === 'c1|goodbye|Sam Adeyemi', `a post's details were lost on saving and reopening: ${kept.join('|')}`);
 
     // A photos day keeps one button for its pictures and details, for the whole day.
@@ -427,24 +427,24 @@ async function sheet() {
     await b.ev(`document.querySelector('#daySheet .ds-page').focus(); 1`);
     await b.key('Delete');
     await sleep(250);
-    expect(await b.ev(`document.querySelector('#daySheet').hidden && !__lifelineUndo.data().events.some((e) => e.id === 'd17') && __lifelineUndo.data().events.some((e) => e.id === 'e1')`), 'Delete in the sheet should remove the open day (and only it), and close the sheet');
+    expect(await b.ev(`document.querySelector('#daySheet').hidden && !__allmylifeUndo.data().events.some((e) => e.id === 'd17') && __allmylifeUndo.data().events.some((e) => e.id === 'e1')`), 'Delete in the sheet should remove the open day (and only it), and close the sheet');
     await b.key('z', { ctrl: true });
     await sleep(250);
-    expect(await b.ev(`__lifelineUndo.data().events.some((e) => e.id === 'd17')`), 'Undo did not bring the deleted day back');
+    expect(await b.ev(`__allmylifeUndo.data().events.some((e) => e.id === 'd17')`), 'Undo did not bring the deleted day back');
 
     // Deleting the only post of a day that holds your own note and people keeps the day.
     await b.click('#lanes [data-ev="d17"] .shape');
     await tap('#daySheet [data-ds-post-del="p1"]');
     await sleep(300);
-    const kept17 = await b.ev(`(() => { const ev = __lifelineUndo.data().events.find((e) => e.id === 'd17'); return [!!ev, ev && !ev.posts, ev && ev.notes, !document.querySelector('#daySheet').hidden, (document.querySelector('#daySheet .ds-empty') || {}).textContent || '']; })()`);
+    const kept17 = await b.ev(`(() => { const ev = __allmylifeUndo.data().events.find((e) => e.id === 'd17'); return [!!ev, ev && !ev.posts, ev && ev.notes, !document.querySelector('#daySheet').hidden, (document.querySelector('#daySheet .ds-empty') || {}).textContent || '']; })()`);
     expect(kept17[0] && kept17[1] && kept17[2] === 'Packed the last box.' && kept17[3] && /Nothing from this day is left/.test(kept17[4]), `a day with your own note should stay when its last post goes: ${JSON.stringify(kept17)}`);
     await b.key('z', { ctrl: true });
     await sleep(300);
-    expect(await b.ev(`__lifelineUndo.data().events.find((e) => e.id === 'd17').posts.length === 1`), 'Undo did not bring back the post of 17 December');
+    expect(await b.ev(`__allmylifeUndo.data().events.find((e) => e.id === 'd17').posts.length === 1`), 'Undo did not bring back the post of 17 December');
 
     // Edit post moves a post that lost its last picture to the posts day, and back to the photos layer
     // when it gains one, in the same Undo step; the form and the sheet follow the post.
-    const where = `(() => { const d = __lifelineUndo.data(); const at = d.events.filter((e) => (e.posts || []).some((p) => p.time === '2014-12-13T11:40:00'));
+    const where = `(() => { const d = __allmylifeUndo.data(); const at = d.events.filter((e) => (e.posts || []).some((p) => p.time === '2014-12-13T11:40:00'));
       const ev = at[0]; const p = ev && ev.posts.find((x) => x.time === '2014-12-13T11:40:00');
       return { n: at.length, day: ev && ev.id, layer: ev && ev.layerId, pics: !!(ev && ev.source.pics), post: p && p.id, photos: ((p && p.photos) || []).join(), sheet: !document.querySelector('#daySheet').hidden && !!document.querySelector('#daySheet [data-post="' + (p && p.id) + '"]'),
         form: (document.querySelector('#popover form.details-form h3') || {}).textContent || '' }; })()`;
@@ -452,7 +452,7 @@ async function sheet() {
     await sleep(200);
     await tap('#daySheet [data-ds-post-edit="p2"]');
     await b.waitFor(`!!document.querySelector('#popover form.details-form')`, 3000);
-    const steps1 = await b.ev('__lifelineUndo.steps().past');
+    const steps1 = await b.ev('__allmylifeUndo.steps().past');
     for (const id of ['fbsamplea1', 'fbsamplec3']) {
       await b.ev(`document.querySelector('#popover .ph[data-id="${id}"] [data-remove]').click(); 1`);
       await sleep(300);
@@ -461,7 +461,7 @@ async function sheet() {
     expect(w.n === 1 && w.day === 'd13' && w.layer === 'fbp' && !w.pics && w.photos === '' && w.sheet && w.form === 'Edit post', `a post that lost its last photo should move to 13 December's posts day, with the sheet and form on it: ${JSON.stringify(w)}`);
     await b.key('Escape');
     await sleep(250);
-    expect((await b.ev('__lifelineUndo.steps().past')) === steps1 + 1, 'taking the photos off and moving the post should be one Undo step');
+    expect((await b.ev('__allmylifeUndo.steps().past')) === steps1 + 1, 'taking the photos off and moving the post should be one Undo step');
     await b.ev(`document.querySelector('#daySheet .ds-page').focus(); 1`);
     await b.key('z', { ctrl: true });
     await sleep(300);

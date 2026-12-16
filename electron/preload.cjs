@@ -2,7 +2,7 @@
 // The only bridge between the page and the desktop app: updates, backups, snapshot pictures and the memories folder.
 const { contextBridge, ipcRenderer } = require('electron');
 
-contextBridge.exposeInMainWorld('lifelineDesktop', {
+contextBridge.exposeInMainWorld('allmylifeDesktop', {
   // { status: 'checking' | 'latest' | 'available' | 'downloading' | 'ready' | 'error' | 'portable' | 'dev',
   //   version, percent, changes: [{ version, items }], current, autoDownload, installWhenReady, checkedAt }
   getUpdateState: () => ipcRenderer.invoke('update-get'),

@@ -1,14 +1,14 @@
 {
-  "name": "lifeline",
-  "productName": "LifeLine",
-  "version": "1.15.0",
+  "name": "allmylife",
+  "productName": "AllMyLife",
+  "version": "2.0.0",
   "description": "A layered timeline of your life.",
   "author": "Ali Chehade Farhat",
   "license": "MIT",
-  "homepage": "https://github.com/alistotleLB/LifeLine",
+  "homepage": "https://github.com/alistotleLB/AllMyLife",
   "repository": {
     "type": "git",
-    "url": "https://github.com/alistotleLB/LifeLine.git"
+    "url": "https://github.com/alistotleLB/AllMyLife.git"
   },
   "private": true,
   "main": "electron/main.cjs",
@@ -24,8 +24,8 @@
     "node": ">=18"
   },
   "build": {
-    "appId": "com.alichehadefarhat.lifeline",
-    "productName": "LifeLine",
+    "appId": "com.alichehadefarhat.allmylife",
+    "productName": "AllMyLife",
     "copyright": "Copyright © 2026 Ali Chehade Farhat",
     "directories": {
       "output": "release",
@@ -62,23 +62,23 @@
       "allowToChangeInstallationDirectory": false,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "LifeLine",
+      "shortcutName": "AllMyLife",
       "runAfterFinish": true,
       "deleteAppDataOnUninstall": false,
-      "artifactName": "LifeLine-Setup-${version}.exe",
+      "artifactName": "AllMyLife-Setup-${version}.exe",
       "include": "build/installer.nsh",
       "installerSidebar": "build/installerSidebar.bmp",
       "uninstallerSidebar": "build/uninstallerSidebar.bmp",
       "installerHeader": "build/installerHeader.bmp"
     },
     "portable": {
-      "artifactName": "LifeLine-${version}-portable.exe"
+      "artifactName": "AllMyLife-${version}-portable.exe"
     },
     "publish": [
       {
         "provider": "github",
         "owner": "alistotleLB",
-        "repo": "LifeLine",
+        "repo": "AllMyLife",
         "releaseType": "release"
       }
     ]

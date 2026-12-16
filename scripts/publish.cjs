@@ -35,21 +35,21 @@ try {
   stop(`release v${version} already exists on GitHub.`);
 } catch {}
 
-console.log(`\n  Building LifeLine ${version}…\n`);
+console.log(`\n  Building AllMyLife ${version}…\n`);
 fs.rmSync(path.join(ROOT, 'release'), { recursive: true, force: true });
 run('node tools/installer-slides.cjs', { stdio: 'inherit' }); // the installer's pictures (build/slides, not in git)
 run('npx electron-builder --win --publish never', { stdio: 'inherit' });
 
 const rel = (f) => path.join(ROOT, 'release', f);
-const files = [`LifeLine-Setup-${version}.exe`, `LifeLine-Setup-${version}.exe.blockmap`, `LifeLine-${version}-portable.exe`, 'latest.yml'];
+const files = [`AllMyLife-Setup-${version}.exe`, `AllMyLife-Setup-${version}.exe.blockmap`, `AllMyLife-${version}-portable.exe`, 'latest.yml'];
 for (const f of files) if (!fs.existsSync(rel(f))) stop(`the build did not make ${f}.`);
 const yml = fs.readFileSync(rel('latest.yml'), 'utf8');
 const sha = crypto.createHash('sha512').update(fs.readFileSync(rel(files[0]))).digest('base64');
 if (!yml.includes(`version: ${version}`) || !yml.includes(`sha512: ${sha}`)) stop('latest.yml does not match the installer.');
-// A copy with no version in its name, so the README's button (releases/latest/download/LifeLine-Setup.exe) never goes stale.
-fs.copyFileSync(rel(files[0]), rel('LifeLine-Setup.exe'));
-files.push('LifeLine-Setup.exe');
+// A copy with no version in its name, so the README's button (releases/latest/download/AllMyLife-Setup.exe) never goes stale.
+fs.copyFileSync(rel(files[0]), rel('AllMyLife-Setup.exe'));
+files.push('AllMyLife-Setup.exe');
 
 console.log(`\n  Uploading v${version}${draft ? ' as a draft' : ''}…\n`);
-execFileSync('gh', ['release', 'create', `v${version}`, '--target', head, '--title', `LifeLine ${version}`, '--notes-file', notes, ...(draft ? ['--draft'] : []), ...files.map(rel)], { cwd: ROOT, stdio: 'inherit' });
-console.log(`\n  Done: https://github.com/alistotleLB/LifeLine/releases/tag/v${version}\n`);
+execFileSync('gh', ['release', 'create', `v${version}`, '--target', head, '--title', `AllMyLife ${version}`, '--notes-file', notes, ...(draft ? ['--draft'] : []), ...files.map(rel)], { cwd: ROOT, stdio: 'inherit' });
+console.log(`\n  Done: https://github.com/alistotleLB/AllMyLife/releases/tag/v${version}\n`);

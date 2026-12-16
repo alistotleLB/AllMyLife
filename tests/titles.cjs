@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /*
  * Movies, series and games in memories, and Your library: each person's own search keys, the search
- * through LifeLine's server (TMDB and RAWG), the one search box in the memory form (its All, Songs, Movies,
+ * through AllMyLife's server (TMDB and RAWG), the one search box in the memory form (its All, Songs, Movies,
  * Series and Games tabs), Undo, saving and reopening, the card, and the Your library panel. Never goes
- * online: a local stub stands in for TMDB and RAWG (LIFELINE_TITLES_API) and for Apple's song search
- * (LIFELINE_SONGS_API, as the All tab asks it too), and their pictures are blocked in the test browser.
+ * online: a local stub stands in for TMDB and RAWG (ALLMYLIFE_TITLES_API) and for Apple's song search
+ * (ALLMYLIFE_SONGS_API, as the All tab asks it too), and their pictures are blocked in the test browser.
  *
  *   node tests/titles.cjs                 or   npm test -- --only titles
  *   node tests/titles.cjs --shots <dir>   also save pictures of the form, the keys, the card and Your library
@@ -118,7 +118,7 @@ async function logic() {
   expect(L.clean(early).needsDetails === true && !L.clean({ ...early, needsDetails: 'yes' }).needsDetails && !L.clean({ kind: 'game', title: 'G', ids: { rawg: '1' }, needsDetails: true }).needsDetails, 'the details mark is not checked on loading');
   const filled = L.withDetails({ id: 't_1', ...early, rating: 5 }, { by: 'Paul King', length: 95, imdb: 'tt1109624' });
   expect(!('needsDetails' in filled) && filled.by === 'Paul King' && filled.length === 95 && filled.ids.imdb === 'tt1109624' && filled.ids.tmdb === '116149' && filled.id === 't_1' && filled.rating === 5, `details put on a saved movie give ${JSON.stringify(filled)}`);
-  // details(): LifeLine's limit (429) or a busy TMDB (503) is waited out once; then null, never {}.
+  // details(): AllMyLife's limit (429) or a busy TMDB (503) is waited out once; then null, never {}.
   const realFetch = global.fetch;
   const replies = [];
   let asked = 0;
@@ -147,13 +147,13 @@ async function logic() {
 
 // ── Part 2, the server: keys, search, details, limits, who may ask ──────
 async function serverPart(api) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lifeline-test-titles-srv-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'allmylife-test-titles-srv-'));
   const keysFile = path.join(dir, 'elsewhere', 'search-keys.json');
   const port = 4798;
-  const child = spawn(process.execPath, [path.join(ROOT, 'server.js')], { env: { ...process.env, LIFELINE_PORT: String(port), LIFELINE_DATA_DIR: dir, LIFELINE_KEYS_FILE: keysFile, LIFELINE_TITLES_API: api.url, LIFELINE_TITLES_PER_MINUTE: '16' }, stdio: 'pipe', windowsHide: true });
+  const child = spawn(process.execPath, [path.join(ROOT, 'server.js')], { env: { ...process.env, ALLMYLIFE_PORT: String(port), ALLMYLIFE_DATA_DIR: dir, ALLMYLIFE_KEYS_FILE: keysFile, ALLMYLIFE_TITLES_API: api.url, ALLMYLIFE_TITLES_PER_MINUTE: '16' }, stdio: 'pipe', windowsHide: true });
   try {
     await new Promise((resolve, reject) => {
-      child.stdout.on('data', (d) => String(d).includes('LifeLine is running') && resolve());
+      child.stdout.on('data', (d) => String(d).includes('AllMyLife is running') && resolve());
       child.on('exit', () => reject(new Error('the titles test server stopped')));
       setTimeout(() => reject(new Error('the titles test server did not start')), 8000);
     });
@@ -225,16 +225,16 @@ async function serverPart(api) {
     api.state.rawgSlow = 0;
     const kept = JSON.parse(fs.readFileSync(keysFile, 'utf8'));
     expect(r.status === 200 && r2.status === 200 && r2.json.tmdb === false && r2.json.rawg === true && !('tmdb' in kept) && kept.rawg === RAWG_KEY, `two overlapping key saves left ${JSON.stringify(Object.keys(kept))} (answers ${r.body} and ${r2.body})`);
-    // Who may ask, and LifeLine's own limit (16 calls a minute; a search is 2, or 1 with one key).
+    // Who may ask, and AllMyLife's own limit (16 calls a minute; a search is 2, or 1 with one key).
     r = await ask('GET', '/api/titles/search?term=padd', null, { Origin: 'https://evil.example' });
     expect(r.status === 403, `a search from another site was answered (${r.status})`);
     let last = null;
     for (let i = 0; i < 8 && (!last || last.status === 200); i++) last = await ask('GET', `/api/titles/search?term=padd${i}`);
-    expect(last.status === 429 && last.json.error === 'slow' && last.json.retryIn > 0, `over LifeLine's limit a search answered ${last.status} ${last.body.slice(0, 100)}`);
+    expect(last.status === 429 && last.json.error === 'slow' && last.json.retryIn > 0, `over AllMyLife's limit a search answered ${last.status} ${last.body.slice(0, 100)}`);
     // Removing a key.
     r = await ask('PUT', '/api/titles/keys', { service: 'rawg', key: '' });
     expect(r.status === 200 && r.json.rawg === false && !('rawg' in JSON.parse(fs.readFileSync(keysFile, 'utf8'))), `removing the RAWG key answered ${r.body}`);
-    // The page may show TMDB's posters and RAWG's pictures, and connect to nothing but LifeLine.
+    // The page may show TMDB's posters and RAWG's pictures, and connect to nothing but AllMyLife.
     const page = await new Promise((resolve) => http.get({ host: '127.0.0.1', port, path: '/', headers: { Host: `localhost:${port}` } }, (res) => { res.resume(); resolve(res.headers['content-security-policy'] || ''); }));
     expect(/img-src [^;]*https:\/\/image\.tmdb\.org https:\/\/media\.rawg\.io;/.test(page) && /connect-src 'self';/.test(page), `the page's security policy is ${page}`);
   } finally {
@@ -247,15 +247,15 @@ async function serverPart(api) {
 // ── Part 3, the app ─────────────────────────────────────────────────────
 async function app(api, shots) {
   const browser = require('./browser.cjs');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lifeline-test-titles-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'allmylife-test-titles-'));
   const demo = JSON.parse(fs.readFileSync(path.join(ROOT, 'demo/demo-timeline.json'), 'utf8'));
   demo.settings = { ...demo.settings, tourDone: true, seenVersion: VERSION };
-  // A record a newer LifeLine wrote, with a field this one doesn't know: it must survive a save.
+  // A record a newer AllMyLife wrote, with a field this one doesn't know: it must survive a save.
   const kept = demo.events.find((e) => e.start && !e.end);
   kept.titles = ['t_quiz'];
   demo.titles = [{ id: 't_quiz', kind: 'series', title: 'Quiz Night', year: '1996', ids: {}, byHand: true, rating: 5 }];
-  fs.writeFileSync(path.join(dir, 'lifeline.json'), JSON.stringify(demo));
-  const saved = () => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'lifeline.json'), 'utf8')); } catch { return null; } };
+  fs.writeFileSync(path.join(dir, 'allmylife.json'), JSON.stringify(demo));
+  const saved = () => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'allmylife.json'), 'utf8')); } catch { return null; } };
   async function waitSaved(test, what, ms = 8000) {
     const end = Date.now() + ms;
     while (Date.now() < end) {
@@ -265,13 +265,13 @@ async function app(api, shots) {
     }
     throw new Error(`the saved file never showed: ${what}`);
   }
-  const b = await browser.open({ dataDir: dir, width: 1400, height: 900, env: { LIFELINE_TITLES_API: api.url, LIFELINE_SONGS_API: api.url, LIFELINE_KEYS_FILE: path.join(dir, 'keys', 'search-keys.json') } });
+  const b = await browser.open({ dataDir: dir, width: 1400, height: 900, env: { ALLMYLIFE_TITLES_API: api.url, ALLMYLIFE_SONGS_API: api.url, ALLMYLIFE_KEYS_FILE: path.join(dir, 'keys', 'search-keys.json') } });
   try {
     await b.cdp('Network.enable');
     await b.cdp('Network.setBlockedURLs', { urls: ['*tmdb.org*', '*themoviedb.org*', '*rawg.io*', '*mzstatic.com*', '*apple.com*', '*musicbrainz.org*'] }); // never online
-    await b.waitFor(`window.__lifelineUndo && window.LLTitles && document.querySelectorAll('#lanes [data-ev]').length > 5`, 10000).catch(() => { throw new Error('the timeline did not draw'); });
+    await b.waitFor(`window.__allmylifeUndo && window.LLTitles && document.querySelectorAll('#lanes [data-ev]').length > 5`, 10000).catch(() => { throw new Error('the timeline did not draw'); });
     await sleep(300);
-    const target = await b.ev(`(() => { const w = document.querySelector('#lanesWrap').getBoundingClientRect(); const D = __lifelineUndo.data(); for (const e of D.events) { const lay = D.layers.find((l) => l.id === e.layerId); if (!e.end || e.ongoing || !lay || lay.places === 'country') continue; const el = document.querySelector('#lanes [data-ev="' + CSS.escape(e.id) + '"] .shape'); if (!el) continue; const r = el.getBoundingClientRect(); if (r.width > 60 && r.left > w.left + 200 && r.right < w.right - 200 && r.top > w.top + 4 && r.bottom < w.bottom - 4) return { id: e.id, title: e.title }; } return null; })()`);
+    const target = await b.ev(`(() => { const w = document.querySelector('#lanesWrap').getBoundingClientRect(); const D = __allmylifeUndo.data(); for (const e of D.events) { const lay = D.layers.find((l) => l.id === e.layerId); if (!e.end || e.ongoing || !lay || lay.places === 'country') continue; const el = document.querySelector('#lanes [data-ev="' + CSS.escape(e.id) + '"] .shape'); if (!el) continue; const r = el.getBoundingClientRect(); if (r.width > 60 && r.left > w.left + 200 && r.right < w.right - 200 && r.top > w.top + 4 && r.bottom < w.bottom - 4) return { id: e.id, title: e.title }; } return null; })()`);
     expect(target, 'no memory bar on screen to add to');
     const short = target.title.length > 40 ? `${target.title.slice(0, 39)}…` : target.title;
     const openForm = async () => {
@@ -293,7 +293,7 @@ async function app(api, shots) {
       await b.ev(`(() => { const q = document.querySelector('[data-media-q]'); q.value = ''; q.scrollIntoView({ block: 'center' }); q.focus(); return 1; })()`);
       await b.type(text);
     };
-    const label = () => b.ev(`__lifelineUndo.labels().slice(-1)[0]`);
+    const label = () => b.ev(`__allmylifeUndo.labels().slice(-1)[0]`);
     // The tabs as "kind=count", the open one marked *; the rows' picks; how the groups read.
     const tabState = () => b.ev(`[...document.querySelectorAll('[data-media-tab]:not([hidden])')].map((t) => t.dataset.mediaTab + (t.getAttribute('aria-selected') === 'true' ? '*' : '') + '=' + t.querySelector('[data-media-count]').textContent).join(' ')`);
     const picks = () => b.ev(`[...document.querySelectorAll('[data-media-results] .song-row')].map((r) => r.dataset.pick)`);
@@ -446,7 +446,7 @@ async function app(api, shots) {
     await b.click('#toast button');
     await b.waitFor(`document.querySelector('#popover form.ev-form') && document.querySelectorAll('[data-media-list] .song').length === 3`, 3000).catch(() => { throw new Error('Undo did not put the game back in the open form'); });
     d = await waitSaved((x) => (x.events.find((e) => e.id === target.id).titles || []).length === 3 && x.titles.length === 4, 'three on the memory and four records');
-    expect(d.titles.find((t) => t.id === 't_quiz').rating === 5, 'a field this LifeLine does not know was lost on saving');
+    expect(d.titles.find((t) => t.id === 't_quiz').rating === 5, 'a field this AllMyLife does not know was lost on saving');
     await b.ev(`document.querySelector('#popover [data-close]').click()`);
     await sleep(200);
 
@@ -464,7 +464,7 @@ async function app(api, shots) {
     // 9. Your library: ⋯ → Your library, grouped by chapter, rows light up their memories.
     // Everything added to the memory is listed under the name of the chapter it falls in (the demo's
     // latest-starting chapter that covers the memory's start).
-    const span = await b.ev(`(() => { const e = __lifelineUndo.data().events.find((x) => x.id === ${JSON.stringify(target.id)}); return { start: e.start, end: e.end }; })()`);
+    const span = await b.ev(`(() => { const e = __allmylifeUndo.data().events.find((x) => x.id === ${JSON.stringify(target.id)}); return { start: e.start, end: e.end }; })()`);
     const covers = (c) => c.start <= span.start && (c.ongoing || span.start.slice(0, c.end.length) <= c.end);
     const chapter = demo.chapters.filter(covers).sort((a, z) => (a.start < z.start ? 1 : -1))[0];
     expect(chapter, `no demo chapter covers the memory (${span.start})`);
@@ -476,7 +476,7 @@ async function app(api, shots) {
     const inChapter = await b.ev(`(() => { const g = [...document.querySelectorAll('#libPanel .lib-group')].find((x) => x.querySelector('h3 span').textContent === ${JSON.stringify(chapter.name)}); return g ? [...g.querySelectorAll('.lib-item b')].map((x) => x.textContent).sort().join('|') : null; })()`);
     expect(inChapter && ['Grandma’s quiz show', 'Paddington', 'Paddington: Adventures in London'].every((t) => inChapter.split('|').includes(t)), `the group “${chapter.name}” holds ${inChapter}`);
     expect(await b.ev(`document.activeElement === document.querySelector('#libPanel [data-lib-q]')`), 'the keyboard is not in the find box');
-    const before = await b.ev(`__lifelineUndo.labels().length`);
+    const before = await b.ev(`__allmylifeUndo.labels().length`);
     await b.click(`#libPanel .lib-item [data-lib-item^="t:"]`);
     expect(await b.ev(`!!document.querySelector('#libPanel .lib-item.on [data-lib-item][aria-pressed="true"]')`), 'clicking a row did not pick it');
     // Its memories stay bright and the rest fade, on the next frame.
@@ -494,7 +494,7 @@ async function app(api, shots) {
     expect(/Nothing matches “zzzz”/.test(await b.ev(`document.querySelector('#libPanel .lib-page').textContent`)), 'finding nothing does not say so');
     await b.ev(`(() => { const i = document.querySelector('#libPanel [data-lib-q]'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
     if (shots) await b.shot(path.join(shots, 'titles-5-library.png'));
-    expect(await b.ev(`__lifelineUndo.labels().length`) === before, 'Your library added an Undo step');
+    expect(await b.ev(`__allmylifeUndo.labels().length`) === before, 'Your library added an Undo step');
     // A memory's pill brings it into view and closes nothing else; Esc closes the panel.
     await b.click(`#libPanel .ml-mem[data-ev="${target.id}"]`);
     await sleep(400);
@@ -532,15 +532,15 @@ async function app(api, shots) {
     await b.click('#filterBar [data-fb="clear"]');
     await b.waitFor(`document.querySelector('#filterBar').hidden`, 2000).catch(() => { throw new Error('the tag highlight did not clear'); });
     // Delete and Backspace in Your library or on the scrubber never remove the memories picked on the timeline.
-    const others = await b.ev(`__lifelineUndo.data().events.filter((e) => e.start && e.id !== ${JSON.stringify(target.id)}).slice(0, 2).map((e) => e.id)`);
-    const nEv = () => b.ev(`__lifelineUndo.data().events.length`);
+    const others = await b.ev(`__allmylifeUndo.data().events.filter((e) => e.start && e.id !== ${JSON.stringify(target.id)}).slice(0, 2).map((e) => e.id)`);
+    const nEv = () => b.ev(`__allmylifeUndo.data().events.length`);
     const n1 = await nEv();
     await openLib();
-    await b.ev(`__lifelineOnThisDay.multi(${JSON.stringify(others)}); document.querySelector('#libPanel .lib-row').focus(); 1`);
+    await b.ev(`__allmylifeOnThisDay.multi(${JSON.stringify(others)}); document.querySelector('#libPanel .lib-row').focus(); 1`);
     await b.key('Delete');
     await b.key('Backspace');
     expect(await nEv() === n1, 'Delete in Your library removed the memories picked on the timeline');
-    await b.ev(`__lifelineOnThisDay.multi([]); 1`);
+    await b.ev(`__allmylifeOnThisDay.multi([]); 1`);
     await b.click(`#lanes [data-ev="${target.id}"] .shape`);
     await b.waitFor(`document.querySelector('#popover .ev-card')`, 3000).catch(() => { throw new Error('clicking the memory did not open its card'); });
     await b.ev(`document.querySelector('#libPanel .lib-row').focus(), 1`);
@@ -550,20 +550,20 @@ async function app(api, shots) {
     await b.ev(`document.querySelector('#libPanel [data-lib-q]').focus()`);
     await b.key('Escape');
     await b.waitFor(`document.querySelector('#libPanel').hidden`, 2000);
-    await b.ev(`__lifelineScrub.open(${JSON.stringify(span.start.length === 4 ? `${span.start}-06-01` : span.start.length === 7 ? `${span.start}-15` : span.start)}); 1`);
-    await b.waitFor(`__lifelineScrub.state().open`, 2000).catch(() => { throw new Error('the scrubber did not open'); });
-    await b.ev(`__lifelineOnThisDay.multi(${JSON.stringify(others)}); document.querySelector('#scrubKnob').focus(); 1`);
+    await b.ev(`__allmylifeScrub.open(${JSON.stringify(span.start.length === 4 ? `${span.start}-06-01` : span.start.length === 7 ? `${span.start}-15` : span.start)}); 1`);
+    await b.waitFor(`__allmylifeScrub.state().open`, 2000).catch(() => { throw new Error('the scrubber did not open'); });
+    await b.ev(`__allmylifeOnThisDay.multi(${JSON.stringify(others)}); document.querySelector('#scrubKnob').focus(); 1`);
     await b.key('Delete');
     await b.key('Backspace');
     expect(await nEv() === n1, 'Delete on the scrubber removed the memories picked on the timeline');
-    await b.ev(`__lifelineOnThisDay.multi([]); __lifelineScrub.close(); 1`);
+    await b.ev(`__allmylifeOnThisDay.multi([]); __allmylifeScrub.close(); 1`);
     await sleep(200);
 
     // 10. Undo and Redo with the keyboard; a deleted memory takes its records along.
     const n0 = (saved().titles || []).length;
-    await b.ev(`__lifelineUndo.undo()`);
+    await b.ev(`__allmylifeUndo.undo()`);
     await sleep(200);
-    await b.ev(`__lifelineUndo.redo()`);
+    await b.ev(`__allmylifeUndo.redo()`);
     await waitSaved((x) => (x.titles || []).length === n0, 'the records back after Undo and Redo');
 
     // 12. Done straight after picking a movie keeps it; its details follow once TMDB answers.
@@ -613,7 +613,7 @@ async function app(api, shots) {
       await sleep(500);
       await b.shot(path.join(shots, 'titles-8-library-small.png'));
       await b.setSize(1400, 900);
-      await b.ev(`__lifelineUndo.change((d) => d.events.forEach((e) => { delete e.titles; }), 'Clear for the picture')`);
+      await b.ev(`__allmylifeUndo.change((d) => d.events.forEach((e) => { delete e.titles; }), 'Clear for the picture')`);
       await sleep(400);
       await b.shot(path.join(shots, 'titles-9-library-empty.png'));
     }

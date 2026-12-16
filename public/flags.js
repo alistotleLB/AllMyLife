@@ -1,4 +1,4 @@
-/* LifeLine flags: offline drawings of every country's flag, made to stretch along a timeline bar.
+/* AllMyLife flags: offline drawings of every country's flag, made to stretch along a timeline bar.
    Stripes run the full length; hoist parts (bands, triangles, cantons) keep their natural width;
    central emblems keep their natural size and stay centred. Units in specs are fractions of the bar height.
    window.LLFlags = { has(cc), svg(cc, w, h), list() } */

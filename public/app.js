@@ -1,4 +1,4 @@
-/* LifeLine — a layered timeline of your life. */
+/* AllMyLife — a layered timeline of your life. */
 'use strict';
 (() => {
   // ═══════════════════════════════════════════════════════════ constants
@@ -6,8 +6,8 @@
   const YEAR = 365.2425 * DAY;
   const MONTH = YEAR / 12;
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const LS_DATA = 'lifeline.data.v1';
-  const LS_VIEW = 'lifeline.view.v1';
+  const LS_DATA = 'allmylife.data.v1';
+  const LS_VIEW = 'allmylife.view.v1';
   const FONT = '"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif';
   const F = { lane: `600 13px ${FONT}`, small: `600 11px ${FONT}` };
   const LANE_PAD = 8;
@@ -308,7 +308,7 @@
     const d = new Date();
     return `${todayFileStamp()} ${pad2(d.getHours())}.${pad2(d.getMinutes())}`;
   }
-  // A stored date LifeLine can draw: a real year (1800 to 2200), month and day, or '' when it isn't one.
+  // A stored date AllMyLife can draw: a real year (1800 to 2200), month and day, or '' when it isn't one.
   function cleanD(v) {
     const p = parseD(v);
     const m = /^\d{4}(?:-(\d{1,2}))?(?:-(\d{1,2}))?$/.exec(strOf(v));
@@ -363,7 +363,7 @@
     const failed = keys(r.failed); // files an import couldn't use (not a picture, can't be played, too big)
     if (!(posts.length || media.length || postMedia.length || failed.length)) return null;
     if (!failed.length) return { posts, media, postMedia };
-    // failedIn: the LifeLine version that wrote failed (after an update they are tried again).
+    // failedIn: the AllMyLife version that wrote failed (after an update they are tried again).
     const failedIn = typeof r.failedIn === 'string' && /^\d+\.\d+\.\d+[\w.-]{0,20}$/.test(r.failedIn) ? r.failedIn : '';
     return failedIn ? { posts, media, postMedia, failed, failedIn } : { posts, media, postMedia, failed };
   }
@@ -528,7 +528,7 @@
 
   function freshData(keepSettings) {
     return {
-      app: 'LifeLine',
+      app: 'AllMyLife',
       version: 3, // 3: memories may hold source, posts and videos (all optional, left out when empty)
       settings: keepSettings ? { ...keepSettings } : { name: '', birth: '', theme: 'auto', startYear: null, endYear: null, photoPosts: true },
       layers: DEFAULT_LAYERS.map((l) => ({ id: uid(), hidden: false, size: SIZE_DEFAULT, ...l })),
@@ -543,7 +543,7 @@
     };
   }
 
-  // Fields a newer LifeLine wrote that this one doesn't know are kept as they are (from 1.12.0), so
+  // Fields a newer AllMyLife wrote that this one doesn't know are kept as they are (from 1.12.0), so
   // opening and saving a file never loses them. Known fields are always checked, never copied raw.
   const KNOWN = {
     top: ['app', 'version', 'settings', 'layers', 'colors', 'chapters', 'people', 'events', 'songs', 'titles', 'removedImports', 'createdAt', 'updatedAt'],
@@ -566,7 +566,7 @@
   const EV_TITLES = 50; // in one memory
 
   function normalize(d) {
-    if (!d || typeof d !== 'object' || !Array.isArray(d.events)) throw new Error('this is not a LifeLine file');
+    if (!d || typeof d !== 'object' || !Array.isArray(d.events)) throw new Error('this is not an AllMyLife file');
     const out = freshData();
     const st = d.settings && typeof d.settings === 'object' ? d.settings : {};
     out.settings = {
@@ -584,7 +584,7 @@
     // Imported social media memories: on layers of their own ('own', also when missing), sharing two
     // layers ('shared'; added in 1.10.0) or all on one ('one'; added in 1.15.0).
     if (['own', 'shared', 'one'].includes(st.socialLayers)) out.settings.socialLayers = st.socialLayers;
-    // oneLayer: true while it is 'one' (added in 1.15.0). LifeLine 1.14 drops 'one' but keeps settings it
+    // oneLayer: true while it is 'one' (added in 1.15.0). AllMyLife 1.14 drops 'one' but keeps settings it
     // doesn't know, so a file it saved gets the choice back from this copy.
     if (out.settings.socialLayers === undefined && st.oneLayer === true) out.settings.socialLayers = 'one';
     if (out.settings.socialLayers === 'one') out.settings.oneLayer = true;
@@ -598,7 +598,7 @@
     const eventId = idFixer();
     const songId = idFixer();
     const titleId = idFixer();
-    // Songs (1.12.0): LifeLine's own record of each song, its facts and its IDs on each service.
+    // Songs (1.12.0): AllMyLife's own record of each song, its facts and its IDs on each service.
     // Only songs a memory holds are kept, so the limit never pushes out a song in use.
     const heldSongs = new Set((Array.isArray(d.events) ? d.events : []).flatMap((e) => (e && Array.isArray(e.songs) ? e.songs.filter((x) => typeof x === 'string') : [])));
     out.songs = (Array.isArray(d.songs) ? d.songs : [])
@@ -748,7 +748,7 @@
     if (strOf(d.updatedAt)) out.updatedAt = strOf(d.updatedAt);
     return keepUnknown(out, d, KNOWN.top);
   }
-  // A file saved by LifeLine 1.14 after 1.15 lost what 1.14 doesn't know: the one layer's mark
+  // A file saved by AllMyLife 1.14 after 1.15 lost what 1.14 doesn't know: the one layer's mark
   // ('shared:all') and every day of posts with pictures its source.pics (settings.photoPosts stays, so
   // those days are never sorted again). Both come back: with the one-layer choice (see oneLayer), the
   // layer LLImport.findLayer picks for it is marked again; and a posts day whose posts all have a
@@ -1104,10 +1104,10 @@
   // Every change is written to disk right away (a burst of keystrokes becomes one save).
   // Reads an answer to its end. An unread one keeps its buffer until the garbage collector comes by, and
   // an import asks thousands of questions: about 24,000 unread answers made Chromium cut the page off and
-  // the window went white (LifeLine 1.8.0, a large Facebook import).
+  // the window went white (AllMyLife 1.8.0, a large Facebook import).
   const drained = (r) => r.arrayBuffer().then(() => r, () => r);
   const Store = {
-    mode: 'local', // 'server' = data/lifeline.json via server.js, 'local' = this browser only
+    mode: 'local', // 'server' = data/allmylife.json via server.js, 'local' = this browser only
     base: '', // updatedAt of the version this window last loaded or saved
     timer: 0,
     dirty: false,
@@ -1135,14 +1135,14 @@
           try {
             return JSON.parse(txt);
           } catch {
-            throw new Error('Your saved timeline file (lifeline.json) could not be read.');
+            throw new Error('Your saved timeline file (allmylife.json) could not be read.');
           }
         }
         // The server is there but couldn't read the file (locked by another program, for example).
         // Never fall back to an empty timeline in this browser: that looks as if everything is gone.
         if (r && r.status !== 404) {
           this.mode = 'server';
-          throw new Error(`LifeLine couldn’t read your saved timeline just now (error ${r.status}). Close LifeLine and open it again in a minute.`);
+          throw new Error(`AllMyLife couldn’t read your saved timeline just now (error ${r.status}). Close AllMyLife and open it again in a minute.`);
         }
       }
       this.mode = 'local';
@@ -1178,8 +1178,8 @@
       let conflict = false;
       try {
         if (this.mode === 'server') {
-          const headers = { 'Content-Type': 'application/json', 'X-LifeLine-Base': this.base || '' };
-          if (this.force) headers['X-LifeLine-Force'] = '1';
+          const headers = { 'Content-Type': 'application/json', 'X-AllMyLife-Base': this.base || '' };
+          if (this.force) headers['X-AllMyLife-Force'] = '1';
           const r = await drained(await fetch('api/data', { method: 'PUT', headers, body: json }));
           if (r.status === 409) conflict = true;
           else if (!r.ok) throw new Error(`the server answered ${r.status}`);
@@ -1194,7 +1194,7 @@
       } catch (err) {
         this.dirty = true;
         this.failed = true;
-        setSaveStatus('error', err.message === 'Failed to fetch' ? (window.lifelineDesktop ? 'LifeLine can’t reach its save folder' : 'LifeLine’s black window seems to be closed') : err.message);
+        setSaveStatus('error', err.message === 'Failed to fetch' ? (window.allmylifeDesktop ? 'AllMyLife can’t reach its save folder' : 'AllMyLife’s black window seems to be closed') : err.message);
         this.timer = setTimeout(() => this.flush(), 4000);
       } finally {
         this.saving = false;
@@ -1215,7 +1215,7 @@
       setSaveStatus('error', 'saving is paused — another window changed your timeline');
       openModal(
         `<h2>Changed in another window</h2>
-        <p>Your LifeLine was updated from another tab or window after this one was opened. To avoid overwriting those memories, saving is paused here.</p>
+        <p>Your AllMyLife was updated from another tab or window after this one was opened. To avoid overwriting those memories, saving is paused here.</p>
         <div class="modal-actions">
           <button type="button" class="btn" data-keep>Keep this window’s version</button>
           <span class="sp"></span>
@@ -1282,11 +1282,11 @@
   // A failed save shows a bar across the window after 5 seconds, so nobody keeps typing into a void.
   let saveBannerTimer = 0;
   function saveBannerText(detail) {
-    if (detail === 'LifeLine’s black window seems to be closed') {
-      return 'Your latest changes aren’t saved yet. LifeLine’s black window seems to be closed — double-click Start LifeLine.cmd to reopen it. LifeLine keeps trying in the meantime.';
+    if (detail === 'AllMyLife’s black window seems to be closed') {
+      return 'Your latest changes aren’t saved yet. AllMyLife’s black window seems to be closed — double-click Start AllMyLife.cmd to reopen it. AllMyLife keeps trying in the meantime.';
     }
     if (Store.blocked) return `Your latest changes aren’t saved: ${detail || 'something went wrong'}.`;
-    return `Your latest changes aren’t saved yet (${detail || 'unknown problem'}). LifeLine keeps trying.`;
+    return `Your latest changes aren’t saved yet (${detail || 'unknown problem'}). AllMyLife keeps trying.`;
   }
   function updateSaveBanner(state, detail) {
     const bar = $('#saveBanner');
@@ -1313,7 +1313,7 @@
     const saved =
       Store.mode === 'server'
         ? `All changes saved (last save ${lastSaveTime}).`
-        : 'Saved in this browser only. Start LifeLine with “Start LifeLine.cmd” to save to a file.';
+        : 'Saved in this browser only. Start AllMyLife with “Start AllMyLife.cmd” to save to a file.';
     return `${saved} ${backupStatusText()}`;
   }
   function setSaveStatus(state, detail) {
@@ -1347,7 +1347,7 @@
   }
 
   // ═══════════════════════════════════════════════════════════ undo & redo
-  // Every change can be undone (Ctrl+Z) and redone (Ctrl+Y), many steps back, even after LifeLine
+  // Every change can be undone (Ctrl+Z) and redone (Ctrl+Y), many steps back, even after AllMyLife
   // was closed (HistFile). A step keeps only what it changed: each memory, layer, chapter, person
   // and color code is a record, kept as JSON text, and a step holds those records before and after.
   const HIST_MAX = 100;
@@ -1621,9 +1621,9 @@
   }
 
   // The history is kept next to the timeline (undo-history.json; in the browser-only mode, in this
-  // browser), so Undo still works after LifeLine was closed. It belongs to one saved version of the
+  // browser), so Undo still works after AllMyLife was closed. It belongs to one saved version of the
   // timeline (stamp): if the timeline was changed anywhere else since, the old steps are dropped.
-  const LS_HIST = 'lifeline.history.v1';
+  const LS_HIST = 'allmylife.history.v1';
   // The most the server takes for the timeline or the Undo history: MAX_JSON in server.js and in
   // import.js (the `limits` check makes sure all three agree).
   const MAX_SAVE = 50 * 1024 * 1024;
@@ -1724,7 +1724,7 @@
       }
     },
   };
-  // A step read from disk must have the shape LifeLine writes, or it isn't used at all.
+  // A step read from disk must have the shape AllMyLife writes, or it isn't used at all.
   function validStep(e) {
     const str = (x) => typeof x === 'string';
     const pair = (p) => Array.isArray(p) && p.length === 2 && str(p[0]) && str(p[1]);
@@ -2255,7 +2255,7 @@
   }
 
   // For the checks (tests/day-layer.cjs): show a stretch of time now, and time one redraw (layout included).
-  window.__lifelineDayLayer = {
+  window.__allmylifeDayLayer = {
     show(start, end) {
       stopAnim();
       setView(start, end);
@@ -3816,7 +3816,7 @@
   // (the default) it downloads new versions in the background; off, it only says one exists.
   // A found update shows "Update available" beside ⋯; it opens the list of changes since the
   // running version, with Update now and Update later. About and Settings show the status too.
-  const Desk = window.lifelineDesktop || null;
+  const Desk = window.allmylifeDesktop || null;
   let updateState = { status: Desk ? 'checking' : 'none' };
   const updateFound = (u) => u.status === 'available' || u.status === 'downloading' || u.status === 'ready';
   function updateRowHtml() {
@@ -3832,12 +3832,12 @@
       case 'latest':
         return `<span class="update-msg">✓ You have the latest version</span>${btn('Check for updates', 'check')}`;
       case 'available':
-        if (u.downloadFailed) return `<span class="update-msg">The download of LifeLine ${esc(u.version || '')} didn’t finish. Are you online?</span>${btn('See what’s new', 'notes')}${btn('Try again', 'now', true)}`;
-        return `<span class="update-msg">LifeLine ${esc(u.version || '')} is available</span>${btn('See what’s new', 'notes')}${btn('Update now', 'now', true)}`;
+        if (u.downloadFailed) return `<span class="update-msg">The download of AllMyLife ${esc(u.version || '')} didn’t finish. Are you online?</span>${btn('See what’s new', 'notes')}${btn('Try again', 'now', true)}`;
+        return `<span class="update-msg">AllMyLife ${esc(u.version || '')} is available</span>${btn('See what’s new', 'notes')}${btn('Update now', 'now', true)}`;
       case 'downloading':
-        return `<span class="update-msg">Downloading LifeLine ${esc(u.version || '')}… ${u.percent || 0}%</span><span class="update-bar"><i style="width:${u.percent || 0}%"></i></span>`;
+        return `<span class="update-msg">Downloading AllMyLife ${esc(u.version || '')}… ${u.percent || 0}%</span><span class="update-bar"><i style="width:${u.percent || 0}%"></i></span>`;
       case 'ready':
-        return `<span class="update-msg">LifeLine ${esc(u.version || '')} is ready to install</span>${btn('See what’s new', 'notes')}${btn('Restart to update', 'restart', true)}`;
+        return `<span class="update-msg">AllMyLife ${esc(u.version || '')} is ready to install</span>${btn('See what’s new', 'notes')}${btn('Restart to update', 'restart', true)}`;
       case 'error':
         return `<span class="update-msg">Couldn’t check for updates. Are you online?</span>${btn('Try again', 'check')}`;
       case 'portable':
@@ -3859,7 +3859,7 @@
     const btn = $('#updateBtn');
     if (btn) {
       btn.hidden = !updateFound(updateState);
-      const tip = updateState.version ? `LifeLine ${updateState.version} is available` : 'Update available';
+      const tip = updateState.version ? `AllMyLife ${updateState.version} is available` : 'Update available';
       btn.title = tip;
       btn.setAttribute('aria-label', tip);
     }
@@ -3877,7 +3877,7 @@
     const list = (changes || []).filter((c) => c && c.items && c.items.length);
     if (!list.length) return `<p class="whatsnew-empty">See what changed <a href="${REPO_URL}/releases" target="_blank" rel="noopener noreferrer">on GitHub</a>.</p>`;
     if (list.length === 1) return whatsNewListHtml(list[0].items);
-    return list.map((c) => `<h3 class="update-ver">LifeLine ${esc(c.version)}</h3>${whatsNewListHtml(c.items)}`).join('');
+    return list.map((c) => `<h3 class="update-ver">AllMyLife ${esc(c.version)}</h3>${whatsNewListHtml(c.items)}`).join('');
   }
   function openUpdateDialog() {
     if (!updateFound(updateState)) return;
@@ -3900,7 +3900,7 @@
   let shownChanges = '';
   function fillUpdateDialog(dlg) {
     const u = updateState;
-    $('[data-update-title]', dlg).textContent = u.status === 'ready' ? `LifeLine ${u.version || ''} is ready` : `LifeLine ${u.version || ''} is available`;
+    $('[data-update-title]', dlg).textContent = u.status === 'ready' ? `AllMyLife ${u.version || ''} is ready` : `AllMyLife ${u.version || ''} is available`;
     $('[data-update-since]', dlg).textContent = u.current ? `You have ${u.current}. Here’s what’s changed since then:` : 'Here’s what’s changed:';
     const key = JSON.stringify(u.changes || []);
     if (key !== shownChanges || !$('[data-update-changes]', dlg).innerHTML) {
@@ -3911,7 +3911,7 @@
     const now = $('[data-update-act="now"]', dlg);
     if (u.status === 'downloading') {
       const pct = u.percent || 0;
-      prog.innerHTML = `<div class="update-row update-row-left"><span class="update-msg">${u.installWhenReady ? 'Downloading… LifeLine restarts when it’s done.' : 'Downloading in the background…'} ${pct}%</span><span class="update-bar"><i style="width:${pct}%"></i></span></div>`;
+      prog.innerHTML = `<div class="update-row update-row-left"><span class="update-msg">${u.installWhenReady ? 'Downloading… AllMyLife restarts when it’s done.' : 'Downloading in the background…'} ${pct}%</span><span class="update-bar"><i style="width:${pct}%"></i></span></div>`;
       // A disabled button can't keep keyboard focus: hand it to "Update later" next to it.
       if (u.installWhenReady && document.activeElement === now) $('.modal-actions [data-close]', dlg).focus();
       now.disabled = !!u.installWhenReady;
@@ -3921,7 +3921,7 @@
       now.disabled = false;
       now.textContent = 'Try again';
     } else {
-      prog.innerHTML = `<p class="update-note">${u.status === 'ready' ? 'LifeLine saves your timeline and restarts.' : 'LifeLine downloads it, saves your timeline and restarts.'}</p>`;
+      prog.innerHTML = `<p class="update-note">${u.status === 'ready' ? 'AllMyLife saves your timeline and restarts.' : 'AllMyLife downloads it, saves your timeline and restarts.'}</p>`;
       now.disabled = false;
       now.textContent = 'Update now';
     }
@@ -3939,7 +3939,7 @@
       const askedNow = updateState.installWhenReady;
       take(u);
       if (u.status === 'ready' && !wasReady && !askedNow) {
-        toast(`LifeLine ${u.version} is ready. It installs when you close LifeLine.`, { label: 'See what’s new', fn: openUpdateDialog });
+        toast(`AllMyLife ${u.version} is ready. It installs when you close AllMyLife.`, { label: 'See what’s new', fn: openUpdateDialog });
       }
     });
     document.addEventListener('click', (e) => {
@@ -4105,7 +4105,7 @@
     c.height = Math.max(1, Math.round(bmp.height * s));
     // Drawn by the processor, and emptied as soon as its picture is made: an import makes thousands of
     // these, and a graphics-card canvas lives until the garbage collector comes by. About 8,000 waiting
-    // made Chromium cut the page off and the window went white (LifeLine 1.8.0, a large Facebook import).
+    // made Chromium cut the page off and the window went white (AllMyLife 1.8.0, a large Facebook import).
     const ctx = c.getContext('2d', { willReadFrequently: true });
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, c.width, c.height);
@@ -4127,7 +4127,7 @@
     try {
       r = await drained(await fetch(`api/photos/${name}`, { method: 'PUT', headers: { 'Content-Type': type }, body: blob }));
     } catch {
-      throw Object.assign(new Error('LifeLine’s black window seems to be closed'), { status: 0 }); // 0: no answer at all
+      throw Object.assign(new Error('AllMyLife’s black window seems to be closed'), { status: 0 }); // 0: no answer at all
     }
     if (!r.ok) throw Object.assign(new Error(r.status === 413 ? 'it is too large' : `the upload failed (${r.status})`), { status: r.status });
   }
@@ -4143,7 +4143,7 @@
   // content, with a still taken here), so the same file is never stored twice.
   async function uploadVideo(file) {
     const L = window.LLImport;
-    if (!L) throw new Error('this copy of LifeLine can’t store videos');
+    if (!L) throw new Error('this copy of AllMyLife can’t store videos');
     if (file.size > L.MAX_VIDEO) throw new Error('it is larger than 2 GB');
     const s = await L.sniff(file);
     if (s.kind !== 'video') throw new Error('it isn’t an MP4 or WebM video');
@@ -4163,7 +4163,7 @@
   }
 
   // ═══════════════════════════════════════════════════════════ when and where a photo was taken
-  // Cameras and phones write the date (and often the place) into each photo. LifeLine reads it on
+  // Cameras and phones write the date (and often the place) into each photo. AllMyLife reads it on
   // this computer; nothing is sent anywhere.
   const validDay = (s) => {
     const p = parseD(s);
@@ -4271,7 +4271,7 @@
     return { date, lat, lon };
   }
   // ═══════════════════════════════════════════════════════════ places & the map (all offline)
-  // Country shapes (Natural Earth) and ~195,000 towns and regions (GeoNames) come with LifeLine (public/map), so finding
+  // Country shapes (Natural Earth) and ~195,000 towns and regions (GeoNames) come with AllMyLife (public/map), so finding
   // a place, or naming the spot a photo was taken, never asks anyone on the internet.
   const EE = { A1: 1.340264, A2: -0.081106, A3: 0.000893, A4: 0.003796, M: Math.sqrt(3) / 2 };
   function eeForward(lon, lat) {
@@ -4618,7 +4618,7 @@
     try {
       await loadMap();
     } catch {
-      $('.snap-loading', root).textContent = Store.mode === 'server' ? 'The map couldn’t be opened.' : 'The map needs LifeLine started with “Start LifeLine.cmd”.';
+      $('.snap-loading', root).textContent = Store.mode === 'server' ? 'The map couldn’t be opened.' : 'The map needs AllMyLife started with “Start AllMyLife.cmd”.';
       return;
     }
     if (!root.isConnected) return;
@@ -4870,9 +4870,9 @@
   // Drop photos on the timeline (or ⋯ → Add photos): each lands on the day it was taken, and photos
   // taken close together become one memory.
   async function openPhotoImport(files, layerId) {
-    if (Store.mode !== 'server') return toast('Photos need LifeLine started with “Start LifeLine.cmd”.');
+    if (Store.mode !== 'server') return toast('Photos need AllMyLife started with “Start AllMyLife.cmd”.');
     const imgs = files.filter((f) => f.type.startsWith('image/') || /\.(heic|heif)$/i.test(f.name));
-    if (!imgs.length) return toast('Those aren’t photos LifeLine can use.');
+    if (!imgs.length) return toast('Those aren’t photos AllMyLife can use.');
     openModal(`<div class="ph-import"><div class="snap-head"><h2>Add photos to your timeline</h2><span class="sp"></span><button type="button" class="x" data-close aria-label="Close">×</button></div><div class="snap-loading">Reading when and where ${plural(imgs.length, 'photo was', 'photos were')} taken…</div></div>`, { wide: true });
     // Everything lives inside this element, so its listeners go away with the dialog.
     const card = $('.ph-import', modalCard);
@@ -5008,7 +5008,7 @@
         .join('');
       const n = groups.filter((g) => g.inc).length;
       card.innerHTML = `<div class="snap-head"><h2>Add photos to your timeline</h2><span class="sp"></span><button type="button" class="x" data-close aria-label="Close">×</button></div>
-        <p class="hint">LifeLine read the day each photo was taken${items.some((i) => i.place) ? ' and where' : ''}. Photos taken close together become one memory — rename them now, or later.${groups.some((g) => g.match) ? ' Photos from a day you already wrote about can go into that memory.' : ''}</p>
+        <p class="hint">AllMyLife read the day each photo was taken${items.some((i) => i.place) ? ' and where' : ''}. Photos taken close together become one memory — rename them now, or later.${groups.some((g) => g.match) ? ' Photos from a day you already wrote about can go into that memory.' : ''}</p>
         <div class="row2">
           <label class="field grow"><span>Put them on</span><select data-layer>${S.data.layers.map((l) => `<option value="${l.id}"${l === layer ? ' selected' : ''}>${esc(l.icon ? `${l.icon}  ${l.name}` : l.name)}</option>`).join('')}</select></label>
           <label class="field grow"><span>Photos belong together when taken within</span><select data-gap>${[[0, 'the same day'], [3, '3 days of each other'], [10, '10 days of each other'], [100000, '— put them all in one memory']].map(([v, t]) => `<option value="${v}"${v === gap ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
@@ -6171,7 +6171,7 @@
         '<div class="ph loading"><span class="spin"></span></div>'.repeat(uploading) +
         (serverMode
           ? `<button type="button" class="ph add" data-add aria-label="${detailsOnly ? 'Add photos or videos' : 'Add photos'}" title="${detailsOnly ? 'Add photos or videos' : 'Add photos'}">${ICON.plus}</button>`
-          : '<p class="hint">Photos need LifeLine to be started with <b>Start LifeLine.cmd</b>.</p>');
+          : '<p class="hint">Photos need AllMyLife to be started with <b>Start AllMyLife.cmd</b>.</p>');
       $('[data-photo-hint]', form).hidden = photos.length < 2 || !!dp;
       if (!pop.hidden && pop.contains(form)) positionPopover();
     }
@@ -6211,7 +6211,7 @@
     });
     async function addFiles(files) {
       if (!serverMode) {
-        toast('Photos need LifeLine started with “Start LifeLine.cmd”.');
+        toast('Photos need AllMyLife started with “Start AllMyLife.cmd”.');
         return;
       }
       const imgs = files.filter((f) => f.type.startsWith('image/') || /\.(heic|heif)$/i.test(f.name));
@@ -6706,7 +6706,7 @@
   }
 
   // ═══════════════════════════════════════════════════════════ songs
-  // Songs in memories (1.12.0, docs/mockups/song-search/plan.md). A song is LifeLine's own record in the
+  // Songs in memories (1.12.0, docs/mockups/song-search/plan.md). A song is AllMyLife's own record in the
   // top-level `songs` list (facts plus `ids: { apple, isrc, musicbrainz }`), and a memory points at its
   // songs by id (`ev.songs`). Searching goes to Apple through the server (public/songs.js); the ISRC
   // and MusicBrainz ID are looked up quietly afterwards. Covers are Apple's addresses, shown while
@@ -6875,7 +6875,7 @@
 
   // ---- TMDB's details, filled in quietly ----
   // A movie or series goes into a memory at once, marked `needsDetails`; its director, length or seasons
-  // follow (like a song's ISRC). One at a time; a busy TMDB or LifeLine's own limit only means "later":
+  // follow (like a song's ISRC). One at a time; a busy TMDB or AllMyLife's own limit only means "later":
   // again after 5, 15, 30 and 60 s, then at the next start. Not an Undo step.
   // `found` keeps what TMDB said this session, so an Undo or Redo that brings back an older record gets it again.
   // `form`: records still only in an open form (its memory can't be saved yet), and what to redraw there.
@@ -6947,7 +6947,7 @@
     Store.schedule();
     refreshLibrary();
   }
-  // At most TITLE_DETAILS_START records a start (LifeLine allows 40 TMDB and RAWG calls a minute).
+  // At most TITLE_DETAILS_START records a start (AllMyLife allows 40 TMDB and RAWG calls a minute).
   const TITLE_DETAILS_START = 20;
   const titleDetailsAtStart = () => lookUpTitleDetails((S.data.titles || []).filter(titleNeedsDetails).slice(0, TITLE_DETAILS_START).map((t) => t.id));
 
@@ -7049,7 +7049,7 @@
     });
   }
   // Settings → Search keys: both keys, filled in once the server says which are set.
-  const titleKeysRowHtml = () => `<p class="set-note">To find movies, series and games for your memories, LifeLine asks TMDB and RAWG. Each needs a free key of your own.</p>
+  const titleKeysRowHtml = () => `<p class="set-note">To find movies, series and games for your memories, AllMyLife asks TMDB and RAWG. Each needs a free key of your own.</p>
       <div class="tk" data-tk-host><p class="set-note">Checking your keys…</p></div>
       <p class="set-privacy">${TK_PRIVATE}</p>`;
   async function fillTitleKeys(root, focus) {
@@ -7471,7 +7471,7 @@
     // ---- Keys and clicks ----
     if (!canSearch) {
       q.disabled = true;
-      q.placeholder = 'Search needs LifeLine’s app or Start LifeLine.cmd';
+      q.placeholder = 'Search needs AllMyLife’s app or Start AllMyLife.cmd';
     }
     q.addEventListener('input', () => {
       clearTimeout(timer);
@@ -7839,7 +7839,7 @@
   });
   // Drag a row onto a memory on the timeline to add that movie, series, game or song to it (Ali, 15 Dec 2026).
   // Not onto a movie, series, song or game on its own (it holds just itself). One Undo step.
-  const LIB_DRAG = 'text/x-lifeline-lib';
+  const LIB_DRAG = 'text/x-allmylife-lib';
   let libDrag = null; // { key, rec, song }
   let libDropEl = null;
   const libDropOff = () => {
@@ -10754,7 +10754,7 @@
 
   // Tests: open the panel on a month-day ("12-13") as if today were the date given, so no check
   // depends on the clock; find() returns what it would show; state() what it shows now.
-  window.__lifelineOnThisDay = {
+  window.__allmylifeOnThisDay = {
     open(md, today) {
       today = otdDay(today) || todayFileStamp();
       openOnThisDay(md ? `${today.slice(0, 4)}-${md}` : today, today);
@@ -11146,7 +11146,7 @@
     scrubLive.textContent = SC.live;
   }
 
-  window.__lifelineScrub = {
+  window.__allmylifeScrub = {
     open: (date) => openScrub(dStart(date)),
     to: (date) => scrubTo(dStart(date)),
     close: () => closeScrub(),
@@ -11663,13 +11663,13 @@
     openModal(
       `<div class="welcome">
         ${$('.logo').outerHTML}
-        <h2>Welcome to LifeLine</h2>
+        <h2>Welcome to AllMyLife</h2>
         <p class="lead">A layered map of your life. Add memories whenever they come back to you — through the day, in any order — and watch your whole story take shape.</p>
         <div class="layers-preview">${S.data.layers.map((l) => `<span class="tag">${layerMark(l, 'lmark sm')}${esc(l.name)}</span>`).join('')}</div>
         <form autocomplete="off" novalidate>
           <label class="field"><span>Your first name <em>(optional)</em></span><input name="name" type="text" maxlength="40" placeholder="e.g. Sam"></label>
           <div class="field"><span>When were you born? <em>(the year is enough)</em></span><div class="date-row">${dateInputs('b', null)}</div></div>
-          <p class="hint">Your birthday lets LifeLine show how old you were at every point on the timeline. You can change all of this later in Settings.</p>
+          <p class="hint">Your birthday lets AllMyLife show how old you were at every point on the timeline. You can change all of this later in Settings.</p>
           <p class="form-err" hidden></p>
           <div class="modal-actions"><button type="button" class="btn ghost" data-skip>Skip for now</button><span class="sp"></span><button type="submit" class="btn primary">Start my timeline</button></div>
         </form>
@@ -11707,8 +11707,8 @@
   const SONG_PRIVACY = 'When you search for a song, only the words you type go to Apple’s song search, and a song’s name, artist and length go to MusicBrainz to find its ISRC. When you search for a movie, series or game, only the words you type go to TMDB or RAWG, with your own key.';
   function storageNote() {
     return Store.mode === 'server'
-      ? `Everything is saved on this computer as you go, and LifeLine keeps a backup for each of the last 30 days. Your memories are never sent anywhere. ${SONG_PRIVACY}`
-      : '<b>You opened LifeLine straight from its file, so memories are saved in this browser only, and photos can’t be added.</b> To keep everything safely in files, start LifeLine with <code>Start LifeLine.cmd</code> — and use <b>Export backup</b> now and then.';
+      ? `Everything is saved on this computer as you go, and AllMyLife keeps a backup for each of the last 30 days. Your memories are never sent anywhere. ${SONG_PRIVACY}`
+      : '<b>You opened AllMyLife straight from its file, so memories are saved in this browser only, and photos can’t be added.</b> To keep everything safely in files, start AllMyLife with <code>Start AllMyLife.cmd</code> — and use <b>Export backup</b> now and then.';
   }
 
   // ---- Where memories are saved (Settings → Your files) ----
@@ -11730,7 +11730,7 @@
           <button type="button" class="btn primary" data-storage-go="use">Open that timeline</button></div>`);
     } else {
       openModal(`<h2>Move your memories here?</h2>${where}
-        <p>LifeLine copies your timeline, photos and backups to this folder, checks that every file arrived, then restarts and saves everything there from now on.</p>
+        <p>AllMyLife copies your timeline, photos and backups to this folder, checks that every file arrived, then restarts and saves everything there from now on.</p>
         <p class="hint">Your current folder keeps its copy until you delete it. A folder that syncs, like OneDrive or Dropbox, works too.</p>
         <p class="form-err" data-storage-err hidden></p>
         <div class="modal-actions"><button type="button" class="btn" data-close>Cancel</button><span class="sp"></span>
@@ -11778,9 +11778,9 @@
   // go, and the header says where saving stands (it follows the save pill in the top bar). On the
   // desktop, Backup says when and where the last backup file went (main.cjs remembers it), and
   // Updates shows the updater's state with "Check for updates".
-  const LS_LAST_BACKUP = 'lifeline.lastBackup'; // browser version: when the last backup file was handed over
+  const LS_LAST_BACKUP = 'allmylife.lastBackup'; // browser version: when the last backup file was handed over
   let backupState = { last: null, failed: null }; // desktop: from main.cjs
-  let backupError = ''; // a backup LifeLine couldn't make this session (the reason)
+  let backupError = ''; // a backup AllMyLife couldn't make this session (the reason)
   let settingsInvalid = false; // a year in Settings that isn't saved yet
 
   // When something happened, for Settings: "today at 14:02", "yesterday at 09:15", "3 December 2026 at 09:15".
@@ -11858,9 +11858,9 @@
     const lastGood = last ? ` Last good backup: ${stampText(last.at)}.` : '';
     if (failed || backupError) {
       const what = failed
-        ? `Today’s backup wasn’t made. LifeLine couldn’t save it${failed.folder ? ` to ${esc(shortPath(failed.folder))}` : ''}.`
+        ? `Today’s backup wasn’t made. AllMyLife couldn’t save it${failed.folder ? ` to ${esc(shortPath(failed.folder))}` : ''}.`
         : `The backup wasn’t made: ${esc(backupError)}.`;
-      const fix = failed ? 'Plug the drive in, or pick another place, then try again. Your memories on this computer are safe.' : 'Close LifeLine, open it again, then try again.';
+      const fix = failed ? 'Plug the drive in, or pick another place, then try again. Your memories on this computer are safe.' : 'Close AllMyLife, open it again, then try again.';
       return `<p class="set-err"><span aria-hidden="true">⚠</span><span>${what}</span></p><p class="set-note">${fix}${lastGood}</p>${acts('Try again')}`;
     }
     if (!last) return `<p class="set-line">No backup yet</p><p class="set-note">Save one to another drive, so your memories are safe if this computer breaks.</p>${acts('Back up now')}`;
@@ -11919,22 +11919,22 @@
     const v = esc(u.version || '');
     switch (u.status) {
       case 'checking':
-        return line(`LifeLine ${esc(cur)}`) + note('Checking for updates…') + check(true);
+        return line(`AllMyLife ${esc(cur)}`) + note('Checking for updates…') + check(true);
       case 'latest':
-        return line(`LifeLine ${esc(cur)} is up to date`) + (u.checkedAt ? note(`Checked ${agoText(u.checkedAt)}`) : '') + check(false);
+        return line(`AllMyLife ${esc(cur)} is up to date`) + (u.checkedAt ? note(`Checked ${agoText(u.checkedAt)}`) : '') + check(false);
       case 'available':
-        if (u.downloadFailed) return line(`LifeLine ${v} is available`) + `<p class="set-err"><span aria-hidden="true">⚠</span><span>The download didn’t finish. Are you online?</span></p>` + `<div class="set-acts">${btn('Try again', 'now')}${notes}</div>`;
-        return line(`LifeLine ${v} is available`) + note(`You have ${esc(cur)}.`) + `<div class="set-acts">${btn('Update now', 'now')}${notes}</div>`;
+        if (u.downloadFailed) return line(`AllMyLife ${v} is available`) + `<p class="set-err"><span aria-hidden="true">⚠</span><span>The download didn’t finish. Are you online?</span></p>` + `<div class="set-acts">${btn('Try again', 'now')}${notes}</div>`;
+        return line(`AllMyLife ${v} is available`) + note(`You have ${esc(cur)}.`) + `<div class="set-acts">${btn('Update now', 'now')}${notes}</div>`;
       case 'downloading':
-        return line(`Downloading LifeLine ${v}… ${u.percent || 0}%`) + `<span class="update-bar set-bar"><i style="width:${u.percent || 0}%"></i></span>` + note('You can keep using LifeLine while it downloads.');
+        return line(`Downloading AllMyLife ${v}… ${u.percent || 0}%`) + `<span class="update-bar set-bar"><i style="width:${u.percent || 0}%"></i></span>` + note('You can keep using AllMyLife while it downloads.');
       case 'ready':
-        return line(`LifeLine ${v} is ready to install`) + note(`You have ${esc(cur)}. LifeLine closes for a moment and opens again.`) + `<div class="set-acts">${btn('Restart to update', 'restart')}${notes}</div>`;
+        return line(`AllMyLife ${v} is ready to install`) + note(`You have ${esc(cur)}. AllMyLife closes for a moment and opens again.`) + `<div class="set-acts">${btn('Restart to update', 'restart')}${notes}</div>`;
       case 'error':
-        return line(`LifeLine ${esc(cur)}`) + note('Couldn’t check for updates. Are you online?') + check(false);
+        return line(`AllMyLife ${esc(cur)}`) + note('Couldn’t check for updates. Are you online?') + check(false);
       case 'portable':
-        return line(`LifeLine ${esc(cur)}`) + note(`This portable copy doesn’t update itself. Get new versions on <a href="${REPO_URL}/releases/latest" target="_blank" rel="noopener noreferrer">GitHub</a>.`);
+        return line(`AllMyLife ${esc(cur)}`) + note(`This portable copy doesn’t update itself. Get new versions on <a href="${REPO_URL}/releases/latest" target="_blank" rel="noopener noreferrer">GitHub</a>.`);
       default:
-        return line(`LifeLine ${esc(cur)}`) + note('Updates work in the installed app.');
+        return line(`AllMyLife ${esc(cur)}`) + note('Updates work in the installed app.');
     }
   }
   // Redrawn every minute and on every change: keyboard focus stays on the same control (by what it
@@ -12004,19 +12004,19 @@
         ${server && titlesOn() ? `<section class="set-row" data-set-keys><h3>Search keys</h3><div>${titleKeysRowHtml()}</div></section>` : ''}
         <section class="set-row"><h3>Your files</h3><div>${storageRowHtml()}</div></section>
         <section class="set-row"><h3>Backup</h3><div data-backup-row>${backupRowHtml()}</div></section>
-        ${Desk ? `<section class="set-row"><h3>Updates</h3><div><div data-set-update>${settingsUpdateHtml()}</div>${autoUpdateHtml()}</div></section>` : server ? '<section class="set-row"><h3>Version</h3><div><p class="set-line" data-version>LifeLine</p></div></section>' : ''}
+        ${Desk ? `<section class="set-row"><h3>Updates</h3><div><div data-set-update>${settingsUpdateHtml()}</div>${autoUpdateHtml()}</div></section>` : server ? '<section class="set-row"><h3>Version</h3><div><p class="set-line" data-version>AllMyLife</p></div></section>' : ''}
         <section class="set-row"><h3>Start over</h3><div class="set-danger">
           <p class="set-note">Empties your timeline. You’ll be asked first, and offered a backup.</p>
           <button type="button" class="btn danger-outline" data-erase>Start over…</button>
         </div></section>
       </div>
-      <div class="set-foot"><button type="button" class="link-btn" data-about>About LifeLine</button><button type="submit" class="btn primary">Done</button></div>
+      <div class="set-foot"><button type="button" class="link-btn" data-about>About AllMyLife</button><button type="submit" class="btn primary">Done</button></div>
     </form>`, { cls: 'settings-card' });
     fillStorageBox();
     fillTitleKeys(modalCard, focus === 'keys');
     paintSettingsStatus();
     const verEl = $('[data-version]', modalCard);
-    if (verEl) fetch('api/version').then((r) => r.json()).then((v) => { if (v && v.version) verEl.textContent = `LifeLine ${v.version}`; }).catch(() => {});
+    if (verEl) fetch('api/version').then((r) => r.json()).then((v) => { if (v && v.version) verEl.textContent = `AllMyLife ${v.version}`; }).catch(() => {});
     const form = $('form', modalCard);
     const field = (n) => $(`[name="${n}"]`, form);
     const showErr = (which, msg) => {
@@ -12235,20 +12235,20 @@
     });
   }
 
-  const REPO_URL = 'https://github.com/alistotleLB/LifeLine';
+  const REPO_URL = 'https://github.com/alistotleLB/AllMyLife';
   function openAbout() {
     const local = Store.mode === 'server';
     openModal(`<div class="about">
         <button type="button" class="x about-x" data-close aria-label="Close">×</button>
         <img class="about-icon" src="icon.svg" alt="" width="64" height="64">
-        <h2>LifeLine</h2>
+        <h2>AllMyLife</h2>
         <p class="about-version" data-about-version>${local ? 'Version …' : 'Version not available when opened straight from its file'}</p>
         ${updateRowHtml()}
         <p class="about-tag">Your life, layer by layer.</p>
         <p class="about-credit">Created by Ali Chehade Farhat</p>
-        <p class="about-link">${local ? '<a href="#" data-whatsnew>What’s new</a> · ' : ''}<a href="${REPO_URL}" target="_blank" rel="noopener noreferrer">LifeLine on GitHub</a></p>
+        <p class="about-link">${local ? '<a href="#" data-whatsnew>What’s new</a> · ' : ''}<a href="${REPO_URL}" target="_blank" rel="noopener noreferrer">AllMyLife on GitHub</a></p>
         <p class="about-data">Map from Natural Earth. Places from <a href="https://www.geonames.org/" target="_blank" rel="noopener noreferrer">GeoNames</a> (CC BY 4.0).</p>
-        <p class="about-note">${local ? `Your memories and photos stay on this computer. ${SONG_PRIVACY}` : 'Start LifeLine with <code>Start LifeLine.cmd</code> to keep your memories safely in files.'}</p>
+        <p class="about-note">${local ? `Your memories and photos stay on this computer. ${SONG_PRIVACY}` : 'Start AllMyLife with <code>Start AllMyLife.cmd</code> to keep your memories safely in files.'}</p>
         <div class="modal-actions"><span class="sp"></span><button type="button" class="btn primary" data-close>Done</button><span class="sp"></span></div>
       </div>`);
     if (local) {
@@ -12270,7 +12270,7 @@
   }
   function openWhatsNew({ version, items }) {
     const link = `${REPO_URL}/releases/tag/v${encodeURIComponent(version || '')}`;
-    openModal(`<div class="snap-head"><h2>What’s new in LifeLine ${esc(version || '')}</h2><button type="button" class="x" data-close aria-label="Close">×</button></div>
+    openModal(`<div class="snap-head"><h2>What’s new in AllMyLife ${esc(version || '')}</h2><button type="button" class="x" data-close aria-label="Close">×</button></div>
       ${items && items.length ? whatsNewListHtml(items) : `<p class="whatsnew-empty">See what changed <a href="${link}" target="_blank" rel="noopener noreferrer">on GitHub</a>.</p>`}
       <div class="modal-actions"><span class="sp"></span><button type="button" class="btn primary" data-close>Done</button></div>`);
   }
@@ -12326,7 +12326,7 @@
         <li><b>Double-click a memory</b> to edit it. <b>Right-click</b> it to change its color or layer, tag it, duplicate it or delete it.</li>
         <li><b>Drag a memory</b> to move it to another time or layer. <b>Drag either end of a bar</b> to change when it started or ended. It moves a year at a time when you’re zoomed out, and a month or a day at a time as you zoom in. Press Esc mid-drag to put it back.</li>
         <li><b>Pick several</b> with <b>Shift + click</b>, or <b>Shift + drag</b> a box around them. Then change them all from the bar at the bottom, or drag one to move them all.</li>
-        <li><b>Undo anything</b> with Ctrl + Z — many steps back, even after closing LifeLine. Ctrl + Y puts it back again.</li>
+        <li><b>Undo anything</b> with Ctrl + Z — many steps back, even after closing AllMyLife. Ctrl + Y puts it back again.</li>
       </ul>
       <h3 class="help-h">Move around</h3>
       <ul class="help-tips">
@@ -12418,7 +12418,7 @@
       <g transform="translate(0 ${HEAD})">${axisMarkup(L, t, true)}</g>
       ${CH ? `<g transform="translate(0 ${HEAD + AXIS_H})">${chaptersMarkup(L, t, true)}</g>` : ''}
       <g transform="translate(0 ${HEAD + AXIS_H + CH})">${lanesMarkup(L, t, { snapshot: true, img: (n) => embedded.get(n) || null })}</g>
-      <text x="32" y="${H - 20}" font-size="12" fill="${t.faint}">LifeLine · snapshot taken ${esc(todayLabel())}</text>
+      <text x="32" y="${H - 20}" font-size="12" fill="${t.faint}">AllMyLife · snapshot taken ${esc(todayLabel())}</text>
     </svg>`;
     const img = new Image();
     await new Promise((resolve, reject) => {
@@ -12458,12 +12458,12 @@
       if (modal.hidden || !$('.snap-body', card)) return;
       if (snapUrl) URL.revokeObjectURL(snapUrl);
       snapUrl = URL.createObjectURL(blob);
-      $('.snap-body', card).innerHTML = `<img src="${snapUrl}" alt="A picture of your whole LifeLine">`;
+      $('.snap-body', card).innerHTML = `<img src="${snapUrl}" alt="A picture of your whole AllMyLife">`;
       const dl = $('[data-dl]', card);
       const cp = $('[data-copy]', card);
       dl.disabled = false;
       cp.disabled = false;
-      dl.addEventListener('click', () => download(blob, `LifeLine snapshot ${todayFileStamp()}.png`));
+      dl.addEventListener('click', () => download(blob, `AllMyLife snapshot ${todayFileStamp()}.png`));
       cp.addEventListener('click', async () => {
         try {
           await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
@@ -12510,8 +12510,8 @@
     };
     if (Store.mode !== 'server') {
       const jsonBlob = new Blob([JSON.stringify(S.data, null, 2)], { type: 'application/json' });
-      if (opts.wait && deskBackup) return waitForSave(jsonBlob, `LifeLine backup ${backupFileStamp()}.json`);
-      download(jsonBlob, `LifeLine backup ${backupFileStamp()}.json`);
+      if (opts.wait && deskBackup) return waitForSave(jsonBlob, `AllMyLife backup ${backupFileStamp()}.json`);
+      download(jsonBlob, `AllMyLife backup ${backupFileStamp()}.json`);
       handedOver();
       if (!opts.wait) toast('Backup downloaded');
       return { ok: true, where: '', handed: true, msg: '' };
@@ -12523,27 +12523,27 @@
       if (!Store.saving && Store.dirty) await Store.flush();
     }
     if (Store.saving || Store.dirty) return fail('Your latest changes aren’t saved yet, so a backup would miss them. Try again in a moment.');
-    const unreachable = (err) => (err.message === 'Failed to fetch' ? (Desk ? 'LifeLine can’t reach its save folder' : 'LifeLine’s black window seems to be closed') : err.message);
+    const unreachable = (err) => (err.message === 'Failed to fetch' ? (Desk ? 'AllMyLife can’t reach its save folder' : 'AllMyLife’s black window seems to be closed') : err.message);
     let info;
     try {
       const r = await fetch('api/backup.zip?check=1', { cache: 'no-store' });
-      if (r.status === 404) throw new Error('LifeLine’s black window needs a restart to make backups — close it and start LifeLine again');
+      if (r.status === 404) throw new Error('AllMyLife’s black window needs a restart to make backups — close it and start AllMyLife again');
       if (!r.ok) throw new Error(`the server answered ${r.status}`);
       info = await r.json();
     } catch (err) {
       backupError = unreachable(err);
       return fail(`Couldn’t make a backup: ${backupError}.`);
     }
-    if (!info.ok && opts.wait) return fail('Your photos are too big for one backup file. Copy the LifeLine\\data folder to another drive first, then untick the backup to start over.');
+    if (!info.ok && opts.wait) return fail('Your photos are too big for one backup file. Copy the AllMyLife\\data folder to another drive first, then untick the backup to start over.');
     if (!info.ok) {
-      openModal(`<h2>Too big for one file</h2><p>Your photos add up to more than one backup file can hold. To back up everything, copy the whole <code>LifeLine\\data</code> folder to another drive instead.</p><div class="modal-actions"><span class="sp"></span><button type="button" class="btn primary" data-close>OK</button></div>`);
+      openModal(`<h2>Too big for one file</h2><p>Your photos add up to more than one backup file can hold. To back up everything, copy the whole <code>AllMyLife\\data</code> folder to another drive instead.</p><div class="modal-actions"><span class="sp"></span><button type="button" class="btn primary" data-close>OK</button></div>`);
       return { ok: false, where: '', msg: '' };
     }
     backupError = '';
     const mb = info.bytes / 1048576;
     const files = [info.photos ? plural(info.photos, 'photo', 'photos') : '', info.videos ? plural(info.videos, 'video', 'videos') : ''].filter(Boolean).join(' and ');
     const what = `your timeline${files ? ` and ${files}` : ''}`;
-    const name = `LifeLine backup ${backupFileStamp()}.zip`;
+    const name = `AllMyLife backup ${backupFileStamp()}.zip`;
     if (opts.wait) {
       let blob;
       try {
@@ -12634,7 +12634,7 @@
       const raw = file.slice(at, at + e.csize);
       if (e.method === 0) return raw.slice(0, raw.size, type);
       if (e.method === 8) return new Response(raw.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob().then((b) => b.slice(0, b.size, type));
-      throw new Error('it uses a kind of compression LifeLine can’t read');
+      throw new Error('it uses a kind of compression AllMyLife can’t read');
     };
     return { entries, blobOf };
   }
@@ -12676,7 +12676,7 @@
       if (!r.ok) throw new Error();
       blob = await r.blob();
     } catch {
-      return toast('That file couldn’t be restored: LifeLine couldn’t read it');
+      return toast('That file couldn’t be restored: AllMyLife couldn’t read it');
     } finally {
       clearTimeout(slow);
       if (busy && $('[data-restore-busy]', modalCard)) closeModal(true);
@@ -12689,9 +12689,10 @@
     input.value = '';
     if (file) restoreFile(file);
   });
-  // "LifeLine backup 2026-12-03.zip" -> "Saved 3 December 2026. ", or '' for any other name.
+  // "AllMyLife backup 2026-12-03.zip" (or one saved by LifeLine, the app's old name) -> "Saved 3 December 2026. ",
+  // or '' for any other name.
   function backupSavedText(name) {
-    const m = /^LifeLine backup (\d{4})-(\d{2})-(\d{2})/i.exec(name || '');
+    const m = /^(?:AllMyLife|LifeLine) backup (\d{4})-(\d{2})-(\d{2})/i.exec(name || '');
     if (!m) return '';
     const d = new Date(+m[1], +m[2] - 1, +m[3]);
     if (isNaN(d) || d.getMonth() !== +m[2] - 1) return '';
@@ -12705,8 +12706,10 @@
     try {
       if (/\.zip$/i.test(file.name) || /zip/.test(file.type)) {
         zip = await readZip(file);
-        const je = zip.entries.find((x) => /(^|\/)lifeline\.json$/i.test(x.name) && !/(^|\/)backups\//i.test(x.name));
-        if (!je) throw new Error('there’s no lifeline.json inside it');
+        // Backups saved before the app was renamed (LifeLine, up to 1.15.0) hold lifeline.json instead.
+        const timelineIn = (re) => zip.entries.find((x) => re.test(x.name) && !/(^|\/)backups\//i.test(x.name));
+        const je = timelineIn(/(^|\/)allmylife\.json$/i) || timelineIn(/(^|\/)lifeline\.json$/i);
+        if (!je) throw new Error('there’s no timeline inside it');
         data = normalize(JSON.parse(await (await zip.blobOf(je)).text()));
         photoEntries = zip.entries.filter((x) => {
           const m = /(?:^|\/)photos\/([^/]+)$/.exec(x.name);
@@ -12730,7 +12733,7 @@
     if (!ok) return;
     let failed = 0; // photos and videos that couldn't be put back
     if (photoEntries.length) {
-      if (Store.mode !== 'server') toast(`The ${nVideos ? 'photos and videos' : 'photos'} in this backup need LifeLine started with “Start LifeLine.cmd” — only the timeline was restored.`);
+      if (Store.mode !== 'server') toast(`The ${nVideos ? 'photos and videos' : 'photos'} in this backup need AllMyLife started with “Start AllMyLife.cmd” — only the timeline was restored.`);
       else {
         openModal(`<h2>Restoring your backup</h2><p data-prog>Putting your ${nVideos ? 'photos and videos' : 'photos'} back…</p>`, { locked: true });
         const prog = $('[data-prog]', modalCard);
@@ -13236,7 +13239,7 @@
   });
 
   window.addEventListener('pointermove', (e) => {
-    // The mouse button was let go where LifeLine couldn't see it (another window took focus):
+    // The mouse button was let go where AllMyLife couldn't see it (another window took focus):
     // stop, as if the drag had been cancelled, rather than keep following the pointer.
     if ((drag || resize || ovDrag || SC.drag) && e.pointerType === 'mouse' && !(e.buttons & 1)) return cancelPointer();
     if (SC.drag) {
@@ -13772,9 +13775,9 @@
 
   // Desktop app: called before the window closes. Saves an open form and waits until
   // the last change is on disk. Returns false when it couldn't be saved.
-  window.__lifelinePrepareToClose = async () => {
+  window.__allmylifePrepareToClose = async () => {
     if (S.importing) {
-      toast(importState.running ? `Your ${LLImport.platform(FB.kind).name} posts are still being imported. Close LifeLine again to stop and quit anyway.` : 'Your photos are still being added. Close LifeLine again to stop and quit anyway.');
+      toast(importState.running ? `Your ${LLImport.platform(FB.kind).name} posts are still being imported. Close AllMyLife again to stop and quit anyway.` : 'Your photos are still being added. Close AllMyLife again to stop and quit anyway.');
       return false;
     }
     if (S.popOnClose) closePopover();
@@ -13784,7 +13787,7 @@
       if (Store.failed) break;
     }
     const ok = !Store.dirty && !Store.saving;
-    if (!ok) toast('Your last change isn’t saved yet. Close LifeLine again to quit anyway.');
+    if (!ok) toast('Your last change isn’t saved yet. Close AllMyLife again to quit anyway.');
     else await HistFile.flush();
     return ok;
   };
@@ -13812,7 +13815,7 @@
   // small card says what to do; a step finishes when she does it (or presses Next). Esc or "Skip tour"
   // ends it at once. Clicks outside what the step needs do nothing, so she can't get lost.
   // Saved as settings.tourDone: false = started but not finished (starts again at start-up), true = done.
-  // Tests: window.__lifelineTour, and #tour[data-step] (the DOM contract is in tests/).
+  // Tests: window.__allmylifeTour, and #tour[data-step] (the DOM contract is in tests/).
   const tourEl = $('#tour');
   const tourDim = $('#tourDim');
   const tourRing = $('#tourRing');
@@ -14137,7 +14140,7 @@
     const v = yi.value.trim();
     if (!v) return 'Type a year, or choose “I don’t remember”.';
     const y = Number(v);
-    if (!Number.isInteger(y) || y < 1800 || y > 2200) return 'LifeLine needs a year between 1800 and 2200. Try four numbers, like 1975.';
+    if (!Number.isInteger(y) || y < 1800 || y > 2200) return 'AllMyLife needs a year between 1800 and 2200. Try four numbers, like 1975.';
     return '';
   }
 
@@ -14220,12 +14223,12 @@
   // what needs the page: the guards, the files' trip to photos/, one Undo step and one save.
   // Nothing in the timeline changes until every file is copied, so a cancel or a failure leaves it as it was.
   const importState = { running: false, phase: '', done: 0, total: 0 };
-  // The desktop app keeps the import's step and file number (never names or words), so if LifeLine
+  // The desktop app keeps the import's step and file number (never names or words), so if AllMyLife
   // stops responding its log can say where the import was (electron/health.cjs). At most once a second.
   let healthAt = 0;
   let healthPhase = '';
   function reportImport(p, end) {
-    const h = window.lifelineDesktop && window.lifelineDesktop.health;
+    const h = window.allmylifeDesktop && window.allmylifeDesktop.health;
     if (!h) return;
     const now = Date.now();
     if (!end && p.phase === healthPhase && now - healthAt < 1000) return;
@@ -14250,7 +14253,7 @@
     }
     return !(Store.dirty || Store.saving || Store.failed || Store.blocked);
   }
-  // This LifeLine's version, asked once (the import's list of files it couldn't use is per version).
+  // This AllMyLife's version, asked once (the import's list of files it couldn't use is per version).
   let appVer = null;
   const appVersion = () =>
     (appVer = appVer || fetch('api/version', { cache: 'no-store' })
@@ -14272,7 +14275,7 @@
   function setSocialLayers(mode) {
     if (socialMode() === mode) return false;
     S.data.settings.socialLayers = mode;
-    // A copy LifeLine 1.14 keeps (it drops 'one'), so the choice survives a file it saved (normalize).
+    // A copy AllMyLife 1.14 keeps (it drops 'one'), so the choice survives a file it saved (normalize).
     if (mode === 'one') S.data.settings.oneLayer = true;
     else delete S.data.settings.oneLayer;
     if (window.LLImport) LLImport.regroup(S.data, mode, { uid });
@@ -14317,7 +14320,7 @@
 
   async function runImport(source, opts = {}) {
     const L = window.LLImport;
-    if (!L) throw new Error('the import part of LifeLine (import.js) is missing');
+    if (!L) throw new Error('the import part of AllMyLife (import.js) is missing');
     const t0 = performance.now();
     const res = L.result();
     const version = Store.mode === 'server' ? await appVersion() : '';
@@ -14469,10 +14472,10 @@
   // For tests: the engine without the screen (spec 6.4).
   let importCtl = null;
   const needImport = () => {
-    if (!window.LLImport) throw new Error('the import part of LifeLine (import.js) is missing');
+    if (!window.LLImport) throw new Error('the import part of AllMyLife (import.js) is missing');
     return window.LLImport;
   };
-  window.__lifelineImport = {
+  window.__allmylifeImport = {
     source: (files) => (files ? needImport().folderSource(files) : needImport().devSource()),
     async scan(source, { names = false, kind = 'facebook' } = {}) {
       const L = needImport();
@@ -14574,17 +14577,17 @@
   const fbiReadErrors = (n = fbiName()) => ({
     'no-backup': [`This folder isn’t ${/^[IX]/.test(n) ? 'an' : 'a'} ${n} backup`, `Choose the folder you unzipped from ${n}. Inside it is a folder called ${fbiPf().inside}.`],
     unreadable: ['Some pages in this backup can’t be read', `The backup may have been cut short while it downloaded or unzipped. Download it again from ${n}, unzip it, then choose the new folder.`],
-    dates: ['LifeLine can’t tell the dates in this backup', `Too many posts have dates LifeLine can’t read, so it won’t bring in only half of them. Download the backup again with ${n} set to English, then choose it here.`],
-    nothing: ['There’s nothing to bring in from this backup', 'LifeLine read it but found no posts, photos or videos with a date. Check that you chose the right folder.'],
-    'needs-server': [`${FB.kind ? n : 'Social media'} import works in the LifeLine app`, 'This is LifeLine in a web browser, which can’t keep your photos and videos. Open the LifeLine app on your computer and import from there.'],
+    dates: ['AllMyLife can’t tell the dates in this backup', `Too many posts have dates AllMyLife can’t read, so it won’t bring in only half of them. Download the backup again with ${n} set to English, then choose it here.`],
+    nothing: ['There’s nothing to bring in from this backup', 'AllMyLife read it but found no posts, photos or videos with a date. Check that you chose the right folder.'],
+    'needs-server': [`${FB.kind ? n : 'Social media'} import works in the AllMyLife app`, 'This is AllMyLife in a web browser, which can’t keep your photos and videos. Open the AllMyLife app on your computer and import from there.'],
   });
   // Problems while importing (step 3). [title, words, what the timeline holds now]
   const FBI_RUN_ERRORS = {
     'disk-full': ['Your disk is full.', 'Free some space, then import again. Nothing was added.'],
-    'server-gone': ['LifeLine stopped answering.', 'The part of LifeLine that keeps your files stopped while copying them. Nothing was added. Close LifeLine, open it again, then import again.'],
+    'server-gone': ['AllMyLife stopped answering.', 'The part of AllMyLife that keeps your files stopped while copying them. Nothing was added. Close AllMyLife, open it again, then import again.'],
     moving: ['Your memories folder is being moved.', 'Import again once the move has finished. Nothing was added.'],
     'too-big': ['That’s more memories than one timeline file can hold.', 'Choose fewer kinds or fewer months, then import again. Nothing was added.'],
-    'not-saved': ['Your posts are on your timeline, but they aren’t saved yet.', 'LifeLine keeps trying to save them. Keep it open until the top bar says Saved.'],
+    'not-saved': ['Your posts are on your timeline, but they aren’t saved yet.', 'AllMyLife keeps trying to save them. Keep it open until the top bar says Saved.'],
     busy: ['Another import is still running.', 'Wait until it has finished, then import again. Nothing was added.'],
     failed: ['Something went wrong.', 'Nothing was added. Close this and try again.'],
   };
@@ -15263,7 +15266,7 @@
     line(r.photos.failed, `${fpl(r.photos.failed, 'photo', 'photos')} couldn’t be read`, 'warn');
     line(r.videos.unplayable, `${fpl(r.videos.unplayable, 'video', 'videos')} can’t be played`, 'warn');
     line(r.videos.failed, `${fpl(r.videos.failed, 'video', 'videos')} couldn’t be read`, 'warn');
-    line(r.videos.tooBig, `${fpl(r.videos.tooBig, 'video is', 'videos are')} too big for LifeLine (over 2 GB)`, 'warn');
+    line(r.videos.tooBig, `${fpl(r.videos.tooBig, 'video is', 'videos are')} too big for AllMyLife (over 2 GB)`, 'warn');
     line(r.photos.absent, `${fpl(r.photos.absent, 'photo or video wasn’t', 'photos and videos weren’t')} in the folder you chose`, 'warn');
     line(r.photos.failedBefore, `${fpl(r.photos.failedBefore, 'photo or video', 'photos and videos')} that couldn’t be read last time ${r.photos.failedBefore === 1 ? 'was' : 'were'} left out`, '');
     const endFailed = (r.problems || []).some((p) => p && p.code === 'end-failed');
@@ -15656,7 +15659,7 @@
     h.focus({ preventScroll: true });
     document.body.classList.add('fbi-dragging');
     const move = (ev) => {
-      // The button was let go where LifeLine couldn't see it: stop, as the other drags do.
+      // The button was let go where AllMyLife couldn't see it: stop, as the other drags do.
       if (ev.pointerType === 'mouse' && !(ev.buttons & 1)) return up();
       const tm = tAtX(ev.clientX - lanesSvg.getBoundingClientRect().left);
       const d = new Date(tm);
@@ -15689,7 +15692,7 @@
     fbiSetEdge(from ? 'from' : 'to', v);
   });
   // For tests: hands the screen a folder's files, as the folder picker would, and tells where it is.
-  window.__lifelineImportScreen = {
+  window.__allmylifeImportScreen = {
     files: (list) => fbiUseFiles(Array.from(list || [])),
     state: () => ({
       open: FB.open, kind: FB.kind, step: FB.step, state: FB.state, mode: FB.mode || '', from: FB.records ? monthArg(FB.from) : '', to: FB.records ? monthArg(FB.to) : '',
@@ -15700,7 +15703,7 @@
   };
 
   // Tests: change the timeline, undo, redo and look at the history without clicking through the UI.
-  window.__lifelineUndo = {
+  window.__allmylifeUndo = {
     data: () => S.data,
     change(fn, label = 'Test change', group = null) {
       fn(S.data);
@@ -15716,7 +15719,7 @@
       await HistFile.flush();
     },
   };
-  window.__lifelineTour = {
+  window.__allmylifeTour = {
     start: () => tourStart(),
     stop: () => tourEnd('quiet'),
     get step() {
@@ -15761,8 +15764,8 @@
       setSaveStatus('error', 'saving is paused to protect your data');
       openModal(
         `<h2>Your saved memories couldn’t be opened</h2>
-        <p>${esc(loadErr.message)} LifeLine won’t save anything until this is sorted out, so nothing gets overwritten.</p>
-        <p>${Store.mode === 'server' ? 'Daily copies are kept in the <code>backups</code> folder next to your timeline. If closing and reopening LifeLine doesn’t help, use <b>Settings → Restore from backup</b>.' : 'If you have a backup file, use <b>Settings → Restore from backup</b>.'}</p>
+        <p>${esc(loadErr.message)} AllMyLife won’t save anything until this is sorted out, so nothing gets overwritten.</p>
+        <p>${Store.mode === 'server' ? 'Daily copies are kept in the <code>backups</code> folder next to your timeline. If closing and reopening AllMyLife doesn’t help, use <b>Settings → Restore from backup</b>.' : 'If you have a backup file, use <b>Settings → Restore from backup</b>.'}</p>
         <div class="modal-actions"><span class="sp"></span><button type="button" class="btn primary" data-close>OK</button></div>`,
         { locked: true }
       );
@@ -15775,7 +15778,7 @@
         placeCountries();
         setTimeout(songIdsAtStart, 4000); // ISRCs that MusicBrainz was too busy to give last time
         setTimeout(titleDetailsAtStart, 5000); // movie and series details TMDB couldn't give last time
-        if (S.data.settings.tourDone === false) tourStartSoon(); // she closed LifeLine mid-tour
+        if (S.data.settings.tourDone === false) tourStartSoon(); // she closed AllMyLife mid-tour
         else maybeShowWhatsNew(false);
         movePhotoPosts();
       }

@@ -55,8 +55,8 @@ async function open({ port, dataDir, width = 1400, height = 900, dark = false, d
   debugPort = debugPort || (await freePort());
   findEdge();   // a clear message before anything starts if Edge is missing
   const ownData = !dataDir;
-  dataDir = dataDir || fs.mkdtempSync(path.join(os.tmpdir(), 'lifeline-ui-data-'));
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'lifeline-ui-edge-'));
+  dataDir = dataDir || fs.mkdtempSync(path.join(os.tmpdir(), 'allmylife-ui-data-'));
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'allmylife-ui-edge-'));
   const errors = [];
   let server, edge, cdp;
 
@@ -72,13 +72,13 @@ async function open({ port, dataDir, width = 1400, height = 900, dark = false, d
   // The test server; the save-warning check stops it and starts it again on the same port.
   async function startServer() {
     server = guard(spawn(process.execPath, [path.join(ROOT, 'server.js')], {
-      env: { ...process.env, ...env, LIFELINE_PORT: String(port), LIFELINE_DATA_DIR: dataDir },
+      env: { ...process.env, ...env, ALLMYLIFE_PORT: String(port), ALLMYLIFE_DATA_DIR: dataDir },
       stdio: 'pipe',
       windowsHide: true,
     }));
     const s = server;
     await new Promise((resolve, reject) => {
-      s.stdout.on('data', (d) => String(d).includes('LifeLine is running') && resolve());
+      s.stdout.on('data', (d) => String(d).includes('AllMyLife is running') && resolve());
       s.on('exit', () => reject(new Error('the test server stopped')));
       setTimeout(() => reject(new Error('the test server did not start')), 8000);
     });

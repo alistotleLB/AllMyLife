@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 /*
- * LifeLine — local server.
- * Serves the app from ./public, saves your timeline to ./data/lifeline.json
+ * AllMyLife — local server.
+ * Serves the app from ./public, saves your timeline to ./data/allmylife.json
  * and keeps your photos in ./data/photos.
  * No dependencies. Listens on this computer only (127.0.0.1).
  *
  *   node server.js          start the server
- *   node server.js --open   start it and open LifeLine in your browser
+ *   node server.js --open   start it and open AllMyLife in your browser
  *
- * For building the Facebook import only: with LIFELINE_IMPORT_DIR set to a folder, `node server.js`
+ * For building the Facebook import only: with ALLMYLIFE_IMPORT_DIR set to a folder, `node server.js`
  * also lets the page read that folder (never write it). The desktop app never offers this.
  */
 'use strict';
@@ -22,14 +22,14 @@ const { pipeline } = require('stream/promises');
 const crypto = require('crypto');
 const { exec } = require('child_process');
 
-let PORT = Number(process.env.LIFELINE_PORT) || 4747;
+let PORT = Number(process.env.ALLMYLIFE_PORT) || 4747;
 const VERSION = require('./package.json').version; // the one place the version number lives
 const HOST = '127.0.0.1';
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const DATA_DIR = process.env.LIFELINE_DATA_DIR
-  ? path.resolve(process.env.LIFELINE_DATA_DIR)
+const DATA_DIR = process.env.ALLMYLIFE_DATA_DIR
+  ? path.resolve(process.env.ALLMYLIFE_DATA_DIR)
   : path.join(__dirname, 'data');
-const DATA_FILE = path.join(DATA_DIR, 'lifeline.json');
+const DATA_FILE = path.join(DATA_DIR, 'allmylife.json');
 const BACKUP_DIR = path.join(DATA_DIR, 'backups');
 const PHOTO_DIR = path.join(DATA_DIR, 'photos');
 const HISTORY_FILE = path.join(DATA_DIR, 'undo-history.json'); // Undo's steps, so it works after closing
@@ -224,7 +224,7 @@ function startChecker() {
   try {
     const { Worker } = require('worker_threads');
     checker = new Worker(CHECK_CODE, { eval: true });
-    checker.unref(); // never keeps LifeLine from closing
+    checker.unref(); // never keeps AllMyLife from closing
     checker.on('message', (out) => {
       const c = checking.get(out.id);
       if (!c) return;
@@ -263,7 +263,7 @@ function check(job) {
   });
 }
 
-// The version (updatedAt) of lifeline.json on disk, or null when there is none or it can't be read.
+// The version (updatedAt) of allmylife.json on disk, or null when there is none or it can't be read.
 // Kept from the last save or read; read again only when the file is not the one this server last saw.
 let onDisk = null; // { stamp, mtimeMs, size }
 async function currentStamp() {
@@ -282,7 +282,7 @@ async function currentStamp() {
 
 async function pruneBackups() {
   const names = (await fsp.readdir(BACKUP_DIR))
-    .filter((n) => /^lifeline-\d{4}-\d{2}-\d{2}\.json$/.test(n))
+    .filter((n) => /^allmylife-\d{4}-\d{2}-\d{2}\.json$/.test(n))
     .sort();
   for (const n of names.slice(0, Math.max(0, names.length - KEEP_BACKUPS))) {
     await fsp.rm(path.join(BACKUP_DIR, n), { force: true });
@@ -312,7 +312,7 @@ function save(buf, stamp, bases, force) {
     // The timeline is saved. The daily copy is a bonus: if it fails, the save still counts
     // (otherwise the page would retry and trip over its own save as "another window").
     try {
-      await writeAtomic(path.join(BACKUP_DIR, `lifeline-${localDay()}.json`), buf);
+      await writeAtomic(path.join(BACKUP_DIR, `allmylife-${localDay()}.json`), buf);
       await pruneBackups();
     } catch (err) {
       console.error(`  Daily copy not saved: ${err.message}`);
@@ -340,7 +340,7 @@ async function handleData(req, res, query) {
 
   // PUT is the normal save; POST is the last-moment save a closing page sends (sendBeacon).
   if (req.method === 'PUT' || req.method === 'POST') {
-    if (frozen) return send(res, 503, 'LifeLine is moving your memories to another folder');
+    if (frozen) return send(res, 503, 'AllMyLife is moving your memories to another folder');
     if (!String(req.headers['content-type'] || '').includes('application/json')) {
       return send(res, 415, 'Expected JSON');
     }
@@ -352,10 +352,10 @@ async function handleData(req, res, query) {
       throw err;
     }
     if (!checked.json) return send(res, 400, 'Invalid JSON');
-    if (!checked.ok) return send(res, 400, 'Not a LifeLine timeline');
-    const header = req.headers['x-lifeline-base'];
+    if (!checked.ok) return send(res, 400, 'Not an AllMyLife timeline');
+    const header = req.headers['x-allmylife-base'];
     const bases = header !== undefined ? [String(header)] : query.getAll('base');
-    const force = req.headers['x-lifeline-force'] === '1';
+    const force = req.headers['x-allmylife-force'] === '1';
     const result = await save(checked.buf, checked.stamp, bases, force);
     if (result === 'conflict') return send(res, 409, 'Changed in another window');
     return send(res, 200, JSON.stringify({ ok: true, savedAt: new Date().toISOString() }), MIME['.json']);
@@ -378,7 +378,7 @@ async function handleHistory(req, res) {
     }
   }
   if (req.method !== 'PUT' && req.method !== 'POST') return send(res, 405, 'Method not allowed');
-  if (frozen) return send(res, 503, 'LifeLine is moving your memories to another folder');
+  if (frozen) return send(res, 503, 'AllMyLife is moving your memories to another folder');
   if (!String(req.headers['content-type'] || '').includes('application/json')) return send(res, 415, 'Expected JSON');
   let checked;
   try {
@@ -403,7 +403,7 @@ async function handleHistory(req, res) {
 // PUT /api/photos/<name> stores one photo (or its thumbnail) in data/photos.
 async function handlePhotoUpload(req, res, name) {
   if (!fromThisMachine(req)) return send(res, 403, 'Forbidden');
-  if (frozen) return send(res, 503, 'LifeLine is moving your memories to another folder');
+  if (frozen) return send(res, 503, 'AllMyLife is moving your memories to another folder');
   if (req.method !== 'PUT') return send(res, 405, 'Method not allowed');
   if (!PHOTO_NAME.test(name)) return send(res, 400, 'Bad photo name');
   if (!String(req.headers['content-type'] || '').startsWith('image/')) return send(res, 415, 'Expected an image');
@@ -462,7 +462,7 @@ async function handleVideoUpload(req, res, name) {
       req.resume();
     });
   if (!fromThisMachine(req)) return refuse(403, 'Forbidden');
-  if (frozen) return refuse(503, 'LifeLine is moving your memories to another folder');
+  if (frozen) return refuse(503, 'AllMyLife is moving your memories to another folder');
   if (req.method !== 'PUT') return refuse(405, 'Method not allowed');
   if (!VIDEO_NAME.test(name)) return refuse(400, 'Bad video name');
   if (!String(req.headers['content-type'] || '').startsWith('video/')) return refuse(415, 'Expected a video');
@@ -476,7 +476,7 @@ async function handleVideoUpload(req, res, name) {
   try {
     await fsp.mkdir(PHOTO_DIR, { recursive: true });
     await receiveVideo(req, tmp, size, name);
-    if (frozen) throw httpError(503, 'LifeLine is moving your memories to another folder');
+    if (frozen) throw httpError(503, 'AllMyLife is moving your memories to another folder');
     await swapIn(tmp, file); // names are content hashes, so replacing a file of that name changes nothing
   } catch (err) {
     await fsp.rm(tmp, { force: true }).catch(() => {});
@@ -522,7 +522,7 @@ function receiveVideo(req, tmp, size, name) {
     const onData = (chunk) => {
       got += chunk.length;
       if (got > size) return fail(httpError(413, 'More bytes than announced'));
-      if (frozen) return fail(httpError(503, 'LifeLine is moving your memories to another folder'));
+      if (frozen) return fail(httpError(503, 'AllMyLife is moving your memories to another folder'));
       if (head) {
         head.push(chunk);
         const start = Buffer.concat(head);
@@ -574,9 +574,9 @@ const crc32 = typeof zlib.crc32 === 'function' ? (buf, crc = 0) => zlib.crc32(bu
 const STREAM_OVER = 8 * 1024 * 1024; // bigger files go into a backup in pieces, never whole in memory
 const ZIP_LIMIT = 0xfff00000; // a plain zip file tops out at 4 GB
 const README_TXT = (day) =>
-  `LifeLine backup — ${day}\r\n\r\n` +
-  'This file holds your whole timeline (lifeline.json) and all your photos and videos (the photos folder).\r\n\r\n' +
-  'To restore it: in LifeLine, open ⋯ → Settings, click Restore from backup… and choose this .zip file.\r\n';
+  `AllMyLife backup — ${day}\r\n\r\n` +
+  'This file holds your whole timeline (allmylife.json) and all your photos and videos (the photos folder).\r\n\r\n' +
+  'To restore it: in AllMyLife, open ⋯ → Settings, click Restore from backup… and choose this .zip file.\r\n';
 
 // The photo and video files the timeline still uses (with thumbnails and video posters), or null
 // when the timeline can't be read (then every one goes into the backup, to be safe). Files of
@@ -604,7 +604,7 @@ function mediaInUse(json) {
 }
 
 // Photos and videos no memory uses any more: copied by an import that was cancelled or undone, or
-// chosen in a form that was never saved. Removed when LifeLine starts, before any page can upload or
+// chosen in a form that was never saved. Removed when AllMyLife starts, before any page can upload or
 // reuse a file, so nothing is half-way. A file goes only when it is over a week old (an import tried
 // again within the week reuses it) and neither the timeline, the Undo history nor any daily copy of
 // the timeline names it, so Redo and restoring a daily copy always find their pictures. Anything
@@ -663,7 +663,7 @@ async function tidyPhotos(now = Date.now()) {
   }
   return out;
 }
-// Never stops LifeLine from starting: a clean-up that fails just leaves the files.
+// Never stops AllMyLife from starting: a clean-up that fails just leaves the files.
 const tidyAtStart = () => tidyPhotos().catch(() => ({ removed: 0, bytes: 0 }));
 
 async function backupContents() {
@@ -709,7 +709,7 @@ async function handleBackup(req, res, query) {
   const time = `${String(now.getHours()).padStart(2, '0')}.${String(now.getMinutes()).padStart(2, '0')}`; // a dot: Windows file names can't hold a colon
   res.writeHead(200, {
     'Content-Type': 'application/zip',
-    'Content-Disposition': `attachment; filename="LifeLine backup ${day} ${time}.zip"`, // with the time: a second backup that day gets its own name
+    'Content-Disposition': `attachment; filename="AllMyLife backup ${day} ${time}.zip"`, // with the time: a second backup that day gets its own name
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
   });
@@ -791,7 +791,7 @@ async function writeZip(c, day, rawWrite) {
     });
   };
   {
-    await addFile('lifeline.json', c.json, true);
+    await addFile('allmylife.json', c.json, true);
     await addFile('README.txt', Buffer.from(README_TXT(day), 'utf8'), true);
     // Photos and videos are already compressed, so they are stored as they are.
     for (const n of c.names) {
@@ -827,7 +827,7 @@ async function writeZip(c, day, rawWrite) {
   }
 }
 
-// Saves a backup .zip to a file: `LifeLine.exe --backup-to <file>` (the uninstaller uses it).
+// Saves a backup .zip to a file: `AllMyLife.exe --backup-to <file>` (the uninstaller uses it).
 // Fails with code 'ENOENT' when nothing has been saved yet, and 'TOO_BIG' when it can't fit in one zip.
 async function saveBackup(file) {
   await queue.catch(() => {});
@@ -971,7 +971,7 @@ async function handleStatic(req, res, pathname) {
     'Cache-Control': 'no-cache',
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',
-    // Only LifeLine's own files may run or be fetched, so text hidden in a shared timeline can never run as code.
+    // Only AllMyLife's own files may run or be fetched, so text hidden in a shared timeline can never run as code.
     'Content-Security-Policy': CSP,
   });
   res.end(req.method === 'HEAD' ? undefined : body);
@@ -998,7 +998,7 @@ async function handleWhere(req, res) {
 
 // ── The dev import source, read-only: GET /api/import-src/list and GET|HEAD /api/import-src/file?p=.
 // Only for building the Facebook import: it exists only when this file is run directly
-// (`node server.js`) with LIFELINE_IMPORT_DIR naming a folder. The desktop app loads this file as
+// (`node server.js`) with ALLMYLIFE_IMPORT_DIR naming a folder. The desktop app loads this file as
 // a module, so it can never offer it. Nothing here ever writes to that folder, and every path is
 // checked to stay inside it, even through links.
 let importRoot = null; // { dir, real }, set by runFromCommandLine
@@ -1108,13 +1108,13 @@ function handleRestoreFile(req, res, token) {
 // The page may only talk to this server (CSP connect-src 'self'), so searches go through here. Only
 // the typed words (and the store's country) leave the computer, never anything from the timeline.
 // Apple allows about 20 searches a minute per computer; MusicBrainz one request a second, and asks
-// for a User-Agent that names the app. LIFELINE_SONGS_API points both at a stub for the tests
+// for a User-Agent that names the app. ALLMYLIFE_SONGS_API points both at a stub for the tests
 // (`<base>/search` and `<base>/ws/2/recording`), so the tests never go online.
-const SONGS_API = String(process.env.LIFELINE_SONGS_API || '').replace(/\/+$/, '');
+const SONGS_API = String(process.env.ALLMYLIFE_SONGS_API || '').replace(/\/+$/, '');
 const APPLE_SEARCH = SONGS_API ? `${SONGS_API}/search` : 'https://itunes.apple.com/search';
 const MB_RECORDING = SONGS_API ? `${SONGS_API}/ws/2/recording` : 'https://musicbrainz.org/ws/2/recording';
-const MB_AGENT = `LifeLine/${VERSION} ( https://github.com/alistotleLB/LifeLine )`;
-const APPLE_PER_MINUTE = Number(process.env.LIFELINE_SONGS_PER_MINUTE) || 18;
+const MB_AGENT = `AllMyLife/${VERSION} ( https://github.com/alistotleLB/AllMyLife )`;
+const APPLE_PER_MINUTE = Number(process.env.ALLMYLIFE_SONGS_PER_MINUTE) || 18;
 const MB_GAP = SONGS_API ? 50 : 1100;
 const SONG_FIELDS = ['kind', 'trackId', 'trackName', 'artistName', 'artistId', 'collectionName', 'collectionArtistName', 'collectionId', 'trackTimeMillis', 'releaseDate', 'artworkUrl100', 'trackViewUrl'];
 const appleStamps = [];
@@ -1146,8 +1146,8 @@ async function songFetch(url, ms, headers = {}, again = null) {
   }
 }
 
-// Only LifeLine's own page may ask: another site's link or picture pointing here gets nothing. Browsers
-// say where a request came from (Sec-Fetch-Site); one too old to say must show LifeLine's page as the referrer.
+// Only AllMyLife's own page may ask: another site's link or picture pointing here gets nothing. Browsers
+// say where a request came from (Sec-Fetch-Site); one too old to say must show AllMyLife's page as the referrer.
 const songCaller = (req) => {
   if (!fromThisMachine(req)) return false;
   const site = req.headers['sec-fetch-site'];
@@ -1310,12 +1310,12 @@ async function handleSongIds(req, res, query) {
 // Each person's own free keys (docs/mockups/library/plan.md): kept in KEYS_FILE, which the desktop app
 // puts in its own settings folder, never in the memories folder, the timeline or a backup. The page
 // only learns whether a key is set. Only the typed words (and the key) leave the computer.
-// LIFELINE_TITLES_API points both services at a stub for the tests (`<base>/tmdb/3/…`, `<base>/rawg/api/…`).
-const TITLES_API = String(process.env.LIFELINE_TITLES_API || '').replace(/\/+$/, '');
+// ALLMYLIFE_TITLES_API points both services at a stub for the tests (`<base>/tmdb/3/…`, `<base>/rawg/api/…`).
+const TITLES_API = String(process.env.ALLMYLIFE_TITLES_API || '').replace(/\/+$/, '');
 const TMDB_BASE = TITLES_API ? `${TITLES_API}/tmdb/3` : 'https://api.themoviedb.org/3';
 const RAWG_BASE = TITLES_API ? `${TITLES_API}/rawg/api` : 'https://api.rawg.io/api';
-const KEYS_FILE = process.env.LIFELINE_KEYS_FILE ? path.resolve(process.env.LIFELINE_KEYS_FILE) : path.join(DATA_DIR, 'search-keys.json');
-const TITLES_PER_MINUTE = Number(process.env.LIFELINE_TITLES_PER_MINUTE) || 40;
+const KEYS_FILE = process.env.ALLMYLIFE_KEYS_FILE ? path.resolve(process.env.ALLMYLIFE_KEYS_FILE) : path.join(DATA_DIR, 'search-keys.json');
+const TITLES_PER_MINUTE = Number(process.env.ALLMYLIFE_TITLES_PER_MINUTE) || 40;
 const TITLE_SERVICES = ['tmdb', 'rawg'];
 const KEY_OK = /^[A-Za-z0-9._-]{16,1200}$/;
 const titleStamps = [];
@@ -1396,7 +1396,7 @@ function rawgResult(g) {
   const platforms = (Array.isArray(g.platforms) ? g.platforms : []).map((p) => p && p.platform && textField(p.platform.name, 40)).filter(Boolean).slice(0, 12);
   return { kind: 'game', id: String(g.id), slug: /^[a-z0-9-]{1,120}$/.test(g.slug || '') ? g.slug : '', title: textField(g.name), year: yearOf(g.released), platforms, cover: rawgPicture(g.background_image) };
 }
-// Room under LifeLine's own limit for `n` more calls this minute (a search asks both services).
+// Room under AllMyLife's own limit for `n` more calls this minute (a search asks both services).
 function titleRoom(n) {
   const now = Date.now();
   while (titleStamps.length && now - titleStamps[0] > 60000) titleStamps.shift();
@@ -1586,14 +1586,14 @@ module.exports = { start, whenIdle, freeze, saveBackup, offerFile, tidyPhotos, s
 if (require.main === module) runFromCommandLine();
 
 function runFromCommandLine() {
-  const importDir = process.env.LIFELINE_IMPORT_DIR;
+  const importDir = process.env.ALLMYLIFE_IMPORT_DIR;
   if (importDir) {
     try {
       const dir = path.resolve(importDir);
       // .native, like fsp.realpath for each file: both give the spelling on disk.
       if (fs.statSync(dir).isDirectory()) importRoot = { dir, real: fs.realpathSync.native(dir) };
     } catch {}
-    if (!importRoot) console.error(`  LIFELINE_IMPORT_DIR is not a folder, so the import source is off: ${importDir}`);
+    if (!importRoot) console.error(`  ALLMYLIFE_IMPORT_DIR is not a folder, so the import source is off: ${importDir}`);
   }
 
   function openBrowser() {
@@ -1605,7 +1605,7 @@ function runFromCommandLine() {
 
   server.on('error', (err) => {
     if (err.code === 'EADDRINUSE') {
-      console.log(`\n  LifeLine is already running at http://localhost:${PORT}/\n`);
+      console.log(`\n  AllMyLife is already running at http://localhost:${PORT}/\n`);
       if (OPEN_BROWSER) openBrowser();
       setTimeout(() => process.exit(0), 1500);
     } else {
@@ -1616,14 +1616,14 @@ function runFromCommandLine() {
 
   tidyAtStart().then((tidy) => server.listen(PORT, HOST, () => {
     console.log('');
-    console.log('  LifeLine is running');
+    console.log('  AllMyLife is running');
     if (tidy.removed) console.log(`  Removed ${tidy.removed} unused photos and videos (${Math.round(tidy.bytes / 1048576)} MB)`);
     console.log(`  Open:   http://localhost:${PORT}/`);
     console.log(`  Saving: ${DATA_FILE}`);
     console.log(`  Photos: ${PHOTO_DIR}`);
     if (importRoot) console.log(`  Import source (read-only): ${importRoot.dir}`);
     console.log('');
-    console.log('  Keep this window open while you use LifeLine. Close it to stop.');
+    console.log('  Keep this window open while you use AllMyLife. Close it to stop.');
     console.log('');
     if (OPEN_BROWSER) openBrowser();
   }));
