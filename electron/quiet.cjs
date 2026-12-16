@@ -14,24 +14,25 @@ const path = require('path');
 const MODE = app.isPackaged ? null : { 1: 'behind', hidden: 'hidden' }[process.env.ALLMYLIFE_TEST_QUIET] || null;
 const QUIET = !!MODE;
 const SEND_TO_BACK = path.join(os.homedir(), '.claude', 'bin', 'send-to-back.ps1');
+// The health check tests the app's own switching of background slow-down, so it keeps the defaults.
+const KEEP_THROTTLING = process.env.ALLMYLIFE_TEST_HEALTH === '1';
 
 if (QUIET) {
   // Windows stops drawing windows it thinks are covered, and Chromium slows pages it thinks are
   // in the background; keep test windows drawing and running at full speed.
   app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
-  app.commandLine.appendSwitch('disable-renderer-backgrounding');
+  if (!KEEP_THROTTLING) app.commandLine.appendSwitch('disable-renderer-backgrounding');
 }
 
 function windowOptions(opts) {
   if (!QUIET) return opts;
-  // The health check tests the app's own switching of background slow-down, so it keeps the default.
-  const keepThrottling = process.env.ALLMYLIFE_TEST_HEALTH === '1';
-  const webPreferences = { ...(opts.webPreferences || {}), ...(keepThrottling ? {} : { backgroundThrottling: false }) };
+  const webPreferences = { ...(opts.webPreferences || {}), ...(KEEP_THROTTLING ? {} : { backgroundThrottling: false }) };
   if (MODE === 'hidden') return { ...opts, webPreferences, focusable: false, opacity: 0, skipTaskbar: true, show: false };
   return { ...opts, webPreferences, show: false };
 }
 
-// Puts a window at the bottom of the stack without activating it (Ali's send-to-back.ps1).
+// Puts a window at the bottom of the stack without activating it (Ali's send-to-back.ps1). Without
+// that script (another computer) or if it fails, the window still opens without focus, but in front.
 function sendToBack(win, done) {
   let hwnd = null;
   try {

@@ -785,8 +785,12 @@ async function part2(browser) {
 
     // A backup saved by LifeLine (the app's old name, up to 1.15.0) restores too: lifeline.json inside,
     // "LifeLine backup <date>.zip" outside. The two people who used LifeLine move over this way.
-    const oldData = await b.ev(`JSON.stringify({ ...__allmylifeUndo.data(), app: 'LifeLine' })`);
-    const nEvents = JSON.parse(oldData).events.length;
+    // One memory gets a title only the backup has, so the check below proves the timeline was replaced.
+    const oldTimeline = { ...(await b.ev('__allmylifeUndo.data()')), app: 'LifeLine' };
+    oldTimeline.events = oldTimeline.events.map((e, i) => (i === 0 ? { ...e, title: 'Only in the LifeLine backup' } : e));
+    const oldData = JSON.stringify(oldTimeline);
+    const nEvents = oldTimeline.events.length;
+    expect(!(await b.ev(`__allmylifeUndo.data().events.some((e) => e.title === 'Only in the LifeLine backup')`)), 'the timeline already held the LifeLine backup\'s marked memory');
     const oldZip = storedZip([{ name: 'lifeline.json', data: Buffer.from(oldData) }, ...stored.map((n) => ({ name: `photos/${n}`, data: fs.readFileSync(path.join(dir, 'photos', n)) }))]);
     for (const n of stored) fs.rmSync(path.join(dir, 'photos', n));
     await b.ev(`(() => { const a = Uint8Array.from(atob('${oldZip.toString('base64')}'), (c) => c.charCodeAt(0)); const i = document.querySelector('#importFile'); const t = new DataTransfer(); t.items.add(new File([a], 'LifeLine backup 2026-12-03.zip', { type: 'application/zip' })); i.files = t.files; i.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
@@ -797,8 +801,8 @@ async function part2(browser) {
     await b.waitFor(`document.querySelector('#modal').hidden && !document.querySelector('[data-prog]')`, 15000);
     for (let i = 0; i < 40 && !stored.every((n) => fs.existsSync(path.join(dir, 'photos', n))); i++) await new Promise((res) => setTimeout(res, 100));
     expect(stored.every((n) => fs.existsSync(path.join(dir, 'photos', n))), 'restoring a LifeLine backup did not put the videos back');
-    const restoredOld = await b.ev(`({ n: __allmylifeUndo.data().events.length, app: __allmylifeUndo.data().app })`);
-    expect(restoredOld.n === nEvents && restoredOld.app === 'AllMyLife', `a restored LifeLine backup holds ${JSON.stringify(restoredOld)}, not ${nEvents} memories marked AllMyLife`);
+    const restoredOld = await b.ev(`({ n: __allmylifeUndo.data().events.length, app: __allmylifeUndo.data().app, marked: __allmylifeUndo.data().events.some((e) => e.title === 'Only in the LifeLine backup') })`);
+    expect(restoredOld.n === nEvents && restoredOld.app === 'AllMyLife' && restoredOld.marked, `a restored LifeLine backup holds ${JSON.stringify(restoredOld)}, not ${nEvents} memories marked AllMyLife`);
     await undoAll();
 
     // Without videos, then with them: the videos join the posts already there.

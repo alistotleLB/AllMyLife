@@ -240,7 +240,7 @@ function logProblem(what) {
 function showTrouble(kind) {
   if (!win || win.isDestroyed() || shuttingDown) return;
   if (trouble && !trouble.isDestroyed()) {
-    if (trouble.kind === kind) return trouble.focus();
+    if (trouble.kind === kind) return quiet.QUIET ? undefined : trouble.focus(); // test windows never take focus
     trouble.destroy();
   }
   const t = new BrowserWindow(quiet.windowOptions({
@@ -910,6 +910,8 @@ function runSelfTest(port) {
       };
       await shot('whats-new-after-update');
       report.checks.whatsNewOnStart = await js(`(() => { const h = document.querySelector('#modal:not([hidden]) h2'); const t = h ? h.textContent : ''; const c = document.querySelector('#modal [data-close]'); if (c) c.click(); return t; })()`);
+      // The window turns opaque once it has been sent behind the others (a PowerShell step, ~1-2 s).
+      for (let i = 0; i < 100 && quiet.QUIET && win.getOpacity() !== 1; i++) await new Promise((r) => setTimeout(r, 100));
       report.checks.quiet = { quietMode: quiet.QUIET, focusable: win.isFocusable(), opacity: win.getOpacity(), focused: win.isFocused() };
       report.checks.page = await js(`(async () => ({
         title: document.title,
