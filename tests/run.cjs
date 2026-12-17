@@ -6,7 +6,7 @@
  *   npm test -- --only server        one check (syntax, server, tidy, storage, missing, safety, undo, tour, flags,
  *                                    add, memform, dates, drag, undokeys, unsaved, keyboard, view, focus, search, startover, backup, bigbackup,
  *                                    reader, media, import, daysheet, daylayer, importscreen, instagram, x, desktop, health, lifeline, dblclick, card, photoimport,
- *                                    bigsave, songs, titles, items, onthisday, scrub)
+ *                                    bigsave, songs, titles, items, onthisday, scrub, photos)
  *   node tests/import-reader.cjs     the Facebook reader, the media server and the import also run alone
  *   node tests/server-media.cjs      (import-flow.cjs --alone skips the part that needs the fixture)
  *   node tests/import-flow.cjs
@@ -44,7 +44,7 @@ function expect(cond, msg) {
 
 // ---------- syntax ----------
 async function syntax() {
-  for (const f of ['server.js', 'electron/main.cjs', 'electron/preload.cjs', 'electron/quiet.cjs', 'electron/storage.cjs', 'electron/health.cjs', 'public/app.js', 'public/fbimport.js', 'public/igimport.js', 'public/ximport.js', 'public/import.js', 'public/platforms.js', 'public/songs.js', 'public/titles.js', 'scripts/publish.cjs', 'tools/make-fb-fixture.cjs', 'tools/make-fb-stress.cjs', 'tools/stress-import.cjs', 'tools/bench-save.cjs', 'tools/bench-page.cjs', 'tests/browser.cjs', 'tests/edge.cjs', 'tests/import-reader.cjs', 'tests/server-media.cjs', 'tests/import-flow.cjs', 'tests/day-sheet.cjs', 'tests/day-layer.cjs', 'tests/import-screen.cjs', 'tests/import-instagram.cjs', 'tests/import-x.cjs', 'tests/songs.cjs', 'tests/titles.cjs', 'tests/items.cjs', 'tests/big-backup.cjs', 'tools/screenshot-shots.cjs']) {
+  for (const f of ['server.js', 'electron/main.cjs', 'electron/preload.cjs', 'electron/quiet.cjs', 'electron/storage.cjs', 'electron/health.cjs', 'public/app.js', 'public/fbimport.js', 'public/igimport.js', 'public/ximport.js', 'public/import.js', 'public/platforms.js', 'public/songs.js', 'public/titles.js', 'scripts/publish.cjs', 'tools/make-fb-fixture.cjs', 'tools/make-fb-stress.cjs', 'tools/stress-import.cjs', 'tools/bench-save.cjs', 'tools/bench-page.cjs', 'tests/browser.cjs', 'tests/edge.cjs', 'tests/import-reader.cjs', 'tests/server-media.cjs', 'tests/import-flow.cjs', 'tests/day-sheet.cjs', 'tests/day-layer.cjs', 'tests/import-screen.cjs', 'tests/import-instagram.cjs', 'tests/import-x.cjs', 'tests/songs.cjs', 'tests/titles.cjs', 'tests/items.cjs', 'tests/big-backup.cjs', 'tests/photos.cjs', 'tools/screenshot-shots.cjs']) {
     execFileSync(process.execPath, ['--check', path.join(ROOT, f)], { stdio: 'pipe' });
   }
   // Two functions with the same name in one scope pass --check, but the later one silently replaces the
@@ -3503,7 +3503,9 @@ async function scrubCheck() {
     // On this day: what matches a day, the panel, its keys and ways in, and that it never saves.
     onthisday: onThisDayCheck,
     // The scrubber: dragging along the ruler, the card's age, country and post, its keys, and that it never saves.
-    scrub: scrubCheck };
+    scrub: scrubCheck,
+    // Your photos: the panel, its filters, the outline and month line, the viewer, picking and what picked photos can do.
+    photos: () => require('./photos.cjs').check({ withDemo, PHOTO_DROP, waitSavedFile, shots: SHOTS }) };
   for (const [name, fn] of Object.entries(checks)) {
     if (only && only !== name) continue;
     const t = Date.now();
