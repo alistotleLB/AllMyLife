@@ -244,6 +244,7 @@ async function check({ shots = null } = {}) {
     await b.click('#menuBtn');
     await b.click('#menu [data-act="settings"]');
     await b.waitFor(`document.querySelector('[data-social-seg]')`, 3000).catch(() => { throw new Error('Settings has no Social media layers row'); });
+    await b.click('[data-set-tab="timeline"]');
     const segs = await b.ev(`[...document.querySelectorAll('[data-social-seg] [data-v]')].map((x) => x.dataset.v + ':' + x.textContent + ':' + x.getAttribute('aria-checked')).join('|')`);
     expect(segs === 'own:Own layers:true|shared:Shared layers:false|one:One layer:false', `Settings' Social media layers choices: ${segs}`);
     const steps8 = await b.ev('__allmylifeUndo.steps().past');

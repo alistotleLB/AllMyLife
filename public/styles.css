@@ -1406,53 +1406,116 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .update-auto { align-items: flex-start; margin: 10px 0 0; color: var(--text); }
 .update-auto input { margin-top: 2px; }
 .update-auto small { display: block; margin-top: 2px; font-size: 12px; color: var(--faint); }
-/* ───── Settings: one row per section, name on the left ───── */
-.modal-card.settings-card { width: min(620px, 100%); padding: 0; overflow: hidden; display: flex; }
-.settings { display: flex; flex-direction: column; width: 100%; max-height: calc(100vh - 32px); }
-.set-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 22px 26px 14px; border-bottom: 1px solid var(--border); }
-.modal-card .set-head h2 { margin: 0; }
-.set-status { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--ok); white-space: nowrap; }
+/* ───── Settings: the groups listed on the left, one group shown on the right ───── */
+.modal-card.settings-card { width: min(920px, 100%); height: min(664px, calc(100vh - 32px)); padding: 0; overflow: hidden; display: flex; }
+.settings { display: flex; flex-direction: column; width: 100%; height: 100%; }
+.set-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 63px; padding: 18px 24px 16px; border-bottom: 1px solid var(--border); }
+.modal-card .set-head h2 { margin: 0; font-size: 20px; }
+.set-status { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--ok); white-space: nowrap; transition: opacity 0.3s; }
 .set-status.wait { color: var(--muted); }
 .set-status.bad { color: var(--danger); }
-.set-body { overflow: auto; padding: 0 26px; }
-.set-row { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 16px; padding: 16px 0; border-top: 1px solid var(--border); }
-.set-row:first-child { border-top: 0; }
-.set-row > h3 { margin: 0; padding-top: 2px; font-size: 14px; font-weight: 600; color: var(--text); }
-.set-row .field { margin: 0 0 12px; }
-.set-row .field:last-child, .set-row .row2 .field { margin-bottom: 0; }
-.set-row .field > span { font-size: 13px; font-weight: 400; color: var(--muted); }
-.set-row .form-err { margin: 10px 0 0; font-size: 13px; }
-.set-row input.bad { border-color: var(--danger); }
+.set-status.gone { opacity: 0; }
+.set-shell { flex: 1; min-height: 0; display: grid; grid-template-columns: 268px minmax(0, 1fr); }
+
+/* The list of groups. A line under a name only when something there needs you. */
+.set-nav { display: flex; flex-direction: column; gap: 2px; padding: 12px 10px; background: var(--panel-2); border-right: 1px solid var(--border); overflow: auto; }
+.set-tabs { display: flex; flex-direction: column; gap: 2px; }
+.set-tab { display: grid; grid-template-columns: 20px 1fr; align-items: center; column-gap: 11px; width: 100%; min-height: 42px; padding: 9px 12px; border: 0; border-radius: 9px; background: none; color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.set-tab:hover { background: var(--hover); }
+.set-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.set-tab[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.set-tab svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.set-tab .set-flag { grid-column: 2; display: flex; align-items: center; gap: 6px; margin-top: 2px; font-size: 12px; font-weight: 600; }
+.set-tab .set-flag::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+.set-tab .set-flag[hidden] { display: none; }
+.set-flag.bad { color: var(--danger); }
+.set-flag.new { color: var(--accent); }
+.set-nav-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border); }
+/* Start over: quiet until you point at it (red means a problem everywhere else in Settings). */
+.set-tab.set-erase { color: var(--muted); min-height: 38px; }
+.set-tab.set-erase:hover, .set-tab.set-erase:focus-visible { color: var(--danger); background: color-mix(in srgb, var(--danger) 9%, transparent); }
+
+/* One group. */
+.set-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.set-pane { flex: 1; overflow: auto; padding: 24px 32px 28px; }
+.set-pane[hidden] { display: none; }
+.modal-card .set-pane > h3 { margin: 0 0 18px; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; color: var(--text); }
+.modal-card .set-pane > h3:has(+ .set-lede) { margin-bottom: 0; }
+.modal-card .set-pane > .set-lede { margin: 4px 0 20px; font-size: 14px; color: var(--muted); }
+.set-sub + .set-sub { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); }
+.modal-card .set-sub > h4 { margin: 0 0 10px; font-size: 14px; font-weight: 600; color: var(--text); }
+.set-sub .seg { margin-bottom: 0; }
+.set-pane .field { margin: 0 0 14px; }
+.set-pane .field > span { font-size: 13px; font-weight: 400; color: var(--muted); }
+.set-pane .row2 .field { margin-bottom: 0; }
+.set-pane .form-err { margin: 10px 0 0; font-size: 13px; }
+.set-pane input.bad { border-color: var(--danger); }
 .modal-card .set-line { margin: 0; font-size: 14px; color: var(--text); line-height: 1.45; }
 .modal-card .set-note { margin: 4px 0 0; font-size: 13px; color: var(--muted); line-height: 1.45; }
 .set-note a { color: var(--accent); font-weight: 600; }
-.modal-card .set-err { display: flex; gap: 6px; margin: 0; font-size: 14px; color: var(--danger); line-height: 1.45; }
 .set-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 18px; margin-top: 10px; }
 .set-acts .link-btn { margin: 0 -8px; }
 .set-acts .link-btn:disabled { color: var(--faint); cursor: default; background: none; }
 .set-note .link-btn.small { padding: 0 4px; margin: 0 -4px; font-size: 13px; }
-.set-auto { margin: 4px 0 0 -6px; }
-.set-path { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: text; }
-.set-bar { display: block; height: 6px; margin-top: 8px; }
-.set-ruler { display: block; width: 100%; height: auto; margin-top: 12px; overflow: visible; }
-.set-ruler .rl-all { stroke: var(--border); stroke-width: 2; stroke-dasharray: 3 4; }
-.set-ruler .rl-tick { stroke: var(--border); stroke-width: 1; }
-.set-ruler .rl-on { stroke: var(--accent); stroke-width: 3; stroke-linecap: round; }
-.set-ruler text { font: 12px var(--font); fill: var(--muted); }
-.set-ruler text.hid { fill: var(--faint); }
-.set-row .update-auto { margin: 12px 0 0; align-items: center; color: var(--text); }
-.set-row .update-auto input { margin-top: 0; }
-.set-danger { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.modal-card .set-danger .set-note { margin: 0; }
-.btn.danger-outline { color: var(--danger); border-color: var(--danger); background: transparent; flex: none; }
-.btn.danger-outline:hover { background: color-mix(in srgb, var(--danger) 10%, transparent); }
-.set-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 26px 20px; border-top: 1px solid var(--border); }
-.set-foot .link-btn { margin-left: -8px; }
-@media (max-width: 560px) {
+.set-bar { display: block; height: 6px; margin-top: 10px; }
+.set-pane .update-auto { margin: 0 0 4px; align-items: center; color: var(--text); }
+.set-pane .update-auto input { margin-top: 0; }
+
+/* Cards (Backup, Saved in, the app): icon and title on one row, everything else under the title.
+   A problem is the same card in red, with its fix as the only filled button. */
+.set-card { display: grid; grid-template-columns: 20px minmax(0, 1fr); column-gap: 12px; padding: 16px 18px; border: 1px solid var(--border); border-radius: 10px; margin-bottom: 16px; }
+.set-card > svg { width: 20px; height: 20px; fill: none; stroke: var(--muted); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; margin-top: 1px; }
+.set-card > div { min-width: 0; }
+.modal-card .set-card .set-card-t { margin: 0; font-size: 15px; font-weight: 600; color: var(--text); line-height: 1.4; }
+.modal-card .set-card p:not(.set-card-t):not(.set-note) { margin: 4px 0 0; font-size: 14px; color: var(--text); }
+.set-card .set-acts { gap: 8px; margin-top: 14px; }
+.set-card .set-acts .link-btn { margin: 0; }
+.set-card .set-acts > .link-btn:first-child { margin-left: -8px; }
+.set-card .btn.primary { min-width: 104px; }
+.set-card.bad { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 5%, var(--panel)); margin-bottom: 20px; }
+.set-card.bad > svg { stroke: var(--danger); }
+.modal-card .set-card.bad .set-card-t { color: var(--danger); }
+.set-ok { color: var(--ok); }
+.set-pathbox { margin-top: 10px; padding: 7px 10px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--border); font: 13px Consolas, "Cascadia Mono", monospace; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: text; }
+.modal-card .set-priv { display: flex; align-items: flex-start; gap: 9px; margin: 4px 0 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
+.set-priv svg { width: 18px; height: 18px; flex: none; margin-top: 1px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Year boxes: a pencil says "type a year here" while they're automatic. */
+.set-yr { position: relative; display: block; }
+.set-yr input { width: 100%; padding-right: 34px; }
+.set-yr input::placeholder { color: var(--muted); opacity: 1; }
+.set-yr svg { position: absolute; right: 10px; top: 50%; width: 16px; height: 16px; margin-top: -8px; fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.set-yr input:not(:placeholder-shown) + svg { display: none; }
+.set-yr-x { position: absolute; right: 4px; top: 50%; width: 26px; height: 26px; margin-top: -13px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: 18px/1 var(--font); cursor: pointer; }
+.set-yr-x:hover { background: var(--hover); color: var(--text); }
+.set-yr-x:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.set-yr-x[hidden] { display: none; }
+.set-pane .field > label { font-size: 13px; color: var(--muted); }
+
+/* Years shown: your own layers, shrunk, with the years and your age under them. */
+.set-preview { margin-top: 16px; min-height: 40px; }
+.set-preview svg { display: block; width: 100%; overflow: visible; }
+.set-preview text { font: 12px var(--font); fill: var(--muted); }
+.set-preview text.age { fill: var(--faint); }
+.set-preview text.hid { fill: var(--faint); opacity: 0.6; }
+.set-preview text.edge { fill: var(--accent); font-weight: 600; }
+.set-preview text.age.edge { font-weight: 400; }
+.set-preview .pv-axis, .set-preview .pv-tick { stroke: var(--grid-major); stroke-width: 1; }
+.set-preview .pv-grid { stroke: var(--grid); stroke-width: 1; }
+.set-preview .pv-cut { fill: var(--panel); opacity: 0.78; }
+.set-preview .pv-edge { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 3 3; }
+
+/* Search keys: Save and Remove as big as the box they belong to. */
+.set-pane .tk-part:first-of-type { border-top: 0; padding-top: 0; }
+.set-pane .set-privacy { margin-top: 14px; }
+
+.set-foot { display: flex; align-items: center; justify-content: flex-end; gap: 12px; padding: 12px 24px; border-top: 1px solid var(--border); }
+.set-foot .btn { min-width: 96px; }
+@media (max-width: 760px) {
+  .set-shell { grid-template-columns: 176px minmax(0, 1fr); }
+  .set-pane { padding: 20px 20px 24px; }
+  .set-tab { column-gap: 9px; padding: 8px 10px; }
   .set-head, .set-foot { padding-left: 18px; padding-right: 18px; }
-  .set-body { padding: 0 18px; }
-  .set-row { grid-template-columns: 1fr; gap: 10px; }
-  .set-danger { flex-direction: column; align-items: flex-start; }
 }
 .storage-box { border: 1px solid var(--border); background: var(--panel-2); border-radius: 10px; padding: 12px; margin: 4px 0 0; font-size: 14px; }
 .storage-title { font-weight: 600; margin: 0 0 6px; }

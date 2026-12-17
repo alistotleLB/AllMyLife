@@ -377,6 +377,7 @@ async function check({ shots = null } = {}) {
       await b.click('#menuBtn');
       await b.click('#menu [data-act="settings"]');
       await b.waitFor(`document.querySelector('[data-social-seg]')`, 3000).catch(() => { throw new Error('Settings has no Social media layers row'); });
+      await b.click('[data-set-tab="timeline"]');
       await b.click(`[data-social-seg] [data-v="${v}"]`);
     };
     await settings('shared');

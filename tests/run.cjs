@@ -659,7 +659,7 @@ async function desktop() {
   const shown = c.updateButton || {};
   for (const s of Object.keys(want)) expect(shown[s] === ['available', 'downloading', 'ready'].includes(s), `"Update available" button ${shown[s] ? 'shown' : 'hidden'} when "${s}"`);
   const st = c.settings || {};
-  expect(!st.hasX && st.heads && st.heads.join('|') === 'Profile|Timeline|Appearance|Social media layers|Search keys|Your files|Backup|Updates|Start over', `Settings rows: ${JSON.stringify(st.heads)}, × shown: ${st.hasX}`);
+  expect(!st.hasX && st.heads && st.heads.join('|') === 'You|Your timeline|Keeping your memories safe|Search keys|The app|Start over…', `Settings rows: ${JSON.stringify(st.heads)}, × shown: ${st.hasX}`);
   expect(/All changes saved/.test(st.status || ''), `Settings header: "${st.status}"`);
   expect(st.update && st.update.includes(`AllMyLife ${VERSION} is up to date`) && /Checked 5 minutes ago/.test(st.update) && /Check for updates/.test(st.update), `Settings, updates: "${st.update}"`);
   expect(/No backup yet/.test(st.backupBefore || '') && /Back up now/.test(st.backupBefore), `Settings, backup before: "${st.backupBefore}"`);
@@ -2538,6 +2538,46 @@ async function viewCheck() {
   });
 }
 
+// Settings: the groups on the left, one shown at a time. It opens on You, ↓ shows the next group,
+// the years preview redraws as you type, "All changes saved" shows and then fades, and it opens
+// again on the group last used. The birthday link on the timeline opens You.
+async function settingsFlow() {
+  await withDemo('settings', async (b) => {
+    const shown = () => b.ev(`(document.querySelector('#modal [role="tabpanel"]:not([hidden]) h3') || {}).textContent`);
+    const open = async () => {
+      await b.click('#menuBtn');
+      await b.click('#menu [data-act="settings"]');
+      await b.waitFor(`document.querySelector('#modal [data-set-tab]')`, 3000).catch(() => { throw new Error('Settings did not open'); });
+    };
+    await open();
+    const first = await b.ev(`({ shown: document.querySelector('#modal [role="tabpanel"]:not([hidden]) h3').textContent, tabs: [...document.querySelectorAll('#modal [data-set-tab]')].map((t) => t.dataset.setTab).join(), quiet: document.querySelector('[data-set-status]').classList.contains('gone'), flags: document.querySelectorAll('#modal .set-flag:not([hidden])').length })`);
+    expect(first.shown === 'You' && first.quiet && !first.flags, `Settings first opens: ${JSON.stringify(first)}`);
+    await b.click('[data-set-tab="you"]');
+    await b.key('ArrowDown');
+    expect((await shown()) === 'Your timeline' && (await b.ev(`document.activeElement.dataset.setTab`)) === 'timeline', `↓ in the list shows: ${await shown()}`);
+    await b.waitFor(`document.querySelector('[data-preview] svg')`, 2000).catch(() => { throw new Error('the years preview did not draw'); });
+    const pv = await b.ev(`(() => { const s = document.querySelector('[data-preview] svg'); return { label: s.getAttribute('aria-label'), marks: s.querySelectorAll('rect[fill], circle').length, ages: [...s.querySelectorAll('text.age')].map((t) => t.textContent).join('|'), cut: s.querySelectorAll('.pv-cut').length }; })()`);
+    expect(/^Your timeline shows \d{4} to today$/.test(pv.label) && pv.marks > 5 && /Age \d+/.test(pv.ages) && !pv.cut, `the years preview: ${JSON.stringify(pv)}`);
+    await b.click('[name="startYear"]');
+    await b.type('2008');
+    await b.waitFor(`document.querySelector('[data-preview] svg').getAttribute('aria-label') === 'Your timeline shows 2008 to today' && document.querySelectorAll('[data-preview] .pv-cut').length === 1`, 2000).catch(() => { throw new Error('typing a start year did not redraw the preview'); });
+    await b.waitFor(`__allmylifeUndo.data().settings.startYear === 2008`, 3000).catch(() => { throw new Error('the start year was not saved'); });
+    await b.waitFor(`!document.querySelector('[data-set-status]').classList.contains('gone') && /All changes saved/.test(document.querySelector('[data-set-status]').textContent)`, 2000).catch(() => { throw new Error('"All changes saved" did not show after a change'); });
+    await b.waitFor(`document.querySelector('[data-set-status]').classList.contains('gone')`, 5000).catch(() => { throw new Error('"All changes saved" did not fade'); });
+    await b.click('#modal .set-foot [type="submit"]');
+    await b.waitFor(`document.querySelector('#modal').hidden`, 2000);
+    await open();
+    expect((await shown()) === 'Your timeline', `Settings opened again on: ${await shown()}`);
+    await b.click('#modal .set-foot [type="submit"]');
+    await b.waitFor(`document.querySelector('#modal').hidden`, 2000);
+    await b.ev(`(__allmylifeUndo.change((d) => { d.settings.birth = ''; }, 'Birthday'), 1)`);
+    await b.waitFor(`document.querySelector('#axisWrap [data-act="settings"]')`, 2000).catch(() => { throw new Error('no birthday link without a birthday'); });
+    await b.click('#axisWrap [data-act="settings"]');
+    await b.waitFor(`!document.querySelector('#modal').hidden`, 2000).catch(() => { throw new Error('the birthday link did not open Settings'); });
+    expect((await shown()) === 'You', `the birthday link opened: ${await shown()}`);
+  });
+}
+
 // Tab and Shift+Tab stay inside an open dialog; Esc closes it.
 async function focusFlow() {
   await withDemo('focus', async (b) => {
@@ -3475,7 +3515,7 @@ async function scrubCheck() {
 }
 
 (async () => {
-  const checks = { syntax, server, tidy: tidyCheck, storage: storageCheck, missing, safety, undo: undoCheck, tour, flags, add: addFlow, memform: memFormCheck, dates: datesCheck, degree: degreeCheck, lanenames: laneNamesCheck, layermove: layerMoveCheck, card: cardCheck, drag: dragFlow, undokeys: undoKeys, unsaved: unsavedFlow, keyboard: keyboardFlow, view: viewCheck, focus: focusFlow, search: searchFlow, startover: startOverFlow, backup: backupCheck,
+  const checks = { syntax, server, tidy: tidyCheck, storage: storageCheck, missing, safety, undo: undoCheck, tour, flags, add: addFlow, memform: memFormCheck, dates: datesCheck, degree: degreeCheck, lanenames: laneNamesCheck, layermove: layerMoveCheck, card: cardCheck, drag: dragFlow, undokeys: undoKeys, unsaved: unsavedFlow, keyboard: keyboardFlow, view: viewCheck, focus: focusFlow, settings: settingsFlow, search: searchFlow, startover: startOverFlow, backup: backupCheck,
     // A 5 GB, 70,000-file backup (ZIP64): saved both ways, restored byte for byte, old backups still restore. Needs ~17 GB free.
     bigbackup: () => require('./big-backup.cjs').check(),
     // The Facebook import: reader, video serving and the engine. Each module also runs alone.
