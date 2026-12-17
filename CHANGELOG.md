@@ -2,6 +2,14 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. A fix-only release raises the last number, new features raise the middle one, and a big change, such as a new saved-file layout that older versions can't open, raises the first. 1.0.0 is the first Windows app published on GitHub.
 
+## 2.2.0 (17 December 2026)
+
+- Move layers: drag a layer's name up or down to change its place, or right-click it to delete it.
+- Move forms: drag a form by its title to see what's behind it.
+- Scrubbing: click anywhere outside the card to close it.
+- Movies, series, songs and games: a layer made for them now starts at the bottom, and their rows are simpler, without links to TMDB or RAWG.
+- General performance and stability improvements.
+
 ## 2.1.1 (17 December 2026)
 
 - Facebook import: a newer Facebook download no longer brings back posts you already imported.

@@ -172,7 +172,7 @@ async function app(api, shots) {
     d = await waitSaved((x) => x.events.some((e) => e.solo && (e.songs || []).length === 1 && e.start), 'a song on its own, dated');
     const song = d.events.find((e) => e.solo && e.songs);
     const order = d.layers.map((l) => l.holds || '').filter(Boolean).join(',');
-    expect(song.title === 'Paddington Bear' && d.layers.find((l) => l.id === song.layerId).name === 'Music' && order === 'movie,song', `the song saved as ${JSON.stringify(song)} with kind layers ${order}`);
+    expect(song.title === 'Paddington Bear' && d.layers.find((l) => l.id === song.layerId).name === 'Music' && order === 'movie,song' && d.layers[d.layers.length - 1].holds === 'song', `the song saved as ${JSON.stringify(song)} with kind layers ${order}`);
     await b.key('Escape');
     await sleep(200);
     expect(await b.ev(`!document.querySelector('#lanes [data-ev="${song.id}"] .song-badge')`), 'a song on its own has a music note on its mark');

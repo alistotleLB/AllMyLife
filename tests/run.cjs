@@ -1737,6 +1737,70 @@ async function laneNamesCheck() {
   }, { tweak });
 }
 
+// Layers: drag a name up or down to move the layer; right-click a name to delete it. The memory form
+// moves by its title bar and stays where it was put.
+async function layerMoveCheck() {
+  const { sleep } = require('./browser.cjs');
+  await withDemo('layermove', async (b) => {
+    const order = () => b.ev(`__allmylifeUndo.data().layers.filter((l) => !l.hidden).map((l) => l.id)`);
+    const label = (id) => b.ev(`(() => { const r = document.querySelector('#lanes [data-layer-label="${id}"] rect').getBoundingClientRect(); return { x: r.left + 40, y: r.top + r.height / 2, top: r.top, bottom: r.bottom }; })()`);
+    const o0 = await order();
+    expect(o0.length >= 3, `the demo has too few layers: ${o0.join()}`);
+    // 1. Drag the first layer's name to just above the third layer's lower half: it goes after the second... and third.
+    const a = await label(o0[0]);
+    const c = await label(o0[2]);
+    await b.drag({ x: a.x, y: a.y }, { x: a.x, y: c.bottom - 3 }, 16);
+    const o1 = await order();
+    expect(o1.slice(0, 3).join() === [o0[1], o0[2], o0[0]].join(), `dragging the first layer below the third gave ${o1.join()} (was ${o0.join()})`);
+    expect((await b.ev('__allmylifeUndo.labels()')).slice(-1)[0].startsWith('Move the “'), 'moving a layer is not one Undo step');
+    expect(await b.ev(`document.querySelector('#layerDrop').hidden && document.querySelector('#popover').hidden && !document.body.classList.contains('moving')`), 'after the layer drag, the drop line stayed or something opened');
+    if (SHOTS) {
+      // Mid-drag, for the screenshot: the line shows where it will go.
+      const f = await label(o1[0]);
+      const t = await label(o1[2]);
+      await b.ev(`(() => { const el = document.querySelector('#lanes [data-layer-label="${o1[0]}"]'); el.dispatchEvent(new PointerEvent('pointerdown', { clientX: ${f.x}, clientY: ${f.y}, button: 0, buttons: 1, pointerType: 'mouse', bubbles: true })); window.dispatchEvent(new PointerEvent('pointermove', { clientX: ${f.x}, clientY: ${t.bottom - 3}, buttons: 1, pointerType: 'mouse', bubbles: true })); return 1; })()`);
+      await b.shot(path.join(SHOTS, 'layer-drag.png'));
+      await b.ev(`(window.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true })), 1)`);
+      expect((await order()).join() === o1.join(), 'a cancelled layer drag moved the layer');
+    }
+    // 2. A plain click on the name still opens the layer's editor.
+    await b.click(await label(o1[0]));
+    expect(await b.ev(`!document.querySelector('#popover').hidden && /Edit layer/.test(document.querySelector('#popover h3').textContent)`), 'a click on a layer name no longer opens its editor');
+    await b.key('Escape');
+    // 3. Right-click a name: Delete this layer, after asking; Undo brings it back.
+    const gone = o1[0];
+    const g = await label(gone);
+    await b.ev(`(document.querySelector('#lanes [data-layer-label="${gone}"] rect').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: ${g.x}, clientY: ${g.y} })), 1)`);
+    const del = await b.ev(`(() => { const x = [...document.querySelectorAll('#ctxMenu button')].find((el) => el.textContent.trim() === 'Delete this layer'); return x ? x.getAttribute('data-ci') : null; })()`);
+    expect(del != null, 'right-clicking a layer name has no Delete this layer');
+    if (SHOTS) await b.shot(path.join(SHOTS, 'layer-menu.png'));
+    await b.click(`#ctxMenu [data-ci="${del}"]`);
+    await b.waitFor(`!document.querySelector('#modal').hidden && document.querySelector('#modal [data-yes]')`, 3000).catch(() => { throw new Error('Delete this layer did not ask first'); });
+    await b.click('#modal [data-yes]');
+    expect(!(await order()).includes(gone), 'Delete this layer did not delete it');
+    await b.key('z', { ctrl: true });
+    await b.waitFor(`__allmylifeUndo.data().layers.some((l) => l.id === '${gone}')`, 3000).catch(() => { throw new Error('Undo did not bring the deleted layer back'); });
+    // 4. The memory form moves by its title bar and stays put while you type.
+    await b.click('#addBtn');
+    await b.click('#ctxMenu [data-ci="0"]');
+    await b.waitFor(`document.querySelector('#popover form.ev-form')`, 4000).catch(() => { throw new Error('"Add" did not open the memory form'); });
+    await sleep(300);
+    const box = () => b.ev(`(() => { const r = document.querySelector('#popover').getBoundingClientRect(); return { x: r.left, y: r.top }; })()`);
+    const p0 = await box();
+    const h = await b.ev(`(() => { const r = document.querySelector('#popover .pop-head h3').getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
+    await b.drag(h, { x: h.x - 220, y: h.y + 70 }, 10);
+    const p1 = await box();
+    expect(Math.abs(p1.x - (p0.x - 220)) < 3 && Math.abs(p1.y - (p0.y + 70)) < 3, `the form moved to ${JSON.stringify(p1)}, not 220 left and 70 down from ${JSON.stringify(p0)}`);
+    await b.click('#popover .ev-form [name="title"]');
+    await b.type('Moved form');
+    await sleep(900);
+    const p2 = await box();
+    expect(Math.abs(p2.x - p1.x) < 1 && Math.abs(p2.y - p1.y) < 1, `the moved form jumped back while typing: ${JSON.stringify(p2)}`);
+    if (SHOTS) await b.shot(path.join(SHOTS, 'form-moved.png'));
+    await b.key('Escape');
+  });
+}
+
 // Every memory shows its own dates: in what the timeline says about each memory, and on its card.
 async function datesCheck() {
   await withDemo('dates', async (b) => {
@@ -3362,6 +3426,12 @@ async function scrubCheck() {
     expect((await st()).open && (await b.ev(`document.activeElement.id`)) === 'scrubKnob', '⋯ → Scrub through your life did not open it with the keyboard on the knob');
     await b.click('#scrubCard [data-scrub-close]');
     expect(!(await st()).open, '× did not close the scrubber');
+    // A press anywhere outside the card closes it too, and only closes it (no new memory form there).
+    await open('2013-03-20');
+    const outside = await b.ev(`(() => { const r = document.querySelector('#lanesWrap').getBoundingClientRect(); const c = document.querySelector('#scrubCard').getBoundingClientRect(); return { x: c.left > r.left + r.width / 2 ? r.left + 260 : r.right - 40, y: r.bottom - 12 }; })()`);
+    await b.click(outside);
+    expect(!(await st()).open, 'a click outside the scrub card did not close it');
+    expect(await b.ev(`document.querySelector('#popover').hidden`), 'the click that closed the scrubber also opened something');
 
     // 4. Opening the post opens its day in the day sheet.
     await open('2014-06-20');
@@ -3405,7 +3475,7 @@ async function scrubCheck() {
 }
 
 (async () => {
-  const checks = { syntax, server, tidy: tidyCheck, storage: storageCheck, missing, safety, undo: undoCheck, tour, flags, add: addFlow, memform: memFormCheck, dates: datesCheck, degree: degreeCheck, lanenames: laneNamesCheck, card: cardCheck, drag: dragFlow, undokeys: undoKeys, unsaved: unsavedFlow, keyboard: keyboardFlow, view: viewCheck, focus: focusFlow, search: searchFlow, startover: startOverFlow, backup: backupCheck,
+  const checks = { syntax, server, tidy: tidyCheck, storage: storageCheck, missing, safety, undo: undoCheck, tour, flags, add: addFlow, memform: memFormCheck, dates: datesCheck, degree: degreeCheck, lanenames: laneNamesCheck, layermove: layerMoveCheck, card: cardCheck, drag: dragFlow, undokeys: undoKeys, unsaved: unsavedFlow, keyboard: keyboardFlow, view: viewCheck, focus: focusFlow, search: searchFlow, startover: startOverFlow, backup: backupCheck,
     // A 5 GB, 70,000-file backup (ZIP64): saved both ways, restored byte for byte, old backups still restore. Needs ~17 GB free.
     bigbackup: () => require('./big-backup.cjs').check(),
     // The Facebook import: reader, video serving and the engine. Each module also runs alone.

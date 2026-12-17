@@ -116,7 +116,6 @@
   const synopsisOf = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, 1500) : '');
   const linkOf = (u) => (/^https:\/\/(?:www\.themoviedb\.org\/(?:movie|tv)\/\d{1,12}|rawg\.io\/games\/[a-z0-9-]{1,120})$/.test(str(u)) ? str(u) : '');
   const linkFor = (kind, id, slug) => (kind === 'movie' ? `https://www.themoviedb.org/movie/${id}` : kind === 'series' ? `https://www.themoviedb.org/tv/${id}` : slug ? `https://rawg.io/games/${slug}` : '');
-  const siteName = (t) => (t && t.kind === 'game' ? 'RAWG' : 'TMDB');
 
   // A search result (plus TMDB's details, when they came) as saved facts. A movie or series without its
   // details yet (`d` left out, or null) is marked `needsDetails`, so they are looked up later.
@@ -255,7 +254,7 @@
   }
   const waitText = (left) => `Searching a lot in a short time. Searching again in ${left} s…`;
 
-  const api = { search, details, keys, setKey, record, withDetails, byHand, sameTitle, clean, coverOf, backdropOf, linkOf, siteName, metaParts, platformsText, fmtLength, yearsText, failText, waitText, KINDS, _cache: cache };
+  const api = { search, details, keys, setKey, record, withDetails, byHand, sameTitle, clean, coverOf, backdropOf, linkOf, metaParts, platformsText, fmtLength, yearsText, failText, waitText, KINDS, _cache: cache };
   if (typeof window !== 'undefined') window.LLTitles = api;
   if (typeof module === 'object' && module.exports) module.exports = api; // the tests read it in Node too
 })();

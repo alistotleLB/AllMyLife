@@ -3645,6 +3645,7 @@
     pop.hidden = false;
     popDim.hidden = !/\bpop-card\b/.test(cls); // an open memory card dims and blurs what's behind it
     S.popAnchor = anchor || null;
+    S.popMoved = null;
     S.popOpenedAt = performance.now();
     S.popOnClose = onClose;
     positionPopover();
@@ -3657,6 +3658,18 @@
     const vw = innerWidth;
     const vh = innerHeight;
     const m = 12;
+    // Dragged by its title bar: it stays there (kept inside the window), whatever else changes.
+    if (S.popMoved) {
+      const ev = pop.classList.contains('pop-ev');
+      const top = clamp(S.popMoved.y, m, Math.max(m, vh - (ev ? Math.min(r.height, 300) : r.height) - m));
+      pop.style.left = `${clamp(S.popMoved.x, m, Math.max(m, vw - r.width - m))}px`;
+      pop.style.top = `${top}px`;
+      if (ev) {
+        pop.dataset.fitTop = String(top);
+        pop.style.maxHeight = `${Math.max(0, vh - top - m)}px`;
+      }
+      return;
+    }
     let x;
     let y;
     // The memory form keeps the top edge it opened with and grows (then scrolls) downward, so it never
@@ -3689,6 +3702,32 @@
     }
     pop.style.top = `${clamp(y, m, Math.max(m, vh - r.height - m))}px`;
   }
+  // Pressing on a form's title bar (not its buttons) and dragging moves the form.
+  pop.addEventListener('pointerdown', (e) => {
+    const head = e.button === 0 && e.target.closest('.pop-head');
+    if (!head || e.target.closest('button, a, input, select, textarea, label')) return;
+    e.preventDefault();
+    const r = pop.getBoundingClientRect();
+    const dx = e.clientX - r.left;
+    const dy = e.clientY - r.top;
+    const id = e.pointerId;
+    head.setPointerCapture(id);
+    document.body.classList.add('pop-moving');
+    const move = (ev) => {
+      S.popMoved = { x: ev.clientX - dx, y: ev.clientY - dy };
+      positionPopover();
+    };
+    const up = () => {
+      document.body.classList.remove('pop-moving');
+      head.removeEventListener('pointermove', move);
+      head.removeEventListener('pointerup', up);
+      head.removeEventListener('pointercancel', up);
+      if (head.hasPointerCapture(id)) head.releasePointerCapture(id);
+    };
+    head.addEventListener('pointermove', move);
+    head.addEventListener('pointerup', up);
+    head.addEventListener('pointercancel', up);
+  });
   function closePopover() {
     if (pop.hidden) return;
     const cb = S.popOnClose;
@@ -6963,13 +7002,11 @@
     const img = src && navigator.onLine !== false ? `<img alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${esc(src)}">` : '';
     return `<span class="t-cover ${size} k-${t.kind}${img ? '' : ' none'}">${KIND_ICON[t.kind] || KIND_ICON.movie}${img}</span>`;
   }
-  // One saved movie, series or game: cover, title, kind · years · who made it · length, and a link to its page.
-  function titleLine(t, { remove = null, size = 's', link: withLink = true } = {}) {
-    const link = withLink ? LLTitles.linkOf(t.link) : '';
-    const site = LLTitles.siteName(t);
+  // One saved movie, series or game: cover, title, kind · years · who made it · length (no link to TMDB
+  // or RAWG). `full: false` (the item form's pick): the short facts, as Your library shows them.
+  function titleLine(t, { remove = null, size = 's', full = true } = {}) {
     return `<div class="song-main title-main">${titleCover(t, size)}
-      <span class="song-txt"><b dir="auto" title="${esc(t.original ? `${t.title} (${t.original})` : t.title)}">${esc(t.title)}</b><span class="song-meta" dir="auto">${songMeta(withLink ? LLTitles.metaParts(t) : libMeta({ t }))}</span></span>
-      ${link ? `<a class="song-open" href="${esc(link)}" target="_blank" rel="noopener noreferrer" title="Open on ${site}">Open on ${site}</a>` : ''}
+      <span class="song-txt"><b dir="auto" title="${esc(t.original ? `${t.title} (${t.original})` : t.title)}">${esc(t.title)}</b><span class="song-meta" dir="auto">${songMeta(full ? LLTitles.metaParts(t) : libMeta({ t }))}</span></span>
       ${remove != null ? `<button type="button" class="x small" data-title-remove="${remove}" aria-label="Remove ${esc(t.title)}" title="Remove">×</button>` : ''}</div>`;
   }
   // The card's and day sheet's lines.
@@ -7173,7 +7210,7 @@
       // The one-kind form (a movie, series, song or game on its own): the pick alone, no link and no ×.
       const bare = !!only;
       listEl.innerHTML = songs.map((s, i) => `<li class="song">${songLine(s, { remove: bare ? null : i, kindWord: true, link: !bare })}</li>`).join('')
-        + titles.map((t, i) => `<li class="song">${titleLine(t, { remove: bare ? null : i, link: !bare })}</li>`).join('');
+        + titles.map((t, i) => `<li class="song">${titleLine(t, { remove: bare ? null : i, full: !bare })}</li>`).join('');
       listEl.hidden = !songs.length && !titles.length;
     }
     const songAdded = (rec) => so.songs().some((s) => LLSongs.sameSong(s, rec));
@@ -8464,16 +8501,13 @@
     }
     return null;
   }
-  // The kind's layer. With `make`, one is made when there's none: under the other kinds' layers, else
-  // under your own layers (imported layers stay last).
+  // The kind's layer. With `make`, one is made when there's none, at the bottom of every layer.
   function itemLayer(kind, make) {
     let l = S.data.layers.find((x) => x.holds === kind);
     if (l || !make) return l || null;
     const k = ITEM_KINDS[kind];
     l = { id: uid(), name: k.layer, icon: '', glyph: k.glyph, color: k.color, kind: 'moment', places: '', size: SIZE_DEFAULT, hidden: false, folded: false, locked: false, holds: kind };
-    const afterKinds = S.data.layers.reduce((at, x, i) => (x.holds ? i + 1 : at), -1);
-    const afterOwn = S.data.layers.reduce((at, x, i) => (x.from ? at : i + 1), 0);
-    S.data.layers.splice(afterKinds >= 0 ? afterKinds : afterOwn, 0, l);
+    S.data.layers.push(l);
     return l;
   }
   const itemCoverSrc = (it) => (it.kind === 'song' ? LLSongs.coverOf(it.rec.cover) : LLTitles.coverOf(it.rec.cover));
@@ -9665,6 +9699,7 @@
     items.push({ label: l.folded ? 'Unfold this layer' : 'Fold this layer', fn: () => toggleFold(l) });
     items.push({ label: l.locked ? 'Unlock this layer' : 'Lock this layer’s memories in place', fn: () => setLayerLock(l, !l.locked) });
     items.push({ label: 'Edit this layer', fn: () => openLayerEditor(l.id, anchor) });
+    items.push({ sep: true }, { label: 'Delete this layer', danger: true, fn: () => deleteLayer(l) });
     openCtx(items, anchor);
   }
   // Keyboard: Tab reaches each memory; Enter or Space opens it, the menu key (or Shift+F10) gives its right-click menu.
@@ -11336,6 +11371,21 @@
     }
   });
 
+  // Deletes a layer and the memories on it, once you say yes (Undo brings both back). From the layer
+  // editor's Delete layer, or a right-click on the layer.
+  async function deleteLayer(l) {
+    const count = S.data.events.filter((e) => e.layerId === l.id).length;
+    const ok = await confirmBox(
+      `Delete the “${l.name}” layer?`,
+      count ? `This also deletes the ${plural(count, 'memory', 'memories')} on it. You can undo right after.` : 'This layer has no memories on it.'
+    );
+    if (!ok || !layerById(l.id)) return;
+    S.data.layers = S.data.layers.filter((x) => x.id !== l.id);
+    S.data.events = S.data.events.filter((e) => e.layerId !== l.id);
+    commit(`Delete the “${l.name}” layer`);
+    toast(`Deleted the “${l.name}” layer`, { label: 'Undo', fn: undo });
+  }
+
   function toggleFold(l) {
     if (!l) return;
     l.folded = !l.folded;
@@ -11508,16 +11558,7 @@
         return;
       }
       apply();
-      const ok = await confirmBox(
-        `Delete the “${target.name}” layer?`,
-        count ? `This also deletes the ${plural(count, 'memory', 'memories')} on it. You can undo right after.` : 'This layer has no memories on it.'
-      );
-      if (!ok) return;
-      const gone = target;
-      S.data.layers = S.data.layers.filter((x) => x.id !== gone.id);
-      S.data.events = S.data.events.filter((e) => e.layerId !== gone.id);
-      commit(`Delete the “${gone.name}” layer`);
-      toast(`Deleted the “${gone.name}” layer`, { label: 'Undo', fn: undo });
+      deleteLayer(target);
     });
     form.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -13016,6 +13057,10 @@
         closePopover();
         S.popJustClosed = true;
       }
+      if (SC.open && !SC.drag && !scrubEl.contains(e.target) && !axisWrap.contains(e.target) && !e.target.closest('.modal, .menu-wrap, #ctxMenu, #toast')) {
+        closeScrub({ restoreFocus: false });
+        S.popJustClosed = true; // the press only closes it, as it does for a card
+      }
       if (!menu.hidden && !e.target.closest('.menu-wrap')) menu.hidden = true;
       if (!ctxEl.hidden && !ctxEl.contains(e.target)) hideCtx();
       if (!searchResults.hidden && !e.target.closest('.search')) searchResults.hidden = true;
@@ -13049,6 +13094,7 @@
     // pressing on the end of a bar changes when it starts or ends. Fingers still scroll the timeline.
     const evEl = e.pointerType !== 'touch' && e.currentTarget === lanesWrap ? e.target.closest('[data-ev]') : null;
     const edgeEl = evEl && e.target.closest('[data-edge]');
+    const lblEl = !evEl && e.pointerType !== 'touch' && e.currentTarget === lanesWrap && !e.target.closest('[data-hide], [data-fold]') ? e.target.closest('[data-layer-label]') : null;
     drag = {
       x: e.clientX,
       y: e.clientY,
@@ -13062,8 +13108,10 @@
       src: e.currentTarget,
       ev: evEl ? evEl.dataset.ev : null,
       edge: edgeEl ? edgeEl.dataset.edge : null,
+      layer: lblEl ? lblEl.dataset.layerLabel : null,
       mode: null,
     };
+    if (lblEl) e.preventDefault();
     // Shift + drag on an empty spot draws a box that picks every memory it touches.
     if (!evEl && e.shiftKey && e.currentTarget === lanesWrap && localX(e) >= S.layout.g) drag.box = true;
     if (evEl || drag.box) e.preventDefault(); // no text selection while dragging
@@ -13297,6 +13345,57 @@
         : `“${name}” is now ${whenText(ev)}`;
     toast(msg, { label: 'Undo', fn: undo });
   }
+  // ── Moving a layer: drag its name up or down; a line shows where it will go.
+  const layerDrop = $('#layerDrop');
+  // The gap the pointer is nearest: 0 = above the first layer shown, lanes.length = below the last.
+  function layerSlotAt(cy) {
+    const lanes = S.layout.lanes;
+    const y = cy - lanesSvg.getBoundingClientRect().top;
+    let k = lanes.findIndex((ln) => y < ln.y + ln.h / 2);
+    if (k < 0) k = lanes.length;
+    return k;
+  }
+  function updateLayerDrag(d) {
+    const lanes = S.layout.lanes;
+    const box = lanesWrap.getBoundingClientRect();
+    if (d.cy < box.top + 24) lanesWrap.scrollTop -= 12;
+    else if (d.cy > box.bottom - 24) lanesWrap.scrollTop += 12;
+    const k = layerSlotAt(d.cy);
+    d.slot = k;
+    const i = lanes.findIndex((ln) => ln.layer.id === d.layer);
+    const same = k === i || k === i + 1;
+    const svgTop = lanesSvg.getBoundingClientRect().top;
+    const yy = k < lanes.length ? lanes[k].y : lanes[lanes.length - 1].y + lanes[lanes.length - 1].h;
+    const y = clamp(svgTop + yy, box.top, box.bottom);
+    Object.assign(layerDrop.style, { left: `${box.left}px`, width: `${lanesWrap.clientWidth}px`, top: `${Math.round(y) - 1}px` });
+    layerDrop.hidden = same;
+    const l = layerById(d.layer);
+    tip.innerHTML = `<b>${esc(l ? l.name : '')}</b><span>${same ? 'Drag up or down to move this layer' : 'Let go to move it here'}</span>`;
+    tip.dataset.id = '';
+    tip.hidden = false;
+    tip.style.left = `${clamp(d.cx + 16, 8, innerWidth - tip.offsetWidth - 8)}px`;
+    tip.style.top = `${clamp(d.cy + 18, 8, innerHeight - tip.offsetHeight - 8)}px`;
+  }
+  function endLayerDrag(d, cancel) {
+    layerDrop.hidden = true;
+    document.body.classList.remove('moving');
+    const lbl = lanesSvg.querySelector(`[data-layer-label="${CSS.escape(d.layer)}"]`);
+    if (lbl) lbl.classList.remove('lifted');
+    hideTooltip();
+    if (cancel || d.slot == null || !S.layout) return;
+    const lanes = S.layout.lanes;
+    const l = layerById(d.layer);
+    const i = lanes.findIndex((ln) => ln.layer.id === d.layer);
+    if (!l || i < 0 || d.slot === i || d.slot === i + 1) return;
+    const before = d.slot < lanes.length ? lanes[d.slot].layer : null;
+    const after = before ? null : lanes[lanes.length - 1].layer;
+    const arr = S.data.layers.filter((x) => x !== l);
+    const at = before ? arr.indexOf(before) : arr.indexOf(after) + 1;
+    arr.splice(at, 0, l);
+    S.data.layers = arr;
+    commit(`Move the “${l.name}” layer`);
+  }
+
   lanesWrap.addEventListener('pointerdown', onDragStart);
   axisWrap.addEventListener('pointerdown', onDragStart);
   chaptersWrap.addEventListener('pointerdown', onDragStart);
@@ -13356,6 +13455,19 @@
       updateSelBox();
       return;
     }
+    if (drag.layer) {
+      drag.cx = e.clientX;
+      drag.cy = e.clientY;
+      if (!drag.layerMoving) {
+        if (Math.hypot(dx, dy) <= 4) return;
+        drag.layerMoving = true;
+        document.body.classList.add('moving');
+        const lbl = lanesSvg.querySelector(`[data-layer-label="${CSS.escape(drag.layer)}"]`);
+        if (lbl) lbl.classList.add('lifted');
+      }
+      updateLayerDrag(drag);
+      return;
+    }
     if (drag.ev) {
       drag.cx = e.clientX;
       drag.cy = e.clientY;
@@ -13407,6 +13519,10 @@
     const d = drag;
     drag = null;
     document.body.classList.remove('panning');
+    if (d.layerMoving) {
+      endLayerDrag(d, false);
+      return;
+    }
     if (d.box) {
       if (d.moved) endSelBox(d);
       return;
@@ -13429,6 +13545,7 @@
       hideTooltip();
     }
     if (drag && drag.mode) endEvDrag(true);
+    if (drag && drag.layerMoving) endLayerDrag(drag, true);
     endScrubDrag();
     drag = null;
     ovDrag = null;

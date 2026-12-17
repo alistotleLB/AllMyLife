@@ -453,7 +453,7 @@ async function app(api, shots) {
     // 8. The card lists them; search finds the memory by a movie.
     await b.click(`#lanes [data-ev="${target.id}"] .shape`);
     await b.waitFor(`document.querySelector('#popover .card-titles')`, 3000).catch(() => { throw new Error('the card does not list the movies, series and games'); });
-    expect(await b.ev(`document.querySelectorAll('#popover .card-titles li').length === 3 && /Open on TMDB/.test(document.querySelector('#popover .card-titles').textContent) && /Open on RAWG/.test(document.querySelector('#popover .card-titles').textContent)`), 'the card lines are wrong');
+    expect(await b.ev(`document.querySelectorAll('#popover .card-titles li').length === 3 && !/Open on TMDB/.test(document.querySelector('#popover .card-titles').textContent) && !/Open on RAWG/.test(document.querySelector('#popover .card-titles').textContent)`), 'the card lines are wrong');
     if (shots) {
       await b.ev(`(() => { const st = document.querySelector('#popover .card-stage'); st.scrollTop = st.scrollHeight; return 1; })()`);
       await sleep(400);
