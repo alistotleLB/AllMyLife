@@ -2,6 +2,11 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. A fix-only release raises the last number, new features raise the middle one, and a big change, such as a new saved-file layout that older versions can't open, raises the first. 1.0.0 is the first Windows app published on GitHub.
 
+## 2.6.0 (17 December 2026)
+
+- Memories on the map: pick a place on Your map to see its memories as photo cards along the years you were there, then show them on the timeline.
+- General performance and stability improvements.
+
 ## 2.5.0 (17 December 2026)
 
 - Settings, reorganised: You, Your timeline, Keeping your memories safe, Search keys and The app each have their own page, listed on the left.

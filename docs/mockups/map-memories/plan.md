@@ -9,4 +9,11 @@ Ali asked for the map to show the memories from the selected location. Today a p
 Mockup slips not to copy: A draws the Lisbon pin twice; B shades city districts (the app only has country shapes; pins and town names would do) and folds 2024 into "13 more"; all three added a world inset Codex invented (not in the brief, optional).
 
 ## Ali's choice
-(pending)
+**C, "Film strip"** (17 Dec 2026). Built on branch `map-memories` as:
+
+- **Layout:** the map full width on top; a drawer of fixed height docked under it, so the map never jumps. No side list.
+- **Drawer, no place picked:** "23 places" and the places as chips (flag, name, count), so the old list and its keyboard way in stay, plus the "N memories have no place yet" hint. No places: says how to add one.
+- **Drawer, a place picked:** flag, name, "20 memories · 2018 to today", "Show on the timeline" (closes the map and highlights that place's memories with the usual filter bar: Play these, Show them all, ×) and "All places" (back). A year axis: a tick per moment, a thin bar per period, in the memory's colour; under it a scrolling row of cards in date order (cover photo 16:10 or a tile tinted in the layer colour with its icon; title, two lines; layer dot, date, photo count). ‹ › page the row.
+- **Signature + live response:** the axis carries a soft band marking the years of the cards in view; scrolling the strip slides it, and a click on the axis scrolls the strip to that date. Hover or focus a card and its mark lights up.
+- **On the map:** the selected pin gets a callout with up to three fanned cover photos and "Lisbon · 20" (just the label when there are no photos), kept in place while you pan and zoom.
+- A card click opens the memory on the timeline, as before. "See on map" from a memory picks its place and scrolls to its card. Picking a place for a memory has no drawer. The world inset Codex added is left out.

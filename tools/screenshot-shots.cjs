@@ -82,7 +82,7 @@ const slowUploads = `(() => { const f0 = window.fetch; let n = 0; window.fetch =
 module.exports = [
   { name: '01-whole-life', steps: async (t) => t.key('f') },
   { name: '02-memory-card', steps: async (t) => { await t.key('f'); await t.click(ev('e65'), { wait: 900 }); } },
-  { name: '03-your-map', steps: async (t) => menu(t, 'map'), settle: 1500 },
+  { name: '03-your-map', steps: async (t) => { await menu(t, 'map'); await t.click('.md-place[title^="Lisbon"]', { wait: 900 }); }, settle: 1500 },
   { name: '04-life-in-numbers', steps: async (t) => menu(t, 'stats') },
   { name: '05-snapshot', steps: async (t) => t.click('#snapBtn', { wait: 1800 }) },
   { name: '06-dark-mode', dark: true, steps: async (t) => t.key('f') },
