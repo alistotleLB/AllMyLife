@@ -3430,6 +3430,13 @@ async function mapCheck() {
     const places = await b.ev(`(() => { const d = document.querySelector('.map-drawer'); return { cls: d.className, h: d.querySelector('h3').textContent, chips: [...d.querySelectorAll('.md-place')].map((c) => c.querySelector('span').textContent + '|' + c.querySelector('small').textContent), pins: document.querySelectorAll('.m-pin').length, side: !!document.querySelector('.map-side'), callout: document.querySelector('.map-callout').hidden }; })()`);
     expect(places.cls.includes('is-places') && /^\d+ places$/.test(places.h) && places.chips.length === places.pins && !places.side && places.callout, `the map should open on the places: ${JSON.stringify(places)}`);
     expect(places.chips[0] === 'Lisbon|20', `the first place chip should be "Lisbon 20" (a short name, biggest first), not ${places.chips[0]}`);
+    // A real mouse click on a pin picks its place (the map holds the pointer while it's down).
+    const london = await b.ev(`document.querySelectorAll('.md-place[data-key]')[1].dataset.key`);
+    await b.click(`.m-pin[data-pin="${london}"] .m-dot`);
+    await browser.sleep(300);
+    const byPin = await b.ev(`({ cls: document.querySelector('.map-drawer').className, h: document.querySelector('.md-head h3').textContent.trim() })`);
+    expect(/is-place\b/.test(byPin.cls) && byPin.h === 'London', `clicking the London pin did not show its memories: ${JSON.stringify(byPin)}`);
+    await b.click('[data-back]');
     // 2. Pick Lisbon: its memories as cards in date order, a mark per dated memory, the callout on the pin.
     await b.click('.md-place[data-key]');
     await browser.sleep(400);

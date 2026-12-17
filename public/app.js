@@ -4990,7 +4990,9 @@
     svg.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
       const [, , s] = svgPoint(e);
-      pan = { x: e.clientX, y: e.clientY, v: { ...view }, s, moved: false };
+      // The pin under the pointer is noted now: with the pointer captured, the release is the map's.
+      const down = e.target.closest('[data-pin]');
+      pan = { x: e.clientX, y: e.clientY, v: { ...view }, s, moved: false, pin: down ? down.dataset.pin : null };
       svg.setPointerCapture(e.pointerId);
     });
     svg.addEventListener('pointermove', (e) => {
@@ -5022,9 +5024,8 @@
       pan = null;
       svg.classList.remove('panning');
       if (!p || p.moved) return;
-      const pin = e.target.closest('[data-pin]');
       if (!picking) {
-        if (pin) selectGroup(pin.dataset.pin, false);
+        if (p.pin) selectGroup(p.pin, false);
         return;
       }
       const [X, Y] = svgPoint(e);
