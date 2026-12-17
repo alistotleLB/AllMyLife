@@ -87,9 +87,10 @@ function timelineInfo(dir, name = 'allmylife.json') {
         else photos++;
       }
     } catch {}
-    return { memories: Array.isArray(d.events) ? d.events.length : 0, updatedAt: d.updatedAt || null, photos, videos, readable: true };
+    // People count too: since 2.3.0 someone can be added with no memories.
+    return { memories: Array.isArray(d.events) ? d.events.length : 0, people: Array.isArray(d.people) ? d.people.length : 0, updatedAt: d.updatedAt || null, photos, videos, readable: true };
   } catch {
-    return { memories: 0, updatedAt: null, photos: 0, videos: 0, readable: false };
+    return { memories: 0, people: 0, updatedAt: null, photos: 0, videos: 0, readable: false };
   }
 }
 
@@ -244,7 +245,7 @@ function listFilesFollowing(dir, base = dir, depth = 0) {
 async function copyFromLifeLine(from, to, { onProgress = () => {}, free = freeSpace } = {}) {
   if (samePath(from, to) || inside(to, from) || inside(from, to)) throw new Error('LifeLine and AllMyLife use the same folder');
   const mine = timelineInfo(to);
-  if (mine && (mine.memories > 0 || !mine.readable)) throw new Error('AllMyLife already has a timeline');
+  if (mine && (mine.memories > 0 || mine.people > 0 || !mine.readable)) throw new Error('AllMyLife already has a timeline');
   JSON.parse(await fsp.readFile(path.join(from, 'lifeline.json'), 'utf8')); // the source must be readable
   const rename = (f) => (/^lifeline\.json$/i.test(f) ? 'allmylife.json' : f.replace(/^(backups[\\/])lifeline-(\d{4}-\d{2}-\d{2}\.json)$/i, '$1allmylife-$2'));
   const files = listFilesFollowing(from)

@@ -209,8 +209,9 @@ function askPageToSave() {
   return Promise.race([ask, timeout]);
 }
 
+// Web links, and a person's email address (2.3.0), which opens the mail app.
 function openOutside(url) {
-  if (!/^https?:\/\//i.test(url)) return;
+  if (!/^https?:\/\//i.test(url) && !/^mailto:[^\s/?#]+@[^\s/?#]+$/i.test(url)) return;
   opened.push(url);
   if (TEST_REPORT) return;
   shell.openExternal(url);
@@ -454,7 +455,7 @@ function lifelineState() {
   if (done) return done.welcomed ? null : { step: 'welcome', memories: done.memories || 0, photos: done.photos || 0, videos: done.videos || 0 };
   if (folderMissing) return null;
   const mine = storage.timelineInfo(folder.dataDir);
-  if (mine && (mine.memories > 0 || !mine.readable)) return null; // AllMyLife has a timeline of its own
+  if (mine && (mine.memories > 0 || mine.people > 0 || !mine.readable)) return null; // AllMyLife has a timeline of its own (people count since 2.3.0)
   const src = LIFELINE_USER_DATA && storage.lifelineFolder(LIFELINE_USER_DATA);
   if (!src) return null;
   if (src.missing) return { step: 'missing', dir: src.dir };

@@ -726,7 +726,7 @@ body.resizing, body.resizing * { cursor: row-resize !important; user-select: non
 .field { display: flex; flex-direction: column; gap: 5px; margin: 0 0 11px; }
 .field > span { font-size: 12px; font-weight: 600; color: var(--muted); }
 .field em { font-style: normal; font-weight: 400; color: var(--faint); }
-input[type="text"], input[type="number"], input[type="search"], input:not([type]), select, textarea {
+input[type="text"], input[type="number"], input[type="search"], input[type="tel"], input[type="email"], input:not([type]), select, textarea {
   border: 1px solid var(--border);
   background: var(--input);
   border-radius: 8px;
@@ -2833,3 +2833,128 @@ body.scrubbing, body.scrubbing * { cursor: col-resize !important; user-select: n
 .lib-dragging .lib-row { cursor: grabbing; }
 #lanes .lib-drop .shape { stroke: var(--accent); stroke-width: 3; }
 .ml-mem.lib-own span { font-weight: 600; }
+
+/* ═══════════════════════════════════════════════════════════ People (2.3.0)
+   Everyone, and each person's profile, in the day sheet's slot (Direction C2, docs/mockups/people-profile/):
+   a photo header with a dark fade, the day sheet's paper and serif for "Your story together". */
+.day-sheet.ppl-panel { width: clamp(420px, 42%, 640px); }
+@media (max-width: 1000px) { .day-sheet.ppl-panel { width: 46%; min-width: 0; } }
+@media (max-width: 720px) { .day-sheet.ppl-panel { width: auto; } }
+.pp-head h2 { flex: 1; }
+.pp-count { font-family: var(--font); font-size: 14px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pp-tools { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.pp-tools[hidden], .pp-addrow[hidden] { display: none; }
+.pp-tools .lib-find { flex: 1; min-width: 0; }
+.pp-tools .btn { height: 34px; padding: 0 12px 0 10px; font-size: 13px; gap: 5px; white-space: nowrap; }
+.pp-addrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.pp-addrow input { flex: 1; min-width: 0; height: 34px; }
+.pp-addrow .btn { height: 34px; font-size: 13px; }
+.pp-addrow .form-err { flex-basis: 100%; margin: 0; }
+.pp-group h3 small { font-size: 12px; }
+.pp-group ul { list-style: none; margin: 0; padding: 0; }
+.pp-row { width: 100%; display: flex; align-items: center; gap: 10px; padding: 6px 8px; margin-left: -8px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.pp-row:hover { background: var(--hover); }
+.pp-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pp-av { flex: none; width: 32px; height: 32px; border-radius: 50%; display: inline-grid; place-items: center; overflow: hidden; color: #fff; font-size: 12px; font-weight: 700; letter-spacing: 0.02em; }
+.pp-av img { width: 100%; height: 100%; object-fit: cover; }
+.pp-av.big { width: 64px; height: 64px; font-size: 20px; }
+.pp-name { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-n { flex: none; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pp-n.none { color: var(--faint); }
+.pp-none { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.pp-none p { margin: 0; }
+.pp-none .btn { gap: 5px; }
+
+/* A profile: a thin bar, then the photo header and the page, which scroll together. */
+.pp-bar { flex: none; display: flex; align-items: center; gap: 6px; padding: 8px 12px 8px 14px; border-bottom: 1px solid var(--grid-major); }
+.pp-bar .sp { flex: 1; }
+.pp-back { display: inline-flex; align-items: center; gap: 4px; font-size: 14px; font-weight: 600; color: var(--text); padding: 4px 8px 4px 4px; margin: 0; }
+.pp-back svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.pp-bar .btn.small { gap: 5px; font-size: 13px; }
+.pp-bar .btn svg { width: 14px; height: 14px; }
+.pp-page.ds-page { padding: 0 0 48px; }
+.pp-page.lib-page { padding: 6px 22px 48px; }
+.pp-page:focus-visible { outline: none; } /* only a landing spot for the keyboard: the photo would cut an outline in half */
+.pp-hero { position: relative; height: 340px; overflow: hidden; background: var(--paper); color: var(--text); }
+/* The header photo (or a soft blur of the profile picture) melts slowly into the page (Ali, 17 Dec 2026). */
+.pp-cover { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; display: block; }
+.pp-cover.blur { filter: blur(24px) saturate(1.15); transform: scale(1.25); }
+.pp-hero.blurred { height: 240px; } /* a blur of the profile picture says nothing more: less of it */
+.pp-hero::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to bottom, color-mix(in srgb, var(--paper) 0%, transparent) 16%, color-mix(in srgb, var(--paper) 30%, transparent) 40%, color-mix(in srgb, var(--paper) 68%, transparent) 64%, color-mix(in srgb, var(--paper) 92%, transparent) 84%, var(--paper) 100%); pointer-events: none; }
+/* No photo at all: a tint of the person's colour fading into the page; it grows with a long name. */
+.pp-hero.no-photo { height: auto; min-height: 190px; display: flex; flex-direction: column; justify-content: flex-end; padding: 18px 22px 12px; background: linear-gradient(to bottom, color-mix(in srgb, var(--pc) 30%, var(--paper)) 0%, var(--paper) 100%); }
+.pp-hero.no-photo::after { display: none; }
+.pp-hero.no-photo .pp-hero-txt { position: relative; left: auto; right: auto; bottom: auto; }
+.pp-hero-txt { position: absolute; left: 22px; right: 22px; bottom: 12px; z-index: 1; display: flex; align-items: flex-end; gap: 16px; }
+.pp-id { flex: 1; min-width: 0; padding-bottom: 2px; text-shadow: 0 0 10px var(--paper), 0 0 3px var(--paper); }
+.pp-id h2 { margin: 0; font-size: 30px; font-weight: 700; line-height: 1.15; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.pp-id p { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 0; margin: 4px 0 0; font-size: 15px; line-height: 1.4; }
+/* The round profile picture, or a spot for one: their initials on their colour, with a + to add a picture. */
+.pp-spot { position: relative; flex: none; width: 96px; height: 96px; padding: 0; border: 3px solid var(--paper); border-radius: 50%; background: linear-gradient(rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0.2)), var(--pc); color: #fff; font: 700 32px/1 var(--font); letter-spacing: 0.02em; display: grid; place-items: center; cursor: pointer; box-shadow: 0 2px 12px rgba(0, 0, 0, 0.18); }
+.pp-spot img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; }
+.pp-spot-add { position: absolute; right: -2px; bottom: -2px; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: #fff; border: 3px solid var(--paper); }
+.pp-spot-add svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+.pp-spot:hover { box-shadow: 0 0 0 3px var(--accent), 0 2px 12px rgba(0, 0, 0, 0.18); }
+.pp-spot:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.pp-sep { margin: 0 8px; opacity: 0.8; }
+.pp-flag { display: inline-flex; align-items: center; gap: 6px; }
+.pp-flag .flag-ico { width: 21px; height: 14px; border-radius: 2px; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35); }
+.pp-body { padding: 4px 22px 0; }
+.pp-facts { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 8px 12px; margin: 14px 0 0; padding-bottom: 14px; border-bottom: 1px solid var(--grid-major); }
+.pp-facts dt { font-size: 13px; color: var(--muted); padding-top: 2px; }
+.pp-facts dd { margin: 0; display: flex; align-items: flex-start; gap: 6px; font-size: 15px; line-height: 1.45; min-width: 0; overflow-wrap: anywhere; }
+.pp-facts a { color: var(--accent); }
+.pp-notes { white-space: pre-line; }
+.pp-copy { flex: none; width: 26px; height: 26px; margin-top: -2px; display: grid; place-items: center; border: 0; border-radius: 7px; background: transparent; color: var(--muted); cursor: pointer; }
+.pp-copy svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
+.pp-copy:hover { background: var(--hover); color: var(--text); }
+.pp-copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pp-chips { margin: 14px 0 0; }
+
+/* "Your story together": the year once in the margin, a line with a dot per memory in its layer's colour. */
+.pp-story-h { margin: 20px 0 8px; font-family: var(--serif-head); font-size: 22px; font-weight: 700; line-height: 1.2; }
+.pp-story-h small { font-family: var(--serif); font-size: 17px; font-weight: 400; color: var(--muted); }
+.pp-none-yet { margin: 6px 0 0; font-size: 14px; line-height: 1.5; color: var(--muted); }
+.pp-story { list-style: none; margin: 0; padding: 0; position: relative; }
+.pp-ev { position: relative; display: grid; grid-template-columns: 46px 20px minmax(0, 1fr); padding: 3px 0; border-radius: 8px; }
+.pp-ev::before { content: ""; position: absolute; left: 55px; top: 0; bottom: 0; width: 2px; background: var(--grid-major); }
+.pp-ev:first-child::before { top: 14px; }
+.pp-ev:last-child::before { bottom: calc(100% - 14px); }
+.pp-ev:hover { background: var(--hover); }
+.pp-y { padding-top: 4px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pp-dot { position: relative; z-index: 1; width: 11px; height: 11px; margin: 8px 0 0 5px; border-radius: 50%; background: var(--faint); box-shadow: 0 0 0 3px var(--paper); }
+.pp-ev-main { min-width: 0; padding: 0 6px 6px 4px; }
+.pp-ev-top { width: 100%; display: flex; align-items: baseline; gap: 10px; padding: 3px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+button.pp-ev-top { cursor: pointer; }
+button.pp-ev-top:hover b { text-decoration: underline; text-decoration-color: var(--grid-major); text-underline-offset: 3px; }
+button.pp-ev-top:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.pp-ev-top b { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.pp-ev-top small { flex: none; font-size: 13px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pp-how p { margin: 2px 0 6px; font-family: var(--serif); font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; white-space: pre-line; }
+.pp-photos { display: flex; align-items: center; gap: 6px; margin: 4px 0 6px; }
+.pp-photos button { width: 72px; height: 72px; padding: 0; border: 0; border-radius: 8px; overflow: hidden; background: var(--grid); cursor: pointer; }
+.pp-photos img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pp-more { min-width: 38px; height: 28px; padding: 0 8px; display: grid; place-items: center; border: 1px solid var(--border); border-radius: 999px; font-size: 13px; font-weight: 600; color: var(--muted); }
+
+/* Editing a profile. */
+.pp-form { padding: 14px 22px 48px !important; }
+.pp-form-h { margin: 0 0 14px; font-family: var(--serif-head); font-size: 22px; font-weight: 700; line-height: 1.2; }
+.pp-form .field > span { font-size: 13px; }
+.pp-form textarea[data-grow] { min-height: 0; resize: none; overflow-y: auto; max-height: calc(10 * 1.45em + 16px); }
+.pp-two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+@media (max-width: 1000px) { .pp-two { grid-template-columns: 1fr; } }
+.pp-photo-edit { display: flex; align-items: center; gap: 10px; min-height: 64px; }
+.pp-photo-edit .btn.small { font-size: 13px; }
+.pp-ph-add { width: 96px; height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border: 1px dashed var(--border); border-radius: 10px; background: transparent; color: var(--text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.pp-ph-add svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.pp-ph-add:hover { background: var(--hover); border-color: var(--grid-major); }
+.pp-ph-add.round { width: 64px; border-radius: 50%; }
+.pp-cover-prev { flex: none; width: 112px; height: 64px; border-radius: 10px; overflow: hidden; background: var(--hover); }
+.pp-cover-prev img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pp-cover-hint { margin: 6px 0 0; padding: 0; }
+.pp-ph-add:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pp-photo-busy { font-size: 13px; color: var(--muted); }
+.pp-form-end { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.pp-form-end .sp { flex: 1; }
+.pp-form .hint { margin: 10px 0 0; }
+@media (max-height: 760px) { .pp-hero { height: 250px; } .pp-hero.blurred { height: 200px; } .pp-hero.no-photo { min-height: 150px; } .pp-spot { width: 76px; height: 76px; font-size: 26px; } }

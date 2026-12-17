@@ -155,7 +155,8 @@
   const strOf = (v) => (typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : '');
   const numOf = (v) => (typeof v === 'number' ? v : typeof v === 'string' ? Number(v) : NaN);
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-  const initials = (name) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => Array.from(w)[0].toUpperCase()).join('');
+  // Letters and digits only: "Mum (Ngozi)" is MN, not M( (2.3.0).
+  const initials = (name) => (name.match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}'’-]*/gu) || [name.trim() || '?']).slice(0, 2).map((w) => Array.from(w)[0].toUpperCase()).join('');
   // Each person gets a steady color from their name.
   function personColor(p) {
     let h = 0;
@@ -466,6 +467,31 @@
   const chapterById = (id) => S.data.chapters.find((c) => c.id === id);
   const personById = (id) => S.data.people.find((p) => p.id === id);
   const personByName = (name) => S.data.people.find((p) => p.name.toLowerCase() === name.trim().toLowerCase());
+  // A person's profile (2.3.0): every field optional and left out when empty, so older files stay the
+  // same. rel is one of REL's keys; met is a date like a memory's ("2001", "2001-09", "2001-09-14");
+  // cc and country are the country's code and name; photo (the round profile picture) and cover (the
+  // optional header photo) are stored like a memory's photo.
+  const REL = { family: 'Family', partner: 'Significant other', friend: 'Friend', coworker: 'Coworker', teacher: 'Teacher' };
+  const PERSON_TEXT = { how: 600, phone: 40, email: 120, notes: 4000, country: 80 };
+  const PERSON_PICS = ['photo', 'cover'];
+  function personProfile(p, out) {
+    for (const k of PERSON_PICS) {
+      const ph = p[k];
+      if (!ph || typeof ph !== 'object' || !PHOTO_NAME.test(strOf(ph.file)) || !PHOTO_NAME.test(strOf(ph.thumb))) continue;
+      out[k] = { id: ID_OK.test(strOf(ph.id)) ? strOf(ph.id) : uid(), file: ph.file, thumb: ph.thumb };
+      if (numOf(ph.w) > 0 && numOf(ph.h) > 0) Object.assign(out[k], { w: numOf(ph.w), h: numOf(ph.h) });
+    }
+    if (Object.hasOwn(REL, strOf(p.rel))) out.rel = p.rel;
+    const met = cleanD(p.met);
+    if (met) out.met = met;
+    const cc = strOf(p.cc).toUpperCase();
+    if (/^[A-Z]{2}$/.test(cc)) out.cc = cc;
+    for (const [k, max] of Object.entries(PERSON_TEXT)) {
+      const v = (k === 'notes' || k === 'how' ? strOf(p[k]).replace(/\r\n?/g, '\n') : strOf(p[k]).replace(/\s+/g, ' ')).trim().slice(0, max);
+      if (v) out[k] = v;
+    }
+    return out;
+  }
   // An imported day's posts can each carry their own color code, people, tags, place and linked
   // memories (edited one post at a time in the day sheet). A day counts as having them when the day
   // itself or any of its posts does.
@@ -550,6 +576,7 @@
     settings: ['name', 'birth', 'theme', 'startYear', 'endYear', 'tourDone', 'seenVersion', 'socialLayers', 'photoPosts', 'oneLayer'],
     event: ['id', 'layerId', 'title', 'start', 'end', 'ongoing', 'approx', 'locked', 'colorId', 'hex', 'notes', 'photos', 'cover', 'noCover', 'links', 'people', 'tags', 'related', 'place', 'createdAt', 'updatedAt', 'source', 'posts', 'videos', 'songs', 'degree', 'titles', 'solo', 'rating'],
     song: ['id', 'title', 'versionTitle', 'artist', 'album', 'year', 'length', 'kind', 'ids', 'cover', 'link', 'byHand', 'idsChecked'],
+    person: ['id', 'name', 'photo', 'cover', 'rel', 'met', 'cc', 'country', 'how', 'phone', 'email', 'notes'],
     title: ['id', 'kind', 'title', 'original', 'year', 'endYear', 'ongoing', 'by', 'length', 'seasons', 'platforms', 'ids', 'cover', 'link', 'byHand', 'needsDetails', 'synopsis', 'backdrop', 'cast'],
   };
   function keepUnknown(out, from, known) {
@@ -662,7 +689,7 @@
       });
     out.people = (Array.isArray(d.people) ? d.people : [])
       .filter((p) => p && typeof p === 'object' && strOf(p.name).trim())
-      .map((p) => ({ id: personId(p.id), name: strOf(p.name).trim().slice(0, 60) }));
+      .map((p) => keepUnknown(personProfile(p, { id: personId(p.id), name: strOf(p.name).trim().slice(0, 60) }), p, KNOWN.person));
     out.events = d.events
       .filter((e) => e && typeof e === 'object')
       .map((e) => {
@@ -739,10 +766,8 @@
       if (!((ss.length === 1 && !ts.length && songIds.has(ss[0])) || (ts.length === 1 && !ss.length && titleIds.has(ts[0])))) delete e.solo;
     }
     importedRepairs(out);
-    const usedPeople = new Set(out.events.flatMap((e) => evPeopleIds(e)));
     const removed = removedImports(d.removedImports);
     if (removed) out.removedImports = removed;
-    out.people = out.people.filter((p) => usedPeople.has(p.id)); // nobody left who isn't in a memory
     if (typeof d.createdAt === 'string' && d.createdAt) out.createdAt = d.createdAt;
     // Compared as text with the server's copy to spot a save from another window.
     if (strOf(d.updatedAt)) out.updatedAt = strOf(d.updatedAt);
@@ -1450,6 +1475,7 @@
   function idsSafe(d) {
     const ok = (v) => v == null || v === '' || ID_OK.test(String(v));
     for (const k of LISTS) for (const r of d[k]) if (!r || !ID_OK.test(String(r.id))) return false;
+    for (const p of d.people) for (const k of PERSON_PICS) if (p[k] && !(PHOTO_NAME.test(p[k].file) && PHOTO_NAME.test(p[k].thumb))) return false;
     for (const e of d.events) {
       if (!ok(e.layerId) || !ok(e.colorId) || !ok(e.cover)) return false;
       if (![...(e.people || []), ...(e.related || [])].every(ok)) return false;
@@ -2041,7 +2067,7 @@
   const evMark = (id, sub = '') => lanesSvg.querySelector(`[data-ev="${CSS.escape(id)}"]${sub}, [data-evs~="${CSS.escape(id)}"]${sub}`);
   // Whether a mark on the timeline stands for this memory (one of a day's group, too).
   const itemHas = (it, id) => !!it && !!it.ev && (it.ev.id === id || !!(it.c && it.c.evs && it.c.evs.some((e) => e.id === id)));
-  const itemOn = (it) => itemHas(it, S.sel) || (it.c && it.c.evs ? it.c.evs.some((e) => S.multi.has(e.id)) : S.multi.has(it.ev.id));
+  const itemOn = (it) => itemHas(it, S.sel) || (!!S.ring && itemHas(it, S.ring)) || (it.c && it.c.evs ? it.c.evs.some((e) => S.multi.has(e.id)) : S.multi.has(it.ev.id));
   // What a day's mark holds, in words: per platform when more than one shares the date.
   function dayItemWhat(it, photos) {
     const evs = it.c.evs;
@@ -3279,6 +3305,7 @@
     refreshDaySheet();
     refreshOnThisDay();
     refreshLibrary();
+    refreshPeople();
     fbiDataChanged();
     requestRender();
   }
@@ -3308,9 +3335,7 @@
       .join('') + '<button type="button" class="lchip more" data-more hidden></button>';
     fitChips();
 
-    const pc = personCounts();
-    const nPeople = S.data.people.filter((p) => pc.get(p.id)).length;
-    $('#peopleCount').textContent = nPeople || '';
+    $('#peopleCount').textContent = S.data.people.length || '';
     const nTags = allTags().length;
     $('#tagsBtn').hidden = !nTags;
     $('#tagCount').textContent = nTags || '';
@@ -3400,29 +3425,6 @@
     });
   }
 
-  function openPeopleMenu(btn) {
-    const pc = personCounts();
-    const ppl = S.data.people.filter((p) => pc.get(p.id)).sort((a, b) => pc.get(b.id) - pc.get(a.id) || a.name.localeCompare(b.name));
-    const fp = S.filter && S.filter.type === 'person' ? S.filter.id : null;
-    openPopover(
-      `<div class="lens-pop">
-        <div class="lp-head"><h3>People</h3><span class="lp-sub">${ppl.length ? 'Click someone to light up everything you shared.' : 'Add people in a memory’s form. They show up here.'}</span></div>
-        <ul class="list">${ppl
-          .map(
-            (p) => `<li class="item${fp === p.id ? ' on' : ''}" data-id="${p.id}"><button type="button" class="main" data-pick><span class="avatar" style="background:${personColor(p)}">${esc(initials(p.name))}</span><span class="name">${esc(p.name)}</span><span class="count">${pc.get(p.id)}</span></button><button type="button" class="edit" data-edit title="Rename or delete" aria-label="Edit ${esc(p.name)}">${ICON.pencil}</button></li>`
-          )
-          .join('')}</ul>
-      </div>`,
-      above(btn)
-    );
-    $('.lens-pop', pop).addEventListener('click', (e) => {
-      const li = e.target.closest('[data-id]');
-      if (!li) return;
-      if (e.target.closest('[data-edit]')) openPersonEditor(li.dataset.id, above(btn));
-      else setFilter({ type: 'person', id: li.dataset.id });
-    });
-  }
-
   function openTagsMenu(btn) {
     const ft = S.filter && S.filter.type === 'tag' ? S.filter.id : null;
     openPopover(
@@ -3477,7 +3479,7 @@
     });
     $('#colorMenuBtn').addEventListener('click', (e) => openColorMenu(e.currentTarget));
     $('#addColorBtn').addEventListener('click', (e) => openColorEditor(null, above(e.currentTarget)));
-    $('#peopleBtn').addEventListener('click', (e) => openPeopleMenu(e.currentTarget));
+    $('#peopleBtn').addEventListener('click', () => (PP.open ? closePeople() : openPeople()));
     $('#tagsBtn').addEventListener('click', (e) => openTagsMenu(e.currentTarget));
     $('#unplacedBtn').addEventListener('click', (e) => openUnplacedMenu(e.currentTarget));
     $('#otdBtn').addEventListener('click', () => (O.open && !otdEl.hidden ? closeOnThisDay() : openOnThisDay()));
@@ -7740,6 +7742,7 @@
     menu.hidden = true;
     if (S.sheet) closeDaySheet();
     if (O.open) closeOnThisDay({ restoreFocus: false });
+    if (PP.open) closePeople({ restoreFocus: false });
     if (!LB.open) {
       LB.opener = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
       LB.prevFilter = S.filter && S.filter.type !== 'lib' ? S.filter : null;
@@ -7967,6 +7970,577 @@
   function refreshLibrary() {
     if (LB.open) renderLibrary();
   }
+
+  // ═══════════════════════════════════════════════════════════ People (2.3.0)
+  // Everyone, and a profile for each person, in a panel beside the timeline (Direction C2, "Their
+  // story, beside your timeline", Ali, 17 Dec 2026; docs/mockups/people-profile/). The panel takes the
+  // day sheet's slot, like Your library. Three views: the list (grouped by relationship, with find and
+  // + Add person), a profile (photo header with a fade, contact details, "Your story together": the
+  // memories they're in, in date order) and its edit form (saves as you type, one Undo step a visit).
+  // Opening a profile lights up their memories (the usual person highlight, which stays after the panel
+  // closes); pointing at a memory in the story outlines it on the timeline (S.ring).
+  const pplEl = $('#pplPanel');
+  const PP = { open: false, view: 'list', id: null, q: '', adding: false, opener: null, group: null, sig: '', focus: null, flush: null };
+  const REL_GROUPS = [['family', 'Family'], ['partner', 'Significant other'], ['friend', 'Friends'], ['coworker', 'Coworkers'], ['teacher', 'Teachers'], ['', 'Not sorted yet']];
+  const PP_IC = {
+    back: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12 4.5-5.5 5.5 5.5 5.5"/></svg>',
+    copy: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7" y="7" width="9.5" height="9.5" rx="2"/><path d="M13 7V5.5a2 2 0 0 0-2-2H5.5a2 2 0 0 0-2 2V11a2 2 0 0 0 2 2H7"/></svg>',
+  };
+  // Saves what the edit form holds before the panel shows something else.
+  const flushPerson = () => {
+    const f = PP.flush;
+    PP.flush = null;
+    if (f) f();
+  };
+  const EMAIL_OK = /^[^\s/?#@]+@[^\s/?#@]+$/;
+  function personAvatar(p, cls = 'pp-av') {
+    return p.photo
+      ? `<span class="${cls}"><img src="${photoUrl(p.photo.thumb)}" alt=""></span>`
+      : `<span class="${cls}" style="background:${personColor(p)}">${esc(initials(p.name))}</span>`;
+  }
+  // "Known for 25 years", from the day you met to today (nothing under a year).
+  function knownFor(p) {
+    const [y, m = 1, d = 1] = String(p.met || '').split('-').map(Number);
+    if (!y) return '';
+    const now = new Date();
+    const n = now.getFullYear() - y - (now.getMonth() + 1 < m || (now.getMonth() + 1 === m && now.getDate() < d) ? 1 : 0);
+    return n >= 1 ? `Known for ${plural(n, 'year', 'years')}` : '';
+  }
+  // The memories someone is in (a post's people count, as everywhere): dated ones in order, then the rest.
+  function memoriesWith(id) {
+    return S.data.events
+      .filter((e) => evPeopleIds(e).includes(id))
+      .sort((a, b) => (a.start ? extent(a).a : Infinity) - (b.start ? extent(b).a : Infinity) || a.title.localeCompare(b.title));
+  }
+  function setRing(id) {
+    if (S.ring === id) return;
+    S.ring = id;
+    requestRender();
+  }
+  function openPeople(view = 'list', id = null, { focus = null } = {}) {
+    if (T.on) return; // the tour's card would cover it
+    closePopover();
+    hideTooltip();
+    hideCtx();
+    menu.hidden = true;
+    if (S.sheet) closeDaySheet();
+    if (O.open) closeOnThisDay({ restoreFocus: false });
+    if (LB.open) closeLibrary({ restoreFocus: false });
+    if (!PP.open) {
+      PP.opener = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
+      PP.q = '';
+    }
+    PP.open = true;
+    pplEl.hidden = false;
+    $('#peopleBtn').setAttribute('aria-expanded', 'true');
+    showPeople(view, id, { focus });
+  }
+  function showPeople(view, id = null, { focus = null } = {}) {
+    flushPerson();
+    const p = id ? personById(id) : null;
+    if (view !== 'list' && !p) view = 'list';
+    PP.view = view;
+    PP.id = p ? p.id : null;
+    PP.adding = false;
+    PP.focus = focus;
+    if (view === 'edit') PP.group = `person:${uid()}`;
+    setRing(null);
+    // A profile lights up their memories (and keeps them lit when the panel closes). Someone in no
+    // memory yet lights up nothing: the timeline isn't greyed out for them.
+    const has = p && (personCounts().get(p.id) || 0) > 0;
+    const want = has ? { type: 'person', id: p.id } : p && S.filter && S.filter.type === 'person' ? null : S.filter;
+    if (p && !(S.filter === want || (S.filter && want && S.filter.type === want.type && S.filter.id === want.id))) {
+      S.filter = want;
+      renderFilterBar();
+      renderLensBar();
+      requestRender();
+    }
+    renderPeople();
+  }
+  function closePeople({ restoreFocus = true } = {}) {
+    if (!PP.open) return;
+    flushPerson();
+    const had = pplEl.contains(document.activeElement) || document.activeElement === document.body;
+    PP.open = false;
+    PP.view = 'list';
+    PP.id = null;
+    pplEl.hidden = true;
+    pplEl.innerHTML = '';
+    $('#peopleBtn').setAttribute('aria-expanded', 'false');
+    setRing(null);
+    if (restoreFocus && had) {
+      const back = PP.opener && PP.opener.isConnected && !pplEl.contains(PP.opener) && PP.opener.offsetParent !== null ? PP.opener : null;
+      (back || lanesSvg).focus({ preventScroll: true });
+    }
+    PP.opener = null;
+  }
+  function renderPeople() {
+    if (!PP.open) return;
+    if (PP.view === 'list') pplEl.innerHTML = peopleListHtml();
+    else if (PP.view === 'profile') pplEl.innerHTML = profileHtml(personById(PP.id));
+    else {
+      pplEl.innerHTML = personFormHtml(personById(PP.id));
+      wirePersonForm(personById(PP.id));
+    }
+    PP.sig = PP.id ? JSON.stringify(personById(PP.id) || null) : '';
+    const f = PP.focus;
+    PP.focus = null;
+    setTimeout(() => {
+      if (!PP.open) return;
+      const el = (f && $(f, pplEl)) || $(PP.view === 'list' ? '[data-pp-q]' : PP.view === 'edit' ? '[name="pname"]' : '.pp-page', pplEl);
+      if (el) el.focus({ preventScroll: true });
+    }, 0);
+  }
+  // After any change (an edit here or elsewhere, Undo): the view as it now is. The edit form is only
+  // rebuilt when its person changed from outside it (Undo), so typing never loses the cursor.
+  function refreshPeople() {
+    if (!PP.open) return;
+    if (PP.id && !personById(PP.id)) return showPeople('list');
+    if (PP.view === 'edit') {
+      if (JSON.stringify(personById(PP.id)) !== PP.sig) renderPeople();
+      return;
+    }
+    const page = $('.pp-page', pplEl);
+    const top = page ? page.scrollTop : 0;
+    const q = $('[data-pp-q]', pplEl);
+    const had = q && document.activeElement === q;
+    if (PP.view === 'list') {
+      const list = $('[data-pp-list]', pplEl);
+      if (list) list.innerHTML = peopleRowsHtml();
+      const n = $('.pp-count', pplEl);
+      if (n) n.textContent = S.data.people.length || '';
+      if (had) q.focus({ preventScroll: true });
+      return;
+    }
+    pplEl.innerHTML = profileHtml(personById(PP.id));
+    const page2 = $('.pp-page', pplEl);
+    if (page2) page2.scrollTop = top;
+  }
+
+  // ── The list
+  function peopleListHtml() {
+    return `<div class="ds-head pp-head">
+        <div class="lib-title"><h2 id="pplTitle">People <span class="pp-count">${S.data.people.length || ''}</span></h2><button type="button" class="x" data-pp-close aria-label="Close People" title="Close (Esc)">×</button></div>
+        <div class="pp-tools">
+          <div class="song-box lib-find"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="m13 13 4 4"/></svg><input type="search" data-pp-q placeholder="Find someone" aria-label="Find someone" autocomplete="off" spellcheck="false" value="${esc(PP.q)}"></div>
+          <button type="button" class="btn primary small" data-pp-add>${ICON.plus}Add person</button>
+        </div>
+        <form class="pp-addrow" data-pp-addform hidden autocomplete="off" novalidate>
+          <input type="text" name="newname" maxlength="60" placeholder="Their name" aria-label="Their name">
+          <button type="submit" class="btn primary small">Add</button><button type="button" class="btn ghost small" data-pp-addcancel>Cancel</button>
+          <p class="form-err" data-pp-adderr hidden></p>
+        </form>
+      </div>
+      <div class="ds-page lib-page pp-page" tabindex="-1" data-pp-list>${peopleRowsHtml()}</div>`;
+  }
+  function peopleRowsHtml() {
+    const all = S.data.people;
+    if (!all.length)
+      return `<div class="lib-empty"><p class="ds-empty">No people yet.</p><p>Choose <b>Add person</b> to add someone, or type a name in a memory’s <b>People</b>. Everyone shows up here, with the memories you share.</p></div>`;
+    const n = personCounts();
+    const q = PP.q.toLowerCase();
+    const shown = all.filter((p) => !q || p.name.toLowerCase().includes(q));
+    if (!shown.length) return `<div class="lib-none pp-none"><p>Nobody called “${esc(PP.q)}” yet.</p><button type="button" class="btn small" data-pp-addname="${esc(PP.q.slice(0, 60))}">${ICON.plus}Add “${esc(shortName(PP.q))}”</button></div>`;
+    // Grouped by relationship once anyone has one; until then one plain list (no "Not sorted yet" over everyone).
+    const grouped = all.some((p) => p.rel);
+    let html = '';
+    for (const [key, title] of grouped ? REL_GROUPS : [[null, '']]) {
+      const ppl = shown.filter((p) => key === null || (p.rel || '') === key).sort((a, b) => (n.get(b.id) || 0) - (n.get(a.id) || 0) || a.name.localeCompare(b.name));
+      if (!ppl.length) continue;
+      html += `<section class="lib-group pp-group">${grouped ? `<h3><span>${title}</span><small>${ppl.length}</small></h3>` : ''}<ul>${ppl
+        .map((p) => {
+          const c = n.get(p.id) || 0;
+          return `<li><button type="button" class="pp-row" data-pp-open="${p.id}">${personAvatar(p)}<span class="pp-name" dir="auto">${esc(p.name)}</span><span class="pp-n${c ? '' : ' none'}">${c ? plural(c, 'memory', 'memories') : 'No memories yet'}</span></button></li>`;
+        })
+        .join('')}</ul></section>`;
+    }
+    return html;
+  }
+  function addPerson(name) {
+    name = name.trim().slice(0, 60);
+    if (!name) return 'Type their name first.';
+    const had = personByName(name);
+    if (had) {
+      showPeople('profile', had.id);
+      toast(`${had.name} is already in your people.`);
+      return '';
+    }
+    const p = { id: uid(), name };
+    S.data.people.push(p);
+    commit(`Add ${name}`);
+    showPeople('edit', p.id, { focus: '[name="rel"]' });
+    return '';
+  }
+
+  // ── A profile
+  function profileHtml(p) {
+    if (!p) return '';
+    const facts = [p.rel ? REL[p.rel] : '', p.country || p.cc ? `<span class="pp-flag">${flagIcon(p.cc)}${esc(p.country || p.cc)}</span>` : '', p.met ? `Met ${fmtD(p.met)}` : '', knownFor(p)].filter(Boolean);
+    // The header: their header photo, else a soft blur of the profile picture, else a tint of their colour,
+    // melting into the page; the round profile picture (or a spot for one) beside the name.
+    const bg = p.cover ? `<img class="pp-cover" src="${photoUrl(p.cover.file)}" alt="">` : p.photo ? `<img class="pp-cover blur" src="${photoUrl(p.photo.file)}" alt="">` : '';
+    const spot = `<button type="button" class="pp-spot${p.photo ? '' : ' empty'}" data-pp-reveal="photo" title="${p.photo ? 'Change' : 'Add'} the profile picture">${p.photo ? `<img src="${photoUrl(p.photo.thumb)}" alt="">` : `<span aria-hidden="true">${esc(initials(p.name))}</span><span class="pp-spot-add" aria-hidden="true">${ICON.plus}</span>`}<span class="sr-only">${p.photo ? 'Change' : 'Add'} ${esc(p.name)}’s profile picture</span></button>`;
+    const hero = `<div class="pp-hero${bg ? (p.cover ? '' : ' blurred') : ' no-photo'}" style="--pc:${personColor(p)}">${bg}
+        <div class="pp-hero-txt">${spot}<div class="pp-id"><h2 id="pplTitle" dir="auto">${esc(p.name)}</h2>${facts.length ? `<p>${facts.map((f, i) => (i ? `<span class="pp-sep" aria-hidden="true">·</span>${f}` : f)).join('')}</p>` : ''}</div></div>
+      </div>`;
+    const rows = [];
+    if (p.phone) rows.push(['Phone', `<span dir="ltr">${esc(p.phone)}</span>`, p.phone]);
+    if (p.email) rows.push(['Email', EMAIL_OK.test(p.email) ? `<a href="mailto:${esc(p.email)}" target="_blank" rel="noopener" title="Write to ${esc(p.name)}">${esc(p.email)}</a>` : esc(p.email), p.email]);
+    if (p.notes) rows.push(['Notes', `<span class="pp-notes" dir="auto">${esc(p.notes)}</span>`, '']);
+    const facts2 = rows.length
+      ? `<dl class="pp-facts">${rows.map(([k, v, copy]) => `<dt>${k}</dt><dd>${v}${copy ? `<button type="button" class="pp-copy" data-pp-copy="${esc(copy)}" aria-label="Copy ${k.toLowerCase()}" title="Copy">${PP_IC.copy}</button>` : ''}</dd>`).join('')}</dl>`
+      : '';
+    const empty = [['rel', 'Relationship', !p.rel], ['met', 'Date met', !p.met], ['country', 'Country', !p.cc && !p.country], ['how', 'How you met', !p.how], ['phone', 'Phone', !p.phone], ['email', 'Email', !p.email], ['notes', 'Notes', !p.notes]].filter((x) => x[2]);
+    const chips = empty.length ? `<div class="add-chips pp-chips">${empty.map(([k, label]) => `<button type="button" class="add-chip" data-pp-reveal="${k}">${ICON.plus}${label}</button>`).join('')}</div>` : '';
+    return `<div class="pp-bar"><button type="button" class="link-btn pp-back" data-pp-all>${PP_IC.back}All people</button><span class="sp"></span>
+        <button type="button" class="btn small ghost" data-pp-edit title="Edit ${esc(p.name)}’s details">${ICON.pencil}Edit</button>
+        <button type="button" class="x" data-pp-close aria-label="Close People" title="Close (Esc)">×</button></div>
+      <div class="ds-page pp-page" tabindex="-1">${hero}<div class="pp-body">${facts2}${chips}${storyHtml(p)}</div></div>`;
+  }
+  // "Your story together": How you met first, then the memories in date order, the year in the margin
+  // once per year.
+  function storyHtml(p) {
+    const evs = memoriesWith(p.id);
+    const items = [];
+    if (p.how || p.met) items.push({ how: true, y: p.met ? parseD(p.met).y : null });
+    for (const e of evs) items.push({ e, y: e.start ? new Date(extent(e).a).getUTCFullYear() : null });
+    const head = `<h3 class="pp-story-h">Your story together${evs.length ? ` <small>· ${plural(evs.length, 'memory', 'memories')}</small>` : ''}</h3>`;
+    if (!items.length) return `${head}<p class="pp-none-yet">No memories together yet. Add ${esc(p.name)} to a memory’s <b>People</b> and it shows here.</p>`;
+    let lastY;
+    const li = items.map((it) => {
+      const yr = it.y === lastY ? '' : it.y == null ? (it.how ? '' : 'No date') : String(it.y);
+      lastY = it.y;
+      if (it.how)
+        return `<li class="pp-ev pp-how"><span class="pp-y">${yr}</span><i class="pp-dot" aria-hidden="true"></i><div class="pp-ev-main"><div class="pp-ev-top"><b>How you met</b>${p.met && parseD(p.met).m ? `<small>${fmtD(p.met)}</small>` : ''}</div>${p.how ? `<p dir="auto">${esc(p.how)}</p>` : ''}</div></li>`;
+      const e = it.e;
+      const ph = e.photos || [];
+      const thumbs = ph.length
+        ? `<div class="pp-photos">${ph.slice(0, 3).map((x) => `<button type="button" data-pp-ev="${e.id}" tabindex="-1" aria-hidden="true"><img src="${photoUrl(x.thumb)}" alt="" loading="lazy"></button>`).join('')}${ph.length > 3 ? `<span class="pp-more">+${ph.length - 3}</span>` : ''}</div>`
+        : '';
+      return `<li class="pp-ev" data-pp-hover="${e.id}"><span class="pp-y">${yr}</span><i class="pp-dot" style="background:${evColor(e)}" aria-hidden="true"></i><div class="pp-ev-main"><button type="button" class="pp-ev-top" data-pp-ev="${e.id}" title="${e.start ? 'See it on your timeline' : 'Give it a date to put it on your timeline'}"><b dir="auto">${esc(e.title)}</b><small>${esc(e.start ? whenText(e).replace(' – now', ' – today') : 'Not placed yet')}</small></button>${thumbs}</div></li>`;
+    });
+    const none = evs.length ? '' : `<p class="pp-none-yet">No memories together yet. Add ${esc(p.name)} to a memory’s <b>People</b> and it shows here.</p>`;
+    return `${head}<ol class="pp-story">${li.join('')}</ol>${none}`;
+  }
+
+  // ── Editing a profile: every field, saved as you type (one Undo step per visit).
+  function personFormHtml(p) {
+    if (!p) return '';
+    const n = personCounts().get(p.id) || 0;
+    const met = parseD(p.met);
+    return `<div class="pp-bar"><button type="button" class="link-btn pp-back" data-pp-done>${PP_IC.back}Back to ${esc(shortName(p.name))}</button><span class="sp"></span><span class="autosave-note">Saves as you type</span>
+        <button type="button" class="x" data-pp-close aria-label="Close People" title="Close (Esc)">×</button></div>
+      <form class="ds-page pp-page pp-form" tabindex="-1" autocomplete="off" novalidate>
+        <h2 id="pplTitle" class="pp-form-h">Edit ${esc(shortName(p.name))}</h2>
+        <div class="field"><span>Profile picture</span><div class="pp-photo-edit" data-pp-photo="photo"></div></div>
+        <div class="field"><span>Header photo</span><div class="pp-photo-edit" data-pp-photo="cover"></div><p class="hint pp-cover-hint">Optional, across the top of their profile. Without one, a soft blur of the profile picture is used.</p></div>
+        <input type="file" accept="image/*" hidden data-pp-file>
+        <label class="field"><span>Name</span><input name="pname" type="text" maxlength="60" value="${esc(p.name)}"></label>
+        <p class="form-err" data-pp-err hidden></p>
+        <label class="field"><span>Relationship</span><select name="rel"><option value="">Not sorted yet</option>${Object.entries(REL).map(([k, v]) => `<option value="${k}"${p.rel === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
+        <div class="field"><span>Date met</span><div class="date-row">${dateInputs('m', met)}</div></div>
+        <p class="form-err" data-pp-meterr hidden></p>
+        <div class="field country-field"><span>Country</span><div class="place-field" data-pp-country></div></div>
+        <label class="field"><span>How you met</span><textarea name="how" rows="2" maxlength="${PERSON_TEXT.how}" data-grow placeholder="Where, when, what happened…">${esc(p.how || '')}</textarea></label>
+        <div class="pp-two">
+          <label class="field"><span>Phone</span><input name="phone" type="tel" maxlength="${PERSON_TEXT.phone}" value="${esc(p.phone || '')}"></label>
+          <label class="field"><span>Email</span><input name="email" type="email" maxlength="${PERSON_TEXT.email}" value="${esc(p.email || '')}" spellcheck="false"></label>
+        </div>
+        <label class="field"><span>Notes</span><textarea name="notes" rows="3" maxlength="${PERSON_TEXT.notes}" data-grow placeholder="Birthday, favourite things, what to remember…">${esc(p.notes || '')}</textarea></label>
+        <div class="pp-form-end"><button type="button" class="btn ghost danger" data-pp-del>Delete person</button><span class="sp"></span><button type="button" class="btn primary" data-pp-done>Done</button></div>
+        <p class="hint">${n ? `In ${plural(n, 'memory', 'memories')}. Deleting ${esc(p.name)} takes them off those memories; the memories stay.` : `${esc(p.name)} isn’t in any memory yet.`}</p>
+      </form>`;
+  }
+  // A photo still being added, per person: a later choice wins over an earlier one that finishes last.
+  const ppUploads = new Map();
+  // The form always edits the person as they are now in S.data (Undo replaces every object), and
+  // saves into the Undo step of the visit it was opened in, even when a photo finishes after leaving.
+  function wirePersonForm(p0) {
+    if (!p0) return;
+    const id = p0.id;
+    const group = PP.group;
+    const form = $('.pp-form', pplEl);
+    const live = () => personById(id);
+    const here = () => form.isConnected;
+    const f = (name) => $(`[name="${name}"]`, form);
+    wireDateRow(form, 'm');
+    $$('textarea[data-grow]', form).forEach((t) => {
+      const grow = () => {
+        t.style.height = 'auto';
+        t.style.height = `${t.scrollHeight + 2}px`;
+      };
+      t.addEventListener('input', grow);
+      requestAnimationFrame(grow);
+    });
+    const save = (p, label) => {
+      if (here()) PP.sig = JSON.stringify(p);
+      commit(label, group);
+    };
+    // A control that redraws (country, photo) gives the keyboard back to the form, never to the page,
+    // where Delete would act on the memories picked on the timeline.
+    const keepFocus = (sel) =>
+      setTimeout(() => {
+        const ae = document.activeElement;
+        if (!here() || (ae && ae !== document.body && ae.isConnected)) return;
+        const t = $(sel, form);
+        if (t) t.focus({ preventScroll: true });
+      }, 0);
+    const err = (sel, msg) => {
+      const el = $(sel, form);
+      el.textContent = msg;
+      el.hidden = !msg;
+    };
+    function apply() {
+      const p = live();
+      if (!p || !here()) return;
+      const name = f('pname').value.trim();
+      const other = name && personByName(name);
+      if (!name) err('[data-pp-err]', 'A person needs a name.');
+      else if (other && other.id !== p.id) err('[data-pp-err]', `There’s already someone called ${name}.`);
+      else err('[data-pp-err]', '');
+      const nameOk = name && !(other && other.id !== p.id);
+      const m = readDate(form, 'm');
+      err('[data-pp-meterr]', m.err || '');
+      const next = keepUnknown(
+        personProfile(
+          { ...p, rel: f('rel').value, met: m.err ? p.met : m.s, how: f('how').value, phone: f('phone').value, email: f('email').value, notes: f('notes').value },
+          { id: p.id, name: nameOk ? name : p.name }
+        ),
+        p,
+        KNOWN.person
+      );
+      if (JSON.stringify(next) === JSON.stringify(p)) return;
+      for (const k of Object.keys(p)) delete p[k];
+      Object.assign(p, next);
+      save(p, `Edit ${p.name}`);
+    }
+    let timer = 0;
+    form.addEventListener('input', (e) => {
+      if (e.target.closest('[data-pp-country]')) return;
+      clearTimeout(timer);
+      timer = setTimeout(apply, 250);
+    });
+    form.addEventListener('change', (e) => {
+      if (e.target.closest('[data-pp-country]') || e.target.matches('[data-pp-file]')) return;
+      clearTimeout(timer);
+      apply();
+    });
+    form.addEventListener('submit', (e) => e.preventDefault());
+    // Saving before leaving: Back, Done, closing the panel or the app.
+    PP.flush = () => {
+      clearTimeout(timer);
+      apply();
+    };
+    // Country: the memory form's country box.
+    placeField($('[data-pp-country]', form), {
+      countries: true,
+      get: () => {
+        const p = live() || p0;
+        return p.cc || p.country ? { name: p.country || p.cc, lat: null, lon: null, cc: p.cc || '' } : null;
+      },
+      set: (pl) => {
+        const p = live();
+        if (!p) return;
+        delete p.cc;
+        delete p.country;
+        if (pl) {
+          if (/^[A-Z]{2}$/.test(pl.cc || '')) p.cc = pl.cc;
+          if (pl.name) p.country = pl.name.split(',')[0].trim().slice(0, PERSON_TEXT.country);
+        }
+        save(p, `Edit ${p.name}`);
+        keepFocus('[data-pp-country] [data-rm], [data-pp-country] input');
+      },
+      seeOnMap: () => {},
+    });
+    // Photos: the profile picture and the header photo, each added, changed or removed in its own slot.
+    const fileIn = $('[data-pp-file]', form);
+    const LABEL = { photo: 'profile picture', cover: 'header photo' };
+    const busyKey = (kind) => `${id}:${kind}`;
+    const drawPhoto = (kind, busy) => {
+      const box = $(`[data-pp-photo="${kind}"]`, form);
+      const p = live() || p0;
+      const ph = p[kind];
+      box.innerHTML = busy
+        ? '<span class="pp-photo-busy">Adding the photo…</span>'
+        : ph
+          ? `${kind === 'photo' ? personAvatar(p, 'pp-av big') : `<span class="pp-cover-prev"><img src="${photoUrl(ph.thumb)}" alt=""></span>`}<button type="button" class="btn small" data-pp-pick>Change</button><button type="button" class="btn small ghost" data-pp-rmphoto>Remove</button>`
+          : `<button type="button" class="ph add pp-ph-add${kind === 'photo' ? ' round' : ''}" data-pp-pick aria-label="Add a ${LABEL[kind]}">${ICON.plus}<span>Add</span></button>`;
+      if (!busy) keepFocus(`[data-pp-photo="${kind}"] [data-pp-pick]`);
+    };
+    for (const kind of PERSON_PICS) drawPhoto(kind, ppUploads.has(busyKey(kind)));
+    form.addEventListener('click', (e) => {
+      const box = e.target.closest('[data-pp-photo]');
+      if (!box) return;
+      const kind = box.dataset.ppPhoto;
+      if (e.target.closest('[data-pp-pick]')) {
+        fileIn.dataset.kind = kind;
+        fileIn.click();
+      } else if (e.target.closest('[data-pp-rmphoto]')) {
+        const p = live();
+        if (!p) return;
+        ppUploads.delete(busyKey(kind)); // a photo still on its way no longer replaces the removal
+        delete p[kind];
+        save(p, `Remove ${p.name}’s ${LABEL[kind]}`);
+        drawPhoto(kind);
+      }
+    });
+    fileIn.addEventListener('change', async () => {
+      const file = fileIn.files && fileIn.files[0];
+      const kind = PERSON_PICS.includes(fileIn.dataset.kind) ? fileIn.dataset.kind : 'photo';
+      fileIn.value = '';
+      if (!file) return;
+      const key = busyKey(kind);
+      const token = {};
+      ppUploads.set(key, token);
+      drawPhoto(kind, true);
+      try {
+        const ph = await uploadPhoto(file);
+        const p = live();
+        if (!p || ppUploads.get(key) !== token) return;
+        const had = !!p[kind];
+        p[kind] = { id: ph.id, file: ph.file, thumb: ph.thumb, w: ph.w, h: ph.h };
+        save(p, `${had ? 'Change' : 'Add'} ${p.name}’s ${LABEL[kind]}`);
+      } catch (er) {
+        if (ppUploads.get(key) === token) toast(`That photo couldn’t be added: ${er.message}.`);
+      } finally {
+        if (ppUploads.get(key) === token) ppUploads.delete(key);
+        if (here()) drawPhoto(kind, ppUploads.has(key));
+        else if (PP.open && PP.view === 'edit' && PP.id === id) renderPeople();
+      }
+    });
+    $('[data-pp-del]', form).addEventListener('click', () => {
+      const p = live();
+      if (!p) return;
+      PP.flush = null;
+      for (const kind of PERSON_PICS) ppUploads.delete(`${id}:${kind}`);
+      const n = personCounts().get(p.id) || 0;
+      deletePerson(p);
+      showPeople('list');
+      toast(n ? `Deleted ${p.name} and took them off ${plural(n, 'memory', 'memories')}` : `Deleted ${p.name}`, { label: 'Undo', fn: undo });
+    });
+  }
+  function deletePerson(p) {
+    S.data.people = S.data.people.filter((x) => x.id !== p.id);
+    for (const ev of S.data.events) {
+      if ((ev.people || []).includes(p.id)) ev.people = ev.people.filter((x) => x !== p.id);
+      for (const post of postsOf(ev)) {
+        if (!(post.people || []).includes(p.id)) continue;
+        post.people = post.people.filter((x) => x !== p.id);
+        if (!post.people.length) delete post.people;
+      }
+    }
+    if (S.filter && S.filter.type === 'person' && S.filter.id === p.id) S.filter = null;
+    renderFilterBar();
+    commit(`Delete ${p.name}`);
+  }
+
+  pplEl.addEventListener('click', (e) => {
+    const t = e.target;
+    if (t.closest('[data-pp-close]')) {
+      flushPerson();
+      return closePeople();
+    }
+    if (t.closest('[data-pp-all]')) return showPeople('list');
+    if (t.closest('[data-pp-done]')) {
+      flushPerson();
+      return showPeople('profile', PP.id, { focus: '[data-pp-edit]' });
+    }
+    if (t.closest('[data-pp-edit]')) return showPeople('edit', PP.id);
+    const rv = t.closest('[data-pp-reveal]');
+    if (rv) {
+      const k = rv.dataset.ppReveal;
+      const sel = { photo: '[data-pp-photo="photo"] [data-pp-pick]', rel: '[name="rel"]', met: '[name="my"]', country: '[data-pp-country] input', how: '[name="how"]', phone: '[name="phone"]', email: '[name="email"]', notes: '[name="notes"]' }[k];
+      return showPeople('edit', PP.id, { focus: sel });
+    }
+    const cp = t.closest('[data-pp-copy]');
+    if (cp) {
+      const text = cp.dataset.ppCopy;
+      Promise.resolve()
+        .then(() => navigator.clipboard.writeText(text))
+        .then(() => toast(`Copied ${text}`), () => toast('Couldn’t copy it. Select the text and press Ctrl+C instead.'));
+      return;
+    }
+    const open = t.closest('[data-pp-open]');
+    if (open) return showPeople('profile', open.dataset.ppOpen);
+    const ev = t.closest('[data-pp-ev]');
+    if (ev) return focusEvent(ev.dataset.ppEv);
+    if (t.closest('[data-pp-add]')) {
+      PP.adding = true;
+      $('[data-pp-addform]', pplEl).hidden = false;
+      $('.pp-tools', pplEl).hidden = true;
+      const inp = $('[name="newname"]', pplEl);
+      inp.value = PP.q;
+      inp.focus();
+      return;
+    }
+    if (t.closest('[data-pp-addcancel]')) {
+      PP.adding = false;
+      $('[data-pp-addform]', pplEl).hidden = true;
+      $('.pp-tools', pplEl).hidden = false;
+      $('[data-pp-add]', pplEl).focus();
+      return;
+    }
+    const an = t.closest('[data-pp-addname]');
+    if (an) addPerson(an.dataset.ppAddname);
+  });
+  pplEl.addEventListener('submit', (e) => {
+    if (!e.target.matches('[data-pp-addform]')) return;
+    e.preventDefault();
+    const msg = addPerson($('[name="newname"]', e.target).value);
+    const er = $('[data-pp-adderr]', pplEl);
+    if (er && msg) {
+      er.textContent = msg;
+      er.hidden = false;
+    }
+  });
+  pplEl.addEventListener('input', (e) => {
+    if (!e.target.matches('[data-pp-q]')) return;
+    PP.q = e.target.value.trim();
+    $('[data-pp-list]', pplEl).innerHTML = peopleRowsHtml();
+  });
+  pplEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target.matches('[name="newname"]')) {
+      e.preventDefault();
+      e.target.form.requestSubmit();
+      return;
+    }
+    if (e.key !== 'Escape') return;
+    // Esc empties the find box, then cancels adding, then leaves the edit form; the next Esc closes the panel.
+    if (e.target.matches('[data-pp-q]') && e.target.value) {
+      e.preventDefault();
+      e.stopPropagation();
+      e.target.value = '';
+      PP.q = '';
+      $('[data-pp-list]', pplEl).innerHTML = peopleRowsHtml();
+    } else if (PP.adding) {
+      e.preventDefault();
+      e.stopPropagation();
+      $('[data-pp-addcancel]', pplEl).click();
+    } else if (PP.view === 'edit') {
+      e.preventDefault();
+      e.stopPropagation();
+      const sug = e.target.closest('.chip-input') && $('.chip-sug', e.target.closest('.chip-input'));
+      if (sug && !sug.hidden) {
+        sug.hidden = true; // Esc in the country box closes its suggestions first
+        return;
+      }
+      flushPerson();
+      showPeople('profile', PP.id, { focus: '[data-pp-edit]' });
+    }
+  });
+  // Pointing at a memory in the story outlines it on the timeline.
+  pplEl.addEventListener('pointerover', (e) => {
+    const li = e.target.closest && e.target.closest('[data-pp-hover]');
+    setRing(li ? li.dataset.ppHover : null);
+  });
+  pplEl.addEventListener('pointerleave', () => setRing(null));
+  pplEl.addEventListener('focusin', (e) => {
+    const li = e.target.closest('[data-pp-hover]');
+    setRing(li ? li.dataset.ppHover : null);
+  });
+  window.__allmylifePeople = {
+    state: () => ({ open: PP.open, view: PP.view, id: PP.id, ring: S.ring || null }),
+  };
 
   // ═══════════════════════════════════════════════════════════ memory card
   // Videos on the usual card: only an imported memory has them, and an imported day normally opens in
@@ -8324,6 +8898,7 @@
     if (!ev || !sheetEl) return;
     if (O.open && !fromOtd && !(step && O.back)) closeOnThisDay({ restoreFocus: false });
     if (LB.open) closeLibrary({ restoreFocus: false });
+    if (PP.open) closePeople({ restoreFocus: false });
     closePopover();
     hideTooltip();
     S.sheet = id;
@@ -9448,10 +10023,11 @@
     }
     if (f && f.type === 'person') {
       const p = personById(f.id);
-      if (!p) S.filter = null;
+      const n = p ? S.data.events.filter((e) => evPeopleIds(e).includes(p.id)).length : 0;
+      if (!n) S.filter = null; // gone, or in no memory any more: nothing to light up
       else {
-        const n = S.data.events.filter((e) => evPeopleIds(e).includes(p.id)).length;
-        const span = personSpan(p.id);
+        // With a date met, the same words as their profile ("since 2001 · known for 25 years"), not the span of the memories.
+        const span = p.met ? { text: `since ${p.met.slice(0, 4)}${knownFor(p) ? ` · ${knownFor(p).toLowerCase()}` : ''}` } : personSpan(p.id);
         html = `<span class="fb-who">${esc(p.name)}</span><span class="fb-sub">${plural(n, 'memory', 'memories')} together${span ? ` · ${esc(span.text)}` : ''}</span>`;
       }
     } else if (f && f.type === 'tag') {
@@ -9496,63 +10072,6 @@
       animateTo({ start: a - pad, end: z + pad });
     }
   });
-
-  function openPersonEditor(id, anchor) {
-    const p = personById(id);
-    if (!p) return;
-    const n = personCounts().get(id) || 0;
-    const histGroup = `person:${uid()}`;
-    openPopover(
-      `<form class="layer-form" autocomplete="off" novalidate>
-        <div class="pop-head"><h3>Edit person</h3><span class="autosave-note">Saves as you type</span><button type="button" class="x" data-close aria-label="Close">×</button></div>
-        <label class="field"><span>Name</span><input name="name" type="text" maxlength="60" value="${esc(p.name)}"></label>
-        <p class="hint">In ${plural(n, 'memory', 'memories')}. Deleting ${esc(p.name)} takes them off those memories — the memories stay.</p>
-        <p class="form-err" hidden></p>
-        <div class="pop-actions"><button type="button" class="btn ghost danger" data-del>Delete person</button><span class="sp"></span><button type="submit" class="btn primary">Done</button></div>
-      </form>`,
-      anchor,
-      'pop-form',
-      () => apply()
-    );
-    const form = $('form', pop);
-    const inp = $('[name="name"]', form);
-    function apply() {
-      const name = inp.value.trim();
-      if (!name) return showFormErr(form, 'A person needs a name.'), false;
-      const other = personByName(name);
-      if (other && other.id !== p.id) return showFormErr(form, `There’s already someone called ${name}.`), false;
-      showFormErr(form, '');
-      if (name === p.name) return true;
-      const old = p.name;
-      p.name = name;
-      commit(`Rename ${old} to ${name}`, histGroup);
-      return true;
-    }
-    inp.addEventListener('input', apply);
-    $$('[data-close]', form).forEach((b) => b.addEventListener('click', closePopover));
-    $('[data-del]', form).addEventListener('click', () => {
-      S.popOnClose = null;
-      S.data.people = S.data.people.filter((x) => x.id !== p.id);
-      for (const ev of S.data.events) {
-        ev.people = (ev.people || []).filter((x) => x !== p.id);
-        for (const post of postsOf(ev)) {
-          if (!(post.people || []).includes(p.id)) continue;
-          post.people = post.people.filter((x) => x !== p.id);
-          if (!post.people.length) delete post.people;
-        }
-      }
-      if (S.filter && S.filter.id === p.id) S.filter = null;
-      closePopover();
-      renderFilterBar();
-      commit(`Delete ${p.name}`);
-      toast(`Took ${p.name} off ${plural(n, 'memory', 'memories')}`, { label: 'Undo', fn: undo });
-    });
-    form.addEventListener('submit', (e) => {
-      e.preventDefault();
-      if (apply()) closePopover();
-    });
-    inp.focus();
-  }
 
   function duplicateMany(evs, anchor) {
     if (!evs.length) return;
@@ -10617,6 +11136,7 @@
       return;
     }
     if (LB.open) closeLibrary({ restoreFocus: false });
+    if (PP.open) closePeople({ restoreFocus: false });
     if (!O.open) O.opener = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
     closePopover();
     hideTooltip();
@@ -12223,7 +12743,9 @@
   // the backup file is really written; a cancelled or failed save erases nothing and says why.
   function confirmErase() {
     const n = S.data.events.length;
-    const extra = S.data.chapters.length ? ', your chapters' : '';
+    const np = S.data.people.length;
+    const extra = `${np ? `, ${plural(np, 'person', 'people')} and their profiles` : ''}${S.data.chapters.length ? ', your chapters' : ''}`;
+    const keep = n || np; // anything worth a backup
     return new Promise((r) => {
       let settled = false;
       const resolve = (v) => {
@@ -12232,11 +12754,11 @@
       openModal(
         `<h2>Start over with an empty timeline?</h2>
         <p class="erase-warn"><b>Everything on your timeline will be deleted:</b> ${n ? `all ${plural(n, 'memory', 'memories')}` : 'your layers'}${extra}, and your layers and color codes go back to the starting set. Only your name, birthday and timeline years are kept.</p>
-        ${n ? `<label class="check erase-backup"><input type="checkbox" data-backup checked><span>Save a backup file first <em>(recommended)</em><small>You can bring everything back later with Settings → Restore from backup.</small></span></label>` : ''}
+        ${keep ? `<label class="check erase-backup"><input type="checkbox" data-backup checked><span>Save a backup file first <em>(recommended)</em><small>You can bring everything back later with Settings → Restore from backup.</small></span></label>` : ''}
         <p class="form-err erase-msg" data-erase-msg role="alert" hidden></p>
         <div class="modal-actions"><span class="sp"></span>
           <button type="button" class="btn" data-no>Cancel</button>
-          <button type="button" class="btn danger" data-yes>${n ? 'Back up and erase' : 'Erase everything'}</button>
+          <button type="button" class="btn danger" data-yes>${keep ? 'Back up and erase' : 'Erase everything'}</button>
         </div>`,
         { onClose: () => resolve(null) }
       );
@@ -12359,7 +12881,8 @@
         <li><b>Photos:</b> drop a whole batch on the timeline (or ⋯ → Add photos) and each lands on the day it was taken — with its place, if your phone recorded it. Photos taken close together become one memory.</li>
         <li><b>Facebook, Instagram and X:</b> ⋯ → Import from social media lets you pick Facebook, Instagram or X, then brings the posts, photos and videos in your backup onto new layers. Each can have layers of its own or share Facebook’s; you can change that later in Settings. You see where they’ll land on the timeline before anything is added.</li>
         <li><b>Chapters</b> are the big stretches of your life (“University”, “Canada”). Add them in the strip under the dates, or right-click the timeline; click one to zoom to it.</li>
-        <li><b>People and tags:</b> add them in a memory’s form. Click a person or a tag (on a memory or in the bar under the timeline) to light up everything with them.</li>
+        <li><b>People:</b> open <b>People</b> in the bar under the timeline to see everyone, add someone with <b>Add person</b>, and open their profile: photo, how you met, contact details and every memory you share. Add people to a memory in its form.</li>
+          <li><b>Tags:</b> add them in a memory’s form. Click a person or a tag on a memory, or a tag in the bar under the timeline, to light up everything with them.</li>
         <li><b>Places:</b> give a memory a town or country, or pick a spot on the map. <b>⋯ → Your map</b> shows everywhere your life has been — it works without the internet.</li>
       </ul>
       <h3 class="help-h">Change memories</h3>
@@ -13796,6 +14319,10 @@
         closeLibrary();
         return;
       }
+      if (PP.open) {
+        closePeople();
+        return;
+      }
       if (S.multi.size) {
         setMulti([]);
         return;
@@ -13821,8 +14348,8 @@
       stepDaySheet(e.key === 'ArrowLeft' ? -1 : 1);
       return;
     }
-    // Not from a side panel (On this day, Your library) or the scrubber: Delete there never removes memories.
-    const aside = otdEl.contains(e.target) || libEl.contains(e.target) || scrubEl.contains(e.target);
+    // Not from a side panel (On this day, Your library, People) or the scrubber: Delete there never removes memories.
+    const aside = otdEl.contains(e.target) || libEl.contains(e.target) || pplEl.contains(e.target) || scrubEl.contains(e.target);
     if ((e.key === 'Delete' || e.key === 'Backspace') && S.multi.size && pop.hidden && !aside) {
       e.preventDefault();
       deleteMany(selectedEvents());
@@ -13980,6 +14507,7 @@
       return false;
     }
     if (S.popOnClose) closePopover();
+    flushPerson();
     for (let i = 0; i < 40 && (Store.dirty || Store.saving) && !Store.blocked; i++) {
       if (!Store.saving) await Store.flush();
       else await new Promise((r) => setTimeout(r, 100));
@@ -13993,6 +14521,7 @@
 
   window.addEventListener('beforeunload', (e) => {
     if (S.popOnClose) closePopover(); // save a form that's still open
+    flushPerson();
     if (Store.dirty || Store.saving || S.importing) {
       Store.flush();
       e.preventDefault();
@@ -14001,6 +14530,7 @@
   });
   window.addEventListener('pagehide', () => {
     if (S.popOnClose) closePopover();
+    flushPerson();
     Store.flushOnExit();
     HistFile.flushOnExit();
   });
@@ -14103,6 +14633,7 @@
     if (S.sheet) closeDaySheet(); // the tour's card goes where these sit (and ends On this day waiting behind it)
     closeOnThisDay({ restoreFocus: false });
     closeLibrary({ restoreFocus: false });
+    closePeople({ restoreFocus: false });
     closeScrub({ restoreFocus: false });
     if (!T.raf) T.raf = requestAnimationFrame(tourFrame);
     tourGo('add');

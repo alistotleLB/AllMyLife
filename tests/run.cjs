@@ -6,7 +6,7 @@
  *   npm test -- --only server        one check (syntax, server, tidy, storage, missing, safety, undo, tour, flags,
  *                                    add, memform, dates, drag, undokeys, unsaved, keyboard, view, focus, search, startover, backup, bigbackup,
  *                                    reader, media, import, daysheet, daylayer, importscreen, instagram, x, desktop, health, lifeline, dblclick, card, photoimport,
- *                                    bigsave, songs, titles, items, onthisday, scrub)
+ *                                    bigsave, songs, titles, items, onthisday, people, scrub)
  *   node tests/import-reader.cjs     the Facebook reader, the media server and the import also run alone
  *   node tests/server-media.cjs      (import-flow.cjs --alone skips the part that needs the fixture)
  *   node tests/import-flow.cjs
@@ -2774,18 +2774,16 @@ async function onThisDayCheck() {
     await b.waitFor('__allmylifeOnThisDay.state().shown', 3000).catch(() => { throw new Error('⋯ → On this day did not open it'); });
     await b.click('[data-otd-close]');
     await b.waitFor('!__allmylifeOnThisDay.state().open', 3000).catch(() => { throw new Error('✕ did not close On this day'); });
-    // A person highlight picked before opening comes back on close, and one picked while open stays.
-    await b.click('#peopleBtn');
-    await b.click('#popover .lens-pop [data-id] [data-pick]');
+    // A highlight (a color code) picked before opening comes back on close, and one picked while open stays.
+    await b.click('#colorChips [data-code]'); // a highlight from the bar under the timeline (People opens its own panel since 2.3.0)
     const pf = (await st()).filter;
-    expect(/^person:/.test(pf), `picking a person gave the highlight "${pf}"`);
+    expect(/^color:/.test(pf), `picking a color code gave the highlight "${pf}"`);
     await b.ev(`__allmylifeOnThisDay.open('12-13', '${T0}'); 1`);
     expect((await st()).filter === `otd:${T0}`, 'opening On this day did not take the highlight');
     await b.ev(`document.querySelector('[data-otd-close]').click(); 1`);
     expect((await st()).filter === pf, `closing On this day did not give back the person highlight (got "${(await st()).filter}")`);
     await b.ev(`__allmylifeOnThisDay.open('12-13', '${T0}'); 1`);
-    await b.click('#peopleBtn');
-    await b.click('#popover .lens-pop [data-id] [data-pick]');
+    await b.click('#colorChips [data-code]'); // a highlight from the bar under the timeline (People opens its own panel since 2.3.0)
     await b.ev(`document.querySelector('#otdPanel [data-otd-step="1"]').click(); 1`);
     expect((await st()).filter === pf, `stepping a day swapped the person picked while the panel was open for "${(await st()).filter}"`);
     await b.ev(`document.querySelector('[data-otd-close]').click(); 1`);
@@ -2993,18 +2991,17 @@ async function onThisDayCheck() {
     // 11. Highlights picked while it is open: turning yours off gives back the day's (and the one from
     // before it opened is not given back on close); a highlight whose person is gone lights nothing.
     await b.ev(`document.querySelector('[data-otd-close]').click(); 1`);
-    await b.click('#peopleBtn');
-    await b.click('#popover .lens-pop [data-id] [data-pick]');
+    await b.click('#colorChips [data-code]'); // a highlight from the bar under the timeline (People opens its own panel since 2.3.0)
     await b.ev(`__allmylifeOnThisDay.open('12-13', '${T0}'); 1`);
-    await b.click('#peopleBtn');
-    await b.click('#popover .lens-pop [data-id] [data-pick]');
+    await b.click('#colorChips [data-code]'); // a highlight from the bar under the timeline (People opens its own panel since 2.3.0)
     await b.ev(`(document.querySelector('#filterBar [data-fb="clear"]').click(), 1)`);
     const s11 = await st();
     expect(s11.filter === `otd:${T0}` && await b.ev(`document.querySelector('#filterBar').hidden`), `turning a person off with the panel open left the highlight "${s11.filter}"`);
     await b.ev(`document.querySelector('[data-otd-close]').click(); 1`);
     expect((await st()).filter === '', `closing On this day gave back a highlight you had turned off: "${(await st()).filter}"`);
-    await b.click('#peopleBtn');
-    await b.click('#popover .lens-pop [data-id] [data-pick]');
+    await b.click('#peopleBtn'); // People, then a profile: lights up that person's memories
+    await b.click('#pplPanel [data-pp-open]');
+    expect(/^person:/.test((await st()).filter), `opening a profile gave the highlight "${(await st()).filter}"`);
     const pid = (await st()).filter.slice(7);
     await b.ev(`__allmylifeOnThisDay.open('12-13', '${T0}'); 1`);
     await b.ev(`__allmylifeUndo.change((d) => { d.people = d.people.filter((p) => p.id !== '${pid}'); }, 'Delete'); 1`);
@@ -3264,8 +3261,10 @@ async function backupCheck() {
     fs.mkdirSync(path.join(data, 'photos'), { recursive: true });
     const demo = JSON.parse(fs.readFileSync(path.join(ROOT, 'demo/demo-timeline.json'), 'utf8'));
     demo.events[0].photos = [{ id: 'p1', file: 'keep01.jpg', thumb: 'keep01.thumb.jpg' }];
+    demo.people[0].photo = { id: 'f1', file: 'face01.jpg', thumb: 'face01.thumb.jpg' }; // a profile picture (2.3.0)
+    demo.people[0].cover = { id: 'f2', file: 'cover01.jpg', thumb: 'cover01.thumb.jpg' }; // and a header photo
     fs.writeFileSync(path.join(data, 'allmylife.json'), JSON.stringify(demo));
-    for (const [n, size] of [['keep01.jpg', 4000], ['keep01.thumb.jpg', 300], ['gone01.jpg', 2000]]) fs.writeFileSync(path.join(data, 'photos', n), Buffer.alloc(size, n.length));
+    for (const [n, size] of [['keep01.jpg', 4000], ['keep01.thumb.jpg', 300], ['face01.jpg', 3000], ['face01.thumb.jpg', 200], ['cover01.jpg', 3000], ['cover01.thumb.jpg', 200], ['gone01.jpg', 2000]]) fs.writeFileSync(path.join(data, 'photos', n), Buffer.alloc(size, n.length));
     const out = path.join(root, 'My backup.zip');
     const code = await run(data, out);
     expect(code === 0, `--backup-to ended with ${code} instead of 0`);
@@ -3285,6 +3284,8 @@ async function backupCheck() {
     expect(fromExe.join('\n') === fromMenu.join('\n'), `--backup-to and Back up now differ:\n    exe:  ${fromExe.join(' | ')}\n    menu: ${fromMenu.join(' | ')}`);
     expect(fromExe.some((e) => e.startsWith('allmylife.json ')) && fromExe.some((e) => e.startsWith('README.txt ')), `the backup lacks the timeline or its README: ${fromExe.join(' | ')}`);
     expect(fromExe.some((e) => e.startsWith('photos/keep01.jpg ')) && fromExe.some((e) => e.startsWith('photos/keep01.thumb.jpg ')), 'a photo in use is missing from the --backup-to file');
+    expect(fromExe.some((e) => e.startsWith('photos/face01.jpg ')) && fromExe.some((e) => e.startsWith('photos/face01.thumb.jpg ')), 'a person\'s profile photo is missing from the backup');
+    expect(fromExe.some((e) => e.startsWith('photos/cover01.jpg ')) && fromExe.some((e) => e.startsWith('photos/cover01.thumb.jpg ')), 'a person\'s header photo is missing from the backup');
     expect(!fromExe.some((e) => e.includes('gone01')), 'a photo no memory uses went into the --backup-to file');
     // Nothing saved yet: exit code 2 and no file.
     const empty = path.join(root, 'empty', 'data');
@@ -3305,6 +3306,141 @@ async function backupCheck() {
   const front = (await fg.stop()).trim();
   expect(!testWindowInFront(front), `a test window came to the front (seen: ${front})`);
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}
+
+// ---------- People (2.3.0) ----------
+// Someone with no memories is kept; their profile's fields are checked on load; People lists everyone
+// (grouped once anyone has a relationship); + Add person; the edit form saves as you type (one Undo step);
+// a profile lights up their memories (not for someone in none), lists them in date order after How you
+// met, and pointing at one outlines it on the timeline; Undo in the form; deleting and Undo; Esc.
+async function peopleCheck() {
+  const browser = require('./browser.cjs');
+  await withDemo('people', async (b, dir) => {
+    const P = () => b.ev('JSON.stringify(__allmylifePeople.state())').then(JSON.parse);
+    const person = (name) => b.ev(`JSON.stringify(__allmylifeUndo.data().people.find((p) => p.name === ${JSON.stringify(name)}) || null)`).then(JSON.parse);
+    const filter = () => b.ev(`(() => { const s = __allmylifeOnThisDay.state(); return s.filter; })()`);
+    // 1. The loader: a person in no memory stays; bad fields go, good ones are kept, an unknown one is kept as it is.
+    const zoe = await person('Zoe Lane');
+    expect(zoe && zoe.how === 'Next door, 1999.' && zoe.cc === 'GB' && zoe.met === '1999-05' && zoe.future === 7 && !zoe.rel && !zoe.photo && zoe.notes.length === 4000 && !('phone' in zoe), `the loader's view of a person with no memories: ${JSON.stringify(zoe)}`);
+    const yan = await person('Yan Li');
+    expect(yan && !yan.met && !yan.cc && yan.rel === 'teacher', `a person's bad date or country was kept: ${JSON.stringify(yan)}`);
+    // 2. People opens the panel: everyone, grouped (Yan is a Teacher), Zoe with "No memories yet".
+    await b.click('#peopleBtn');
+    await b.waitFor(`__allmylifePeople.state().open`, 3000).catch(() => { throw new Error('People did not open its panel'); });
+    let list = await b.ev(`(() => { const p = document.querySelector('#pplPanel'); return { heads: [...p.querySelectorAll('.pp-group h3 span')].map((h) => h.textContent), rows: p.querySelectorAll('[data-pp-open]').length, zoe: [...p.querySelectorAll('[data-pp-open]')].find((x) => x.textContent.includes('Zoe')).textContent, count: document.querySelector('#peopleCount').textContent, people: __allmylifeUndo.data().people.length, exp: document.querySelector('#peopleBtn').getAttribute('aria-expanded'), focus: document.activeElement && document.activeElement.matches('[data-pp-q]') }; })()`);
+    expect(list.heads.join('|') === 'Teachers|Not sorted yet' && list.rows === list.people && +list.count === list.people && /No memories yet/.test(list.zoe) && list.exp === 'true' && list.focus, `the People list: ${JSON.stringify(list)}`);
+    // Find: no match offers to add that name.
+    await b.type('Nobody Here');
+    expect(await b.ev(`!!document.querySelector('#pplPanel [data-pp-addname="Nobody Here"]') && !document.querySelector('#pplPanel [data-pp-open]')`), 'finding no one did not offer to add them');
+    await b.key('Escape');
+    expect((await P()).open && (await b.ev(`document.querySelectorAll('#pplPanel [data-pp-open]').length`)) === list.rows, 'Esc in the find box did not just empty it');
+    // 3. + Add person: a name, then the edit form with the cursor on Relationship.
+    await b.click('#pplPanel [data-pp-add]');
+    await b.type('Hannah Cole');
+    await b.key('Enter');
+    await b.waitFor(`__allmylifePeople.state().view === 'edit'`, 3000).catch(() => { throw new Error('+ Add person did not open the new person'); });
+    expect(await b.ev(`document.activeElement && document.activeElement.name === 'rel'`), 'the new person\'s form did not put the cursor on Relationship');
+    await waitSavedFile(dir, (d) => d.people.some((p) => p.name === 'Hannah Cole'), 'the new person');
+    expect(!(await filter()), 'opening someone in no memory lit up the timeline');
+    // 4. The form saves as you type, all in one Undo step.
+    const steps0 = await b.ev('__allmylifeUndo.steps().past');
+    await b.ev(`(() => { const f = document.querySelector('.pp-form'); const set = (n, v) => { const el = f.querySelector('[name="' + n + '"]'); el.value = v; el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true })); }; set('rel', 'coworker'); set('my', '2019'); set('mm', '3'); set('how', 'A conference in Porto.'); set('phone', '+351 912 345 678'); set('email', 'hannah@example.com'); set('notes', 'Line one\\nLine two'); return 1; })()`);
+    let saved = await waitSavedFile(dir, (d) => { const h = d.people.find((p) => p.name === 'Hannah Cole'); return h && h.notes === 'Line one\nLine two' && h.rel === 'coworker' && h.met === '2019-03'; }, 'the profile fields');
+    expect((await b.ev('__allmylifeUndo.steps().past')) - steps0 === 1, 'editing a profile made more than one Undo step');
+    // A name already taken is refused, and the old name stays.
+    await b.ev(`(() => { const n = document.querySelector('.pp-form [name="pname"]'); n.value = 'Zoe Lane'; n.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+    await b.waitFor(`!document.querySelector('[data-pp-err]').hidden`, 2000).catch(() => { throw new Error('a name already taken was not refused'); });
+    expect(!!(await person('Hannah Cole')), 'a name already taken replaced the person\'s name');
+    await b.ev(`(() => { const n = document.querySelector('.pp-form [name="pname"]'); n.value = 'Hannah Cole'; n.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+    // 5. Undo while the form is open puts its boxes back.
+    await b.ev('__allmylifeUndo.undo(); 1');
+    await b.waitFor(`!__allmylifeUndo.data().people.find((p) => p.name === 'Hannah Cole').rel && document.querySelector('.pp-form [name="rel"]').value === ''`, 3000).catch(() => { throw new Error('Undo did not put the form back'); });
+    await b.ev('__allmylifeUndo.redo(); 1');
+    // An unrelated change undone while the form is open (Undo replaces every object): typing still saves.
+    await b.ev(`(() => { __allmylifeUndo.change((d) => { d.events[0].title += ' x'; }); __allmylifeUndo.undo(); const n = document.querySelector('.pp-form [name="notes"]'); n.value = 'After an Undo'; n.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+    await waitSavedFile(dir, (d) => (d.people.find((p) => p.name === 'Hannah Cole') || {}).notes === 'After an Undo', 'an edit made after an unrelated Undo');
+    await b.ev(`(() => { const n = document.querySelector('.pp-form [name="notes"]'); n.value = 'Line one\\nLine two'; n.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+    await waitSavedFile(dir, (d) => (d.people.find((p) => p.name === 'Hannah Cole') || {}).notes === 'Line one\nLine two', 'the notes put back');
+    // A profile picture and a header photo, each in its own slot; removing the header photo keeps the picture.
+    const addPic = (kind, color) => b.ev(`(async () => { const c = document.createElement('canvas'); c.width = 400; c.height = 300; const x = c.getContext('2d'); x.fillStyle = '${color}'; x.fillRect(0, 0, 400, 300); const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.9)); const dt = new DataTransfer(); dt.items.add(new File([blob], '${kind}.jpg', { type: 'image/jpeg' })); const inp = document.querySelector('.pp-form [data-pp-file]'); inp.dataset.kind = '${kind}'; inp.files = dt.files; inp.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
+    await addPic('photo', '#c05030');
+    await waitSavedFile(dir, (d) => { const h = d.people.find((p) => p.name === 'Hannah Cole'); return h && h.photo && !h.cover; }, 'the profile picture');
+    await addPic('cover', '#3060a0');
+    await waitSavedFile(dir, (d) => { const h = d.people.find((p) => p.name === 'Hannah Cole'); return h && h.photo && h.cover && h.cover.file !== h.photo.file; }, 'the header photo');
+    await b.waitFor(`document.querySelector('.pp-form [data-pp-photo="cover"] [data-pp-rmphoto]') && document.querySelector('.pp-form [data-pp-photo="photo"] img')`, 3000).catch(() => { throw new Error('the form does not show both photos'); });
+    await b.click('.pp-form [data-pp-photo="cover"] [data-pp-rmphoto]');
+    await waitSavedFile(dir, (d) => { const h = d.people.find((p) => p.name === 'Hannah Cole'); return h && h.photo && !h.cover; }, 'the header photo removed');
+    // Esc leaves the form for the profile; the profile shows the details, How you met and "No memories together yet".
+    await b.ev(`document.querySelector('#pplPanel .pp-page').focus(), 1`);
+    await b.key('Escape');
+    await b.waitFor(`__allmylifePeople.state().view === 'profile'`, 3000).catch(() => { throw new Error('Esc did not leave the edit form'); });
+    let prof = await b.ev(`(() => { const p = document.querySelector('#pplPanel'); return { name: p.querySelector('.pp-hero h2').textContent, facts: p.querySelector('.pp-hero p').textContent, dts: [...p.querySelectorAll('.pp-facts dt')].map((x) => x.textContent), mail: (p.querySelector('.pp-facts a') || {}).href, chips: [...p.querySelectorAll('[data-pp-reveal]')].map((x) => x.dataset.ppReveal), how: (p.querySelector('.pp-how') || {}).textContent, none: !!p.querySelector('.pp-none-yet'), spot: !!p.querySelector('.pp-spot img'), blur: !!p.querySelector('.pp-cover.blur') }; })()`);
+    expect(prof.name === 'Hannah Cole' && /^Coworker.*Met Mar 2019/.test(prof.facts) && prof.dts.join() === 'Phone,Email,Notes' && prof.mail === 'mailto:hannah@example.com' && prof.chips.join() === 'photo,country' && prof.spot && prof.blur && /How you met.*A conference in Porto\./.test(prof.how) && prof.none, `Hannah's profile: ${JSON.stringify(prof)}`);
+    // Editing someone keeps a field a newer version wrote (Zoe's "future").
+    await b.click('#pplPanel [data-pp-all]');
+    await b.ev(`[...document.querySelectorAll('#pplPanel [data-pp-open]')].find((x) => x.textContent.includes('Zoe')).click(), 1`);
+    await b.click('#pplPanel [data-pp-edit]');
+    await b.ev(`(() => { const n = document.querySelector('.pp-form [name="how"]'); n.value = 'Next door, from 1999.'; n.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+    await waitSavedFile(dir, (d) => { const z = d.people.find((p) => p.name === 'Zoe Lane'); return z && z.how === 'Next door, from 1999.'; }, 'Zoe\'s edit');
+    expect((await person('Zoe Lane')).future === 7, 'editing a person dropped a field a newer version wrote');
+    await b.click('#pplPanel .pp-bar [data-pp-done]');
+    await b.waitFor(`__allmylifePeople.state().view === 'profile'`, 3000).catch(() => { throw new Error('Done did not leave Zoe\'s form'); });
+    // 6. Someone with memories: lit up, in date order, pointing at one outlines it on the timeline.
+    await b.click('#pplPanel [data-pp-all]');
+    await b.ev(`[...document.querySelectorAll('#pplPanel [data-pp-open]')].find((x) => x.textContent.includes('Chidinma')).click(), 1`);
+    const pid = (await P()).id;
+    expect((await filter()) === `person:${pid}`, `a profile did not light up their memories (${await filter()})`);
+    const story = await b.ev(`(() => { const d = __allmylifeUndo.data(); const want = d.events.filter((e) => (e.people || []).includes('${pid}') || (e.posts || []).some((p) => (p.people || []).includes('${pid}'))).length; const ids = [...document.querySelectorAll('#pplPanel [data-pp-hover]')].map((x) => x.dataset.ppHover); const starts = ids.map((id) => d.events.find((e) => e.id === id).start || '9999'); return { want, n: ids.length, sorted: starts.every((s, i) => !i || starts[i - 1] <= s), first: ids[0] }; })()`);
+    expect(story.n === story.want && story.n > 1 && story.sorted, `the story lists ${JSON.stringify(story)}`);
+    const before = await b.ev(`(() => { const el = document.querySelector('#lanes [data-ev="${story.first}"], #lanes [data-evs~="${story.first}"]'); return el ? el.outerHTML : ''; })()`);
+    await b.ev(`document.querySelector('#pplPanel [data-pp-hover="${story.first}"]').dispatchEvent(new PointerEvent('pointerover', { bubbles: true })), 1`);
+    await b.waitFor(`__allmylifePeople.state().ring === '${story.first}'`, 2000).catch(() => { throw new Error('pointing at a memory in the story did not outline it'); });
+    await browser.sleep(150); // the next frame draws it
+    const after = await b.ev(`(() => { const el = document.querySelector('#lanes [data-ev="${story.first}"], #lanes [data-evs~="${story.first}"]'); return el ? el.outerHTML : ''; })()`);
+    expect(before && after && before !== after, 'the pointed-at memory is not outlined on the timeline');
+    // 7. Esc closes the panel; the highlight stays (the next Esc clears it).
+    await b.ev(`document.querySelector('#pplPanel .pp-page').focus(), 1`);
+    await b.key('Escape');
+    expect(!(await P()).open && (await P()).ring === null && (await filter()) === `person:${pid}`, 'Esc did not close People, or took the highlight or the outline with it');
+    await b.key('Escape');
+    expect(!(await filter()), 'the second Esc did not clear the highlight');
+    // 8. Deleting someone takes them off their memories; Undo brings both back.
+    await b.click('#peopleBtn');
+    await b.ev(`[...document.querySelectorAll('#pplPanel [data-pp-open]')].find((x) => x.textContent.includes('Chidinma')).click(), 1`);
+    await b.click('#pplPanel [data-pp-edit]');
+    await b.ev(`document.querySelector('#pplPanel [data-pp-del]').scrollIntoView({ block: 'center' }), 1`);
+    await b.click('#pplPanel [data-pp-del]');
+    saved = await waitSavedFile(dir, (d) => !d.people.some((p) => p.id === pid) && !d.events.some((e) => (e.people || []).includes(pid)), 'the deleted person');
+    expect((await P()).view === 'list' && /Deleted Chidinma/.test(await toastText(b)), `after Delete person: ${JSON.stringify(await P())} / ${await toastText(b)}`);
+    await b.ev('__allmylifeUndo.undo(); 1');
+    await waitSavedFile(dir, (d) => d.people.some((p) => p.id === pid) && d.events.filter((e) => (e.people || []).includes(pid)).length === story.want, 'the person and their memories back after Undo');
+    // Delete typed in a People box never removes the memory selected on the timeline.
+    const n0 = await memoryCount(b);
+    if (!(await P()).open) await b.click('#peopleBtn');
+    if ((await P()).view !== 'list') await b.click('#pplPanel [data-pp-all]');
+    await b.click('#lanes [data-ev] .shape'); // a memory open in its card
+    await b.waitFor(`document.querySelector('#popover .ev-card')`, 3000).catch(() => { throw new Error('clicking a memory did not open its card'); });
+    const diag = await b.ev(`(() => { const q = document.querySelector('#pplPanel [data-pp-q]'); q.focus(); q.value = 'ab'; return document.activeElement === q; })()`);
+    expect(diag, 'the People find box could not take the keyboard with a card open');
+    await b.key('Delete');
+    await b.key('Backspace');
+    expect((await memoryCount(b)) === n0, 'Delete in the People find box removed a memory');
+    // 9. Other panels take the slot: On this day closes People.
+    await b.ev(`__allmylifeOnThisDay.open(); 1`);
+    expect(!(await P()).open, 'On this day did not close People');
+    // Saving and opening again keeps every field (a reload).
+    await b.ev('location.reload(), 1');
+    await b.waitFor(`window.__allmylifeUndo && document.querySelectorAll('#lanes [data-ev]').length > 5`, 10000);
+    const h = await person('Hannah Cole');
+    expect(h && h.rel === 'coworker' && h.met === '2019-03' && h.email === 'hannah@example.com' && h.phone === '+351 912 345 678', `Hannah after a reload: ${JSON.stringify(h)}`);
+  }, {
+    tweak: (d) => {
+      d.people.push(
+        { id: 'pz', name: 'Zoe Lane', rel: 'enemy', met: '1999-05', cc: 'gb', how: '  Next door, 1999.  ', phone: '   ', notes: 'x'.repeat(5000), photo: { file: '../evil.jpg', thumb: 'x' }, future: 7 },
+        { id: 'py', name: 'Yan Li', rel: 'teacher', met: '1700', cc: 'Spain' },
+      );
+    },
+  });
 }
 
 // ---------- Scrubber ----------
@@ -3502,6 +3638,8 @@ async function scrubCheck() {
     items: () => require('./items.cjs').check({ shots: SHOTS }),
     // On this day: what matches a day, the panel, its keys and ways in, and that it never saves.
     onthisday: onThisDayCheck,
+    // People: everyone, + Add person, profiles (saving, the story, the highlight, the outline), deleting.
+    people: peopleCheck,
     // The scrubber: dragging along the ruler, the card's age, country and post, its keys, and that it never saves.
     scrub: scrubCheck };
   for (const [name, fn] of Object.entries(checks)) {

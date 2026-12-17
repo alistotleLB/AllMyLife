@@ -603,6 +603,13 @@ function mediaInUse(json) {
       if (v && typeof v.poster === 'string') used.add(v.poster);
     }
   }
+  // A person's profile picture and header photo (2.3.0).
+  for (const p of Array.isArray(data.people) ? data.people : []) {
+    for (const ph of [p && p.photo, p && p.cover]) {
+      if (ph && typeof ph.file === 'string') used.add(ph.file);
+      if (ph && typeof ph.thumb === 'string') used.add(ph.thumb);
+    }
+  }
   return used;
 }
 
