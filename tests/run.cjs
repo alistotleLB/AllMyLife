@@ -3309,6 +3309,38 @@ async function backupCheck() {
 }
 
 // ---------- People (2.3.0) ----------
+// A timeline saved by an AllMyLife before 2.3.0 after a newer one: people are a name only, and those in
+// no memory are gone, but the `profiles` copy it kept brings them back; the next save writes both again.
+async function oldProfilesCheck() {
+  const tweak = (d) => {
+    const used = new Set(d.events.flatMap((e) => [...(e.people || []), ...(e.posts || []).flatMap((p) => p.people || [])]));
+    const first = d.people.find((p) => used.has(p.id));
+    const second = d.people.find((p) => used.has(p.id) && p !== first);
+    Object.assign(first, { rel: 'family', how: 'Taught me to cook.' });
+    d.people.push({ id: 'pzoe', name: 'Zoe Lane', cc: 'GB', met: '1999-05' });
+    d.profiles = Object.fromEntries(d.people.map(({ id, ...rest }) => [id, rest]));
+    // What the older build saves: { id, name } for those in a memory, with one renamed there.
+    d.people = d.people.filter((p) => used.has(p.id)).map((p) => ({ id: p.id, name: p === second ? 'Renamed there' : p.name }));
+    d._check = { first: first.id, second: second.id };
+  };
+  await withDemo('oldprofiles', async (b, dir) => {
+    const ids = await b.ev(`JSON.stringify(__allmylifeUndo.data()._check || null)`).then(JSON.parse);
+    const P = (id) => b.ev(`JSON.stringify(__allmylifeUndo.data().people.find((p) => p.id === ${JSON.stringify(id)}) || null)`).then(JSON.parse);
+    const zoe = await P('pzoe');
+    const first = await P(ids.first);
+    const second = await P(ids.second);
+    expect(zoe && zoe.name === 'Zoe Lane' && zoe.cc === 'GB' && zoe.met === '1999-05', `a person in no memory did not come back from "profiles": ${JSON.stringify(zoe)}`);
+    expect(first && first.rel === 'family' && first.how === 'Taught me to cook.', `a profile was not filled in from "profiles": ${JSON.stringify(first)}`);
+    expect(second && second.name === 'Renamed there', `the name the older build saved should win: ${JSON.stringify(second)}`);
+    expect(!(await b.ev(`'profiles' in __allmylifeUndo.data()`)), 'the timeline kept "profiles" as data of its own');
+    await b.ev(`__allmylifeUndo.change((d) => { d.settings.name = 'Sample two'; })`);
+    const saved = await waitSavedFile(dir, (d) => d.settings.name === 'Sample two', 'the change');
+    const sz = saved.people.find((p) => p.id === 'pzoe');
+    expect(sz && sz.cc === 'GB' && saved.profiles && saved.profiles.pzoe && saved.profiles.pzoe.cc === 'GB' && saved.profiles.pzoe.name === 'Zoe Lane' && !('id' in saved.profiles.pzoe), `the saved file should hold Zoe in "people" and "profiles": ${JSON.stringify({ sz, pz: saved.profiles && saved.profiles.pzoe })}`);
+    expect(Object.keys(saved.profiles).length === saved.people.length && saved.profiles[ids.first].how === 'Taught me to cook.', 'the saved "profiles" does not match the people');
+  }, { tweak });
+}
+
 // Someone with no memories is kept; their profile's fields are checked on load; People lists everyone
 // (grouped once anyone has a relationship); + Add person; the edit form saves as you type (one Undo step);
 // a profile lights up their memories (not for someone in none), lists them in date order after How you
@@ -3640,6 +3672,8 @@ async function scrubCheck() {
     onthisday: onThisDayCheck,
     // People: everyone, + Add person, profiles (saving, the story, the highlight, the outline), deleting.
     people: peopleCheck,
+    // A file an AllMyLife before 2.3.0 saved: the profiles it dropped come back from the copy it kept.
+    oldprofiles: oldProfilesCheck,
     // The scrubber: dragging along the ruler, the card's age, country and post, its keys, and that it never saves.
     scrub: scrubCheck };
   for (const [name, fn] of Object.entries(checks)) {

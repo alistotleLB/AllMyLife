@@ -577,7 +577,7 @@
   // Fields a newer AllMyLife wrote that this one doesn't know are kept as they are (from 1.12.0), so
   // opening and saving a file never loses them. Known fields are always checked, never copied raw.
   const KNOWN = {
-    top: ['app', 'version', 'settings', 'layers', 'colors', 'chapters', 'people', 'events', 'songs', 'titles', 'removedImports', 'createdAt', 'updatedAt'],
+    top: ['app', 'version', 'settings', 'layers', 'colors', 'chapters', 'people', 'events', 'songs', 'titles', 'removedImports', 'createdAt', 'updatedAt', 'profiles'],
     settings: ['name', 'birth', 'theme', 'startYear', 'endYear', 'tourDone', 'seenVersion', 'socialLayers', 'photoPosts', 'oneLayer'],
     event: ['id', 'layerId', 'title', 'start', 'end', 'ongoing', 'approx', 'locked', 'colorId', 'hex', 'notes', 'photos', 'cover', 'noCover', 'links', 'people', 'tags', 'related', 'place', 'createdAt', 'updatedAt', 'source', 'posts', 'videos', 'songs', 'degree', 'titles', 'solo', 'rating'],
     song: ['id', 'title', 'versionTitle', 'artist', 'album', 'year', 'length', 'kind', 'ids', 'cover', 'link', 'byHand', 'idsChecked'],
@@ -591,6 +591,14 @@
       out[k] = from[k];
     }
     return out;
+  }
+  // The timeline as saved: S.data plus `profiles`, each person's details again, by id. An AllMyLife
+  // before 2.3.0 keeps people as a name only (and only those in a memory) but keeps this copy when it
+  // saves, and its clean-up sees the photos named in it, so normalize can bring the profiles back.
+  function fileText(data, space) {
+    const profiles = {};
+    for (const { id, ...rest } of data.people || []) profiles[id] = rest;
+    return JSON.stringify({ ...data, profiles }, null, space);
   }
   const SONGS_MAX = 20000; // songs in a timeline
   const EV_SONGS = 50; // songs in one memory
@@ -695,6 +703,24 @@
     out.people = (Array.isArray(d.people) ? d.people : [])
       .filter((p) => p && typeof p === 'object' && strOf(p.name).trim())
       .map((p) => keepUnknown(personProfile(p, { id: personId(p.id), name: strOf(p.name).trim().slice(0, 60) }), p, KNOWN.person));
+    // The copy in `profiles` (see fileText) brings back what an AllMyLife before 2.3.0 lost when it
+    // saved this file: it keeps people as a name only, and only those in a memory, but keeps the
+    // `profiles` it doesn't know. What a person still has wins; only what's missing is filled in.
+    if (d.profiles && typeof d.profiles === 'object' && !Array.isArray(d.profiles)) {
+      const byId = new Map(out.people.map((p) => [p.id, p]));
+      for (const [raw, x] of Object.entries(d.profiles)) {
+        if (!x || typeof x !== 'object') continue;
+        let p = byId.get(personId.ref(raw));
+        if (!p) {
+          const name = strOf(x.name).trim().slice(0, 60);
+          if (!name || !ID_OK.test(raw)) continue;
+          p = { id: personId(raw), name };
+          out.people.push(p);
+          byId.set(p.id, p);
+        }
+        for (const [k, v] of Object.entries(personProfile(x, {}))) if (!Object.hasOwn(p, k)) p[k] = v;
+      }
+    }
     out.events = d.events
       .filter((e) => e && typeof e === 'object')
       .map((e) => {
@@ -1204,7 +1230,7 @@
       this.dirty = false;
       const stamp = S.data.updatedAt;
       this.pending = stamp; // the version the server will hold once this save lands
-      const json = JSON.stringify(S.data);
+      const json = fileText(S.data);
       let conflict = false;
       try {
         if (this.mode === 'server') {
@@ -1267,7 +1293,7 @@
     flushOnExit() {
       if (this.blocked || !(this.dirty || this.saving)) return;
       clearTimeout(this.timer);
-      const json = JSON.stringify(S.data);
+      const json = fileText(S.data);
       if (this.mode !== 'server') {
         if (lsSet(LS_DATA, json)) {
           this.dirty = false;
@@ -5449,6 +5475,7 @@
     let uploading = 0;
     let lastErr = '';
     let applyTimer = 0;
+    let discarded = false; // Discard was pressed: an upload that finishes later saves nothing
     const histGroup = `memory:${uid()}`; // everything changed in this form is one Undo step
 
     // The extra details (Ali chose "refined B", 15 Dec 2026, docs/mockups/memory-form/plan.md): those that
@@ -5781,6 +5808,7 @@
     // Save the form into the timeline if it's valid. Returns true when everything is saved.
     // opts.label names the Undo step; opts.alone makes it a step of its own (a song added or removed).
     function apply(opts = {}) {
+      if (discarded) return false;
       if (detailsOnly) return applyDetails(opts);
       clearTimeout(applyTimer);
       const r = read();
@@ -5834,6 +5862,7 @@
       if (songsUi) songsUi.stop();
       if (titlesUi) titlesUi.stop();
       if (how === 'discard') {
+        discarded = true;
         if (target) {
           const gone = target;
           S.data.events = S.data.events.filter((e) => e !== gone);
@@ -13098,7 +13127,7 @@
       return { ok: false, where: '', msg: `${msg} Nothing was erased.` };
     };
     if (Store.mode !== 'server') {
-      const jsonBlob = new Blob([JSON.stringify(S.data, null, 2)], { type: 'application/json' });
+      const jsonBlob = new Blob([fileText(S.data, 2)], { type: 'application/json' });
       if (opts.wait && deskBackup) return waitForSave(jsonBlob, `AllMyLife backup ${backupFileStamp()}.json`);
       download(jsonBlob, `AllMyLife backup ${backupFileStamp()}.json`);
       handedOver();
@@ -14994,7 +15023,7 @@
     } catch {}
   }
   // The timeline file's size in bytes (UTF-8), as the server counts it against its limit.
-  const dataBytes = () => new Blob([JSON.stringify(S.data)]).size;
+  const dataBytes = () => new Blob([fileText(S.data)]).size;
   // Waits until the timeline is saved: a slow save for as long as it takes, a failed one tried
   // again a few times. True when it is on disk.
   async function settleSave() {

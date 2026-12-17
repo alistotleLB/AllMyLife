@@ -552,6 +552,24 @@ async function memoryVideos() {
     await b.click('#popover .ph.vid [data-remove]');
     await waitSaved((e) => !('videos' in e), 'removing the only video should leave no "videos" on the memory');
     await b.key('Escape');
+    await sleep(300);
+    // Discard while a video is still uploading: the memory stays gone when the upload finishes.
+    await b.ev(`(() => { const L = window.LLImport; const p = L.poster; L.poster = async (x) => { await new Promise((r) => setTimeout(r, 1500)); L.poster = p; return p(x); }; return 1; })()`);
+    await b.click('#addBtn');
+    await b.click('#ctxMenu [data-ci="0"]');
+    await b.waitFor(`!!document.querySelector('#popover form.ev-form')`, 4000);
+    await b.click('#popover .ev-form [name="title"]');
+    await b.type('Late video');
+    await b.ev(`(async () => {
+      const blob = await (await fetch('photos/fbsamplev1.mp4')).blob();
+      const t = new DataTransfer(); t.items.add(new File([blob], 'late.mp4', { type: 'video/mp4' }));
+      const i = document.querySelector('#popover [data-file]'); i.files = t.files; i.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
+    await b.waitFor(`!!document.querySelector('#popover .ph.loading')`, 3000).catch(() => { throw new Error('the slow video upload never started'); });
+    await b.click('#popover .ev-form [data-del]');
+    await sleep(3500);
+    const late = await b.ev(`__allmylifeUndo.data().events.filter((e) => e.title === 'Late video').length`);
+    const lateSaved = JSON.parse(fs.readFileSync(path.join(dir, 'allmylife.json'), 'utf8')).events.filter((e) => e.title === 'Late video').length;
+    expect(!late && !lateSaved, `a memory discarded during a video upload came back when the upload finished (${late} in the app, ${lateSaved} saved)`);
     const errs = b.errors.filter((e) => !/favicon/i.test(e));
     expect(!errs.length, `the page logged errors: ${errs.slice(0, 3).join(' | ')}`);
   } finally {
