@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings: my sample next to Astra's recommendations</title>
+<style>
+  :root { --bg:#f3f0ea; --panel:#fff; --border:#e4dfd6; --text:#1c2027; --muted:#5d6470; --accent:#4657d6; --soft:#e8eafb; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; }
+  .wrap { max-width:1680px; margin:0 auto; padding:28px 24px 48px; }
+  h1 { font-size:24px; margin:0 0 6px; }
+  .intro { color:var(--muted); margin:0 0 18px; max-width:900px; }
+  details { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:12px 16px; margin-bottom:28px; }
+  summary { font-weight:600; cursor:pointer; }
+  details ol { margin:10px 0 0; padding-left:22px; font-size:14px; }
+  section { margin:0 0 36px; }
+  h2 { font-size:19px; margin:0 0 10px; }
+  .pair { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  figure { margin:0; background:var(--panel); border:1px solid var(--border); border-radius:10px; overflow:hidden; }
+  figure img { display:block; width:100%; height:auto; border-bottom:1px solid var(--border); }
+  figcaption { padding:10px 14px 12px; font-size:14px; }
+  figcaption b { display:block; font-size:13px; text-transform:none; color:var(--accent); margin-bottom:2px; }
+  .note { margin:10px 2px 0; font-size:14px; color:var(--muted); }
+  .note b { color:var(--text); }
+  @media (max-width: 1000px) { .pair { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Settings: my sample next to Astra’s recommendations</h1>
+  <p class="intro">Left: my working sample of direction A, built with the app’s real styles (real screenshots). Right: Astra redrew the same screen with all 12 of its recommendations applied (generated images: their text and details aren’t exact). Click any image to see it full size.</p>
+  <details><summary>Astra’s 12 recommendations</summary><ol>
+    <li>Faint tint on the backup warning; Try again the only filled button.</li>
+    <li>“Settings saved”, shown briefly after edits, not a permanent green message.</li>
+    <li>On the smallest window, show there’s more below.</li>
+    <li>Start over neutral until selected, and say exactly what it resets.</li>
+    <li>Turn the years line into a miniature of the layered timeline.</li>
+    <li>Stronger contrast for secondary text, especially in dark mode.</li>
+    <li>Backup and storage boxes built the same way.</li>
+    <li>Save and Remove (Search keys) at standard button size, lined up with their fields.</li>
+    <li>Refine the dropdowns and year fields; make automatic values look editable.</li>
+    <li>One release-notes link instead of “What’s in 2.4.0” and “See what’s new”.</li>
+    <li>Use some empty space for context (a birthday-based preview, a short version history).</li>
+    <li>Remove subtitles that only repeat the heading.</li>
+  </ol></details>
+  <section><h2>1 · Backup problem</h2>
+    <div class="pair">
+      <figure><a href="mine-1-backup-problem.png" target="_blank"><img src="mine-1-backup-problem.png" alt="My sample: backup problem"></a><figcaption><b>Mine</b>White notice, two filled buttons (Try again and Done), permanent “All changes saved”, red Start over.</figcaption></figure>
+      <figure><a href="astra-1-backup-problem.png" target="_blank"><img src="astra-1-backup-problem.png" alt="Astra: backup problem"></a><figcaption><b>Astra</b>Pink notice, Try again the only filled button, Done outlined, no saved message, “Saved in” laid out like the notice, Start over grey.</figcaption></figure>
+    </div>
+    <p class="note"><b>Astra’s is better here.</b> One filled button makes Try again the obvious next step, and the two boxes now line up. Its name “Reset your timeline…” is accurate for once (see the naming problem below).</p>
+  </section>
+
+  <section><h2>2 · You</h2>
+    <div class="pair">
+      <figure><a href="mine-2-you.png" target="_blank"><img src="mine-2-you.png" alt="My sample: You"></a><figcaption><b>Mine</b>Name, birthday, one note. Lots of open space.</figcaption></figure>
+      <figure><a href="astra-2-you.png" target="_blank"><img src="astra-2-you.png" alt="Astra: You"></a><figcaption><b>Astra</b>No subtitle; adds a “Timeline preview” with an age row (Born, Age 10, 20, 30) under the years.</figcaption></figure>
+    </div>
+    <p class="note"><b>Mixed.</b> The age row is a good idea: it shows what the birthday does. The coloured bars above it are made up and mean nothing, and the preview belongs with “Years shown” (screen 3), not here. <b>Start over became “Reset all settings…”, which is wrong:</b> it empties the timeline.</p>
+  </section>
+
+  <section><h2>3 · Your timeline</h2>
+    <div class="pair">
+      <figure><a href="mine-3-timeline.png" target="_blank"><img src="mine-3-timeline.png" alt="My sample: Your timeline"></a><figcaption><b>Mine</b>Two empty year boxes and a plain blue line from 1990 to today.</figcaption></figure>
+      <figure><a href="astra-3-timeline.png" target="_blank"><img src="astra-3-timeline.png" alt="Astra: Your timeline"></a><figcaption><b>Astra</b>A small copy of the layered timeline over the years; the Automatic year boxes have a pencil so they look editable.</figcaption></figure>
+    </div>
+    <p class="note"><b>Astra’s is better, and the strongest idea of the round.</b> Built for real, the preview would draw your own layers in their own colours, shrunk, and update as you type a year, so you see exactly what you’re cutting off. Combined with the age row from screen 2, it becomes the one thing in Settings that only AllMyLife has.</p>
+  </section>
+
+  <section><h2>4 · Search keys</h2>
+    <div class="pair">
+      <figure><a href="mine-4-keys.png" target="_blank"><img src="mine-4-keys.png" alt="My sample: Search keys"></a><figcaption><b>Mine</b>Small Save and Remove buttons, shorter than the key field.</figcaption></figure>
+      <figure><a href="astra-4-keys.png" target="_blank"><img src="astra-4-keys.png" alt="Astra: Search keys"></a><figcaption><b>Astra</b>Full-size Save and Remove at the field’s height; a shorter subtitle (“Get a free key from each service you want to use”).</figcaption></figure>
+    </div>
+    <p class="note"><b>Astra’s is better</b> on the buttons. Its new subtitle loses the useful part of mine (which services and why), so I’d keep my wording. Start over became “Reset timeline and settings…”.</p>
+  </section>
+
+  <section><h2>5 · The app, with an update ready</h2>
+    <div class="pair">
+      <figure><a href="mine-5-app-update.png" target="_blank"><img src="mine-5-app-update.png" alt="My sample: The app"></a><figcaption><b>Mine</b>“What’s in 2.4.0” and “See what’s new” both shown.</figcaption></figure>
+      <figure><a href="astra-5-app-update.png" target="_blank"><img src="astra-5-app-update.png" alt="Astra: The app"></a><figcaption><b>Astra</b>One “Release notes for 2.4.0” link; adds a two-line version history; “Settings saved” in grey.</figcaption></figure>
+    </div>
+    <p class="note"><b>Mixed.</b> One link is clearer. The version history only repeats the box above it (2.4.0 ready, 2.3.0 installed), so it’s clutter. <b>Start over became “Reset app settings…”, which is dangerously wrong:</b> someone wanting to reset a preference would empty their whole timeline.</p>
+  </section>
+
+  <section><h2>The naming problem</h2>
+    <p class="note">Astra named Start over four different ways on five screens: “Reset your timeline…”, “Reset all settings…”, “Reset timeline and settings…” and “Reset app settings…”. Only the first is true. Making it grey until hovered (recommendation 4) is right; renaming it should wait until you choose a name, and “Start over…” or “Empty my timeline…” are the honest options.</p>
+  </section>
+</div>
+</body>
+</html>

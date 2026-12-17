@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings, direction A: style tile</title>
+<link rel="stylesheet" href="../../../public/styles.css">
+<style>
+/* ── New Settings: direction A, with the agreed changes from Astra's review (17 Dec 2026).
+      These rules move into public/styles.css when it's built. ── */
+.modal-card.settings-card { width: min(920px, 100%); height: min(664px, calc(100vh - 32px)); }
+.settings { height: 100%; max-height: none; }
+.set-head { padding: 18px 24px 16px; min-height: 63px; }
+.modal-card .set-head h2 { font-size: 20px; }
+.set-status { transition: opacity 0.3s; }
+.set-status.gone { opacity: 0; }
+.set-shell { flex: 1; min-height: 0; display: grid; grid-template-columns: 268px minmax(0, 1fr); }
+
+/* The list of groups. */
+.set-nav { display: flex; flex-direction: column; gap: 2px; padding: 12px 10px; background: var(--panel-2); border-right: 1px solid var(--border); overflow: auto; }
+.set-tabs { display: flex; flex-direction: column; gap: 2px; }
+.set-tab { display: grid; grid-template-columns: 20px 1fr; align-items: center; column-gap: 11px; width: 100%; min-height: 42px; padding: 9px 12px; border: 0; border-radius: 9px; background: none; color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.set-tab:hover { background: var(--hover); }
+.set-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.set-tab[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.set-tab svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.set-tab .set-flag { grid-column: 2; display: flex; align-items: center; gap: 6px; margin-top: 2px; font-size: 12px; font-weight: 600; }
+.set-tab .set-flag::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+.set-flag.bad { color: var(--danger); }
+.set-flag.new { color: var(--accent); }
+.set-nav-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border); }
+/* Start over: quiet until you point at it (red means a problem everywhere else). */
+.set-tab.set-erase { color: var(--muted); min-height: 38px; }
+.set-tab.set-erase:hover, .set-tab.set-erase:focus-visible { color: var(--danger); background: color-mix(in srgb, var(--danger) 9%, transparent); }
+
+/* One group. */
+.set-main { display: flex; flex-direction: column; min-height: 0; }
+.set-pane { flex: 1; overflow: auto; padding: 24px 32px 28px; }
+.set-pane[hidden] { display: none; }
+.modal-card .set-pane > h3 { margin: 0 0 18px; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; color: var(--text); }
+.modal-card .set-pane > h3:has(+ .set-lede) { margin-bottom: 0; }
+.modal-card .set-pane > .set-lede { margin: 4px 0 20px; font-size: 14px; color: var(--muted); }
+.set-sub + .set-sub { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); }
+.modal-card .set-sub > h4 { margin: 0 0 10px; font-size: 14px; font-weight: 600; color: var(--text); }
+.set-sub .seg { margin-bottom: 0; }
+.set-pane .field > span { font-size: 13px; font-weight: 400; color: var(--muted); }
+.set-pane .field { margin: 0 0 14px; }
+.set-pane .row2 .field { margin-bottom: 0; }
+
+/* Cards: Backup, Saved in, the update. Icon and title on one row, everything else under the title.
+   A problem is the same card in red. */
+.set-card { display: grid; grid-template-columns: 20px minmax(0, 1fr); column-gap: 12px; padding: 16px 18px; border: 1px solid var(--border); border-radius: 10px; margin-bottom: 16px; }
+.set-card > svg { width: 20px; height: 20px; fill: none; stroke: var(--muted); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; margin-top: 1px; }
+.set-card > div { min-width: 0; }
+.modal-card .set-card-t { margin: 0; font-size: 15px; font-weight: 600; color: var(--text); }
+.modal-card .set-card p:not(.set-card-t) { margin: 4px 0 0; font-size: 14px; color: var(--text); }
+.modal-card .set-card p.set-note { font-size: 13px; color: var(--muted); }
+.set-card .set-acts { gap: 8px; margin-top: 14px; }
+.set-card .set-acts .link-btn { margin: 0; }
+.set-card .set-pathbox { margin-top: 10px; }
+.set-card.bad { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 5%, var(--panel)); margin-bottom: 20px; }
+.set-card.bad > svg { stroke: var(--danger); }
+.modal-card .set-card.bad .set-card-t { color: var(--danger); }
+.set-card .btn.primary { min-width: 104px; }
+.set-pathbox { padding: 7px 10px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--border); font: 13px Consolas, "Cascadia Mono", monospace; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: text; }
+.set-ok { color: var(--ok); font-size: 13px; font-weight: 600; margin-left: 10px; }
+.modal-card .set-priv { display: flex; align-items: flex-start; gap: 9px; margin: 4px 0 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
+.set-priv svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; margin-top: 1px; }
+
+/* Year boxes: a pencil says "type a year here" while they're automatic. */
+.set-yr { position: relative; display: block; }
+.set-yr input { width: 100%; padding-right: 34px; }
+.set-yr input::placeholder { color: var(--muted); opacity: 1; }
+.set-yr svg { position: absolute; right: 10px; top: 50%; width: 16px; height: 16px; margin-top: -8px; fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.set-yr input:not(:placeholder-shown) + svg { display: none; }
+
+/* The preview: your own layers, shrunk, with the years and your age under them. */
+.set-preview { margin-top: 16px; }
+.set-preview svg { display: block; width: 100%; overflow: visible; }
+.set-preview text { font: 12px var(--font); fill: var(--muted); }
+.set-preview text.age { fill: var(--faint); }
+.set-preview .pv-axis { stroke: var(--grid-major); stroke-width: 1; }
+.set-preview .pv-tick { stroke: var(--grid-major); stroke-width: 1; }
+.set-preview .pv-grid { stroke: var(--grid); stroke-width: 1; }
+.set-preview .pv-cut { fill: var(--panel); opacity: 0.78; }
+.set-preview .pv-edge { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 3 3; }
+.set-preview text.hid { fill: var(--faint); opacity: 0.6; }
+.set-preview text.edge { fill: var(--accent); font-weight: 600; }
+.set-preview text.age.edge { font-weight: 400; }
+
+/* Search keys: Save and Remove as big as the box they belong to. */
+.set-pane .tk-part:first-of-type { border-top: 0; padding-top: 0; }
+.set-pane .tk-row .btn { height: 34px; }
+
+.set-foot { justify-content: flex-end; padding: 12px 24px; border-top: 1px solid var(--border); }
+.set-foot .btn { min-width: 96px; }
+
+@media (max-width: 760px) {
+  .set-shell { grid-template-columns: 176px minmax(0, 1fr); }
+  .set-pane { padding: 20px 20px 24px; }
+  .set-tab { column-gap: 9px; padding: 8px 10px; }
+}
+
+/* Tile only: no pop-in (screenshots), and the page behind the dialog. */
+*, *::before { animation: none !important; transition: none !important; }
+body { margin: 0; height: 100vh; overflow: hidden; background: var(--bg); }
+.tile-back { position: fixed; inset: 0; background:
+  repeating-linear-gradient(180deg, transparent 0 63px, var(--border) 63px 64px),
+  repeating-linear-gradient(90deg, transparent 0 79px, var(--grid) 79px 80px); }
+</style>
+</head>
+<body>
+<div class="tile-back" aria-hidden="true"></div>
+<div class="modal">
+  <div class="modal-card settings-card" role="dialog" aria-modal="true" aria-labelledby="setTitle">
+    <form class="settings" autocomplete="off" novalidate onsubmit="return false">
+      <div class="set-head"><h2 id="setTitle">Settings</h2><span class="set-status gone" data-status aria-live="polite">✓ All changes saved</span></div>
+      <div class="set-shell">
+        <nav class="set-nav">
+          <div class="set-tabs" role="tablist" aria-orientation="vertical" aria-label="Settings groups">
+            <button type="button" class="set-tab" role="tab" id="t-you" aria-controls="p-you" data-pane="you">
+              <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 20c1.2-3.6 4-5.5 7.5-5.5s6.3 1.9 7.5 5.5"/></svg><span>You</span></button>
+            <button type="button" class="set-tab" role="tab" id="t-timeline" aria-controls="p-timeline" data-pane="timeline">
+              <svg viewBox="0 0 24 24"><path d="M1 12h1.8M7.2 12h2.6M14.2 12h2.6M21.2 12h1.8"/><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg><span>Your timeline</span></button>
+            <button type="button" class="set-tab" role="tab" id="t-safe" aria-controls="p-safe" data-pane="safe">
+              <svg viewBox="0 0 24 24"><path d="M12 3l7 3v5.5c0 4.3-3 7.7-7 9.5-4-1.8-7-5.2-7-9.5V6z"/></svg><span>Keeping your memories safe</span>
+              <span class="set-flag bad" data-flag="safe">Needs attention</span></button>
+            <button type="button" class="set-tab" role="tab" id="t-keys" aria-controls="p-keys" data-pane="keys">
+              <svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l2 2M14 9l2 2"/></svg><span>Search keys</span></button>
+            <button type="button" class="set-tab" role="tab" id="t-app" aria-controls="p-app" data-pane="app">
+              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg><span>The app</span>
+              <span class="set-flag new" data-flag="app" hidden>Update ready</span></button>
+          </div>
+          <div class="set-nav-foot">
+            <button type="button" class="set-tab set-erase" title="Empties your timeline. You’re asked first, and offered a backup.">
+              <svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4.5h4.5"/></svg><span>Start over…</span></button>
+          </div>
+        </nav>
+
+        <div class="set-main">
+          <!-- You -->
+          <section class="set-pane" role="tabpanel" id="p-you" aria-labelledby="t-you" hidden>
+            <h3>You</h3>
+            <label class="field"><span>Your name</span><input name="name" type="text" maxlength="40" value="Maya Okafor"></label>
+            <div class="field"><span>Birthday</span><div class="date-row">
+              <input class="yr" name="by" type="number" value="1990" aria-label="Year">
+              <select aria-label="Month"><option>January</option><option>February</option><option selected>March</option></select>
+              <select aria-label="Day"><option selected>14</option></select></div></div>
+            <p class="set-note">Your age is shown everywhere on the timeline.</p>
+          </section>
+
+          <!-- Your timeline -->
+          <section class="set-pane" role="tabpanel" id="p-timeline" aria-labelledby="t-timeline" hidden>
+            <h3>Your timeline</h3>
+            <div class="set-sub"><h4>Years shown</h4>
+              <div class="row2">
+                <div class="grow"><label class="field"><span>Starts in</span><span class="set-yr"><input name="startYear" type="number" placeholder="Automatic (1990)"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg></span></label></div>
+                <div class="grow"><label class="field"><span>Ends in</span><span class="set-yr"><input name="endYear" type="number" placeholder="Automatic (today)"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg></span></label></div>
+              </div>
+              <div class="set-preview" data-preview></div>
+            </div>
+            <div class="set-sub"><h4 id="hApp">Appearance</h4>
+              <div class="seg" role="radiogroup" aria-labelledby="hApp"><button type="button" class="on">Match system</button><button type="button">Light</button><button type="button">Dark</button></div>
+            </div>
+            <div class="set-sub"><h4 id="hSoc">Social media layers</h4>
+              <div class="seg" role="radiogroup" aria-labelledby="hSoc"><button type="button" class="on">Own layers</button><button type="button">Shared layers</button><button type="button">One layer</button></div>
+              <p class="set-note">Facebook, Instagram and X each get layers of their own.</p>
+            </div>
+          </section>
+
+          <!-- Keeping your memories safe -->
+          <section class="set-pane" role="tabpanel" id="p-safe" aria-labelledby="t-safe" hidden>
+            <h3>Keeping your memories safe</h3>
+            <div data-backup></div>
+            <div class="set-card">
+              <svg viewBox="0 0 24 24"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l2 2h9A1.5 1.5 0 0 1 21 9.5v8A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5z"/></svg>
+              <div><p class="set-card-t">Saved in</p>
+                <div class="set-pathbox" title="C:\Users\Maya\Documents\AllMyLife">C:\Users\Maya\Documents\AllMyLife</div>
+                <div class="set-acts"><button type="button" class="btn">Show in File Explorer</button><button type="button" class="btn">Move to another folder…</button></div></div>
+            </div>
+            <p class="set-priv"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span>Your memories are never sent anywhere.<br>AllMyLife also keeps a copy of each of the last 30 days on this computer.</span></p>
+          </section>
+
+          <!-- Search keys -->
+          <section class="set-pane" role="tabpanel" id="p-keys" aria-labelledby="t-keys" hidden>
+            <h3>Search keys</h3>
+            <p class="set-lede">To find movies, series and games, AllMyLife asks TMDB and RAWG. Each needs a free key of your own.</p>
+            <section class="tk-part"><h3>TMDB <span class="tk-what">for movies and series</span> <span class="tk-state on">Key saved</span></h3>
+              <div class="tk-row"><input type="text" placeholder="Paste a new key to replace it" aria-label="TMDB key"><button type="button" class="btn">Save</button><button type="button" class="btn">Remove</button></div></section>
+            <section class="tk-part"><h3>RAWG <span class="tk-what">for games</span> <span class="tk-state">No key yet</span></h3>
+              <ol><li>Make a free account at <a href="#">rawg.io</a>.</li><li>Open <a href="#">API</a> and copy your key.</li><li>Paste it here.</li></ol>
+              <div class="tk-row"><input type="text" placeholder="Paste your RAWG key" aria-label="RAWG key"><button type="button" class="btn">Save</button></div></section>
+            <p class="set-priv" style="margin-top:14px"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span>Your keys stay on this computer. They’re never saved in your timeline or your backups.</span></p>
+          </section>
+
+          <!-- The app -->
+          <section class="set-pane" role="tabpanel" id="p-app" aria-labelledby="t-app" hidden>
+            <h3>The app</h3>
+            <div data-update></div>
+            <label class="check" style="color:var(--text)"><input type="checkbox" checked><span>Download updates automatically</span></label>
+            <div class="set-acts" style="margin-top:2px"><button type="button" class="link-btn">About AllMyLife</button></div>
+          </section>
+
+          <div class="modal-actions set-foot"><button type="button" class="btn">Done</button></div>
+        </div>
+      </div>
+    </form>
+  </div>
+</div>
+<script>
+  const q = new URLSearchParams(location.search);
+  if (q.get('theme')) document.documentElement.dataset.theme = q.get('theme');
+  const $ = (s, r = document) => r.querySelector(s);
+  const ICON_WARN = '<svg viewBox="0 0 24 24"><path d="M12 3.5 2.5 20h19z"/><path d="M12 10v4.5M12 17.2v.01"/></svg>';
+  const ICON_DISK = '<svg viewBox="0 0 24 24"><rect x="3" y="13" width="18" height="7" rx="1.5"/><path d="M6 13l2-8h8l2 8M17 16.5h.01"/></svg>';
+  const ICON_APP = '<svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M3 9h18M6.5 6.8h.01M9 6.8h.01"/></svg>';
+
+  // ── Backup: a problem comes first, as a red card with its fix.
+  let backup = q.get('backup') || 'failed'; // failed | busy | ok
+  function paintBackup() {
+    const host = $('[data-backup]');
+    if (backup === 'failed') host.innerHTML = `<div class="set-card bad" role="alert">${ICON_WARN}<div>
+        <p class="set-card-t">Today’s backup wasn’t made.</p>
+        <p>The drive E: (Backup) isn’t plugged in. Plug it in, then try again.</p>
+        <p class="set-note">Last good backup: yesterday at 21:04. Your memories on this computer are safe.</p>
+        <div class="set-acts"><button type="button" class="btn primary" data-try>Try again</button><button type="button" class="link-btn">Restore from backup…</button></div></div></div>`;
+    else if (backup === 'busy') host.innerHTML = `<div class="set-card">${ICON_DISK}<div><p class="set-card-t">Backing up…</p><p class="set-note">To E:\\AllMyLife backups</p></div></div>`;
+    else host.innerHTML = `<div class="set-card">${ICON_DISK}<div><p class="set-card-t">Backup</p>
+        <p>Last backup: ${q.get('backup') === 'ok' ? 'today at 09:30' : 'just now'}</p>
+        <p class="set-note">In E:\\AllMyLife backups · <button type="button" class="link-btn small">Show</button></p>
+        <div class="set-acts"><button type="button" class="btn" data-backup-now>Back up now</button><button type="button" class="link-btn">Restore from backup…</button></div></div></div>`;
+    $('[data-flag="safe"]').hidden = backup !== 'failed';
+    const t = $('[data-try]', host);
+    if (t) t.onclick = () => {
+      backup = 'busy'; paintBackup();
+      setTimeout(() => { backup = 'ok'; paintBackup(); $('[data-backup-now]').focus(); }, 1400);
+    };
+  }
+
+  // ── Updates: one card; its link reads "What's new in <version>".
+  function paintUpdate() {
+    const ready = q.get('update') === 'ready';
+    $('[data-flag="app"]').hidden = !ready;
+    $('[data-update]').innerHTML = ready
+      ? `<div class="set-card">${ICON_APP}<div><p class="set-card-t">AllMyLife 2.4.0 is ready to install</p><p class="set-note">You have 2.3.0. AllMyLife closes for a moment and opens again.</p><div class="set-acts"><button type="button" class="btn primary">Restart to update</button><button type="button" class="link-btn">What’s new in 2.4.0</button></div></div></div>`
+      : `<div class="set-card">${ICON_APP}<div><p class="set-card-t">AllMyLife 2.3.0<span class="set-ok">✓ Up to date</span></p><p class="set-note">Checked today at 09:12</p><div class="set-acts"><button type="button" class="btn">Check for updates</button><button type="button" class="link-btn">What’s new in 2.3.0</button></div></div></div>`;
+  }
+
+  // ── The preview of Years shown: Maya's own layers, shrunk, redrawn as she types a year.
+  const TODAY = 2026.96;
+  const LAYERS = [
+    { color: '#4f86e8', bars: [[1990, 2008.6], [2008.6, TODAY]] },                                   // Country
+    { color: '#e8892d', bars: [[1990, 2003], [2003.2, 2008.5], [2008.7, 2015], [2015.3, TODAY]] },   // Home
+    { color: '#e05577', bars: [[2011, 2014.5], [2017, TODAY]] },                                      // Relationships
+    { color: '#7b62e0', bars: [[1996, 2008.4], [2008.8, 2012.5]] },                                   // Education
+    { color: '#e2a614', dots: [1990.2, 1998.5, 2006, 2008.6, 2012.5, 2017.3, 2019.6, 2023, 2025.5] }, // Events
+  ];
+  const BIRTH = 1990.2;
+  const yearOrNull = (v) => { const n = Number(v); return v && Number.isInteger(n) && n >= 1800 && n <= 2200 ? n : null; };
+  function drawPreview() {
+    const box = $('[data-preview]');
+    const W = box.clientWidth;
+    if (!W) return;
+    const sy = yearOrNull($('[name="startYear"]').value.trim());
+    const ey = yearOrNull($('[name="endYear"]').value.trim());
+    const s = sy || 1990, e = ey ? ey + 1 : TODAY;
+    const lo = Math.min(1990, s), hi = Math.max(TODAY, e);
+    const pad = 4, x = (y) => pad + ((y - lo) / (hi - lo)) * (W - 2 * pad);
+    const rowH = 7, gap = 5, top = 2, lanesH = LAYERS.length * (rowH + gap) - gap;
+    const axisY = top + lanesH + 8;
+    let g = '';
+    for (let d = Math.ceil(lo / 10) * 10; d <= hi; d += 10) g += `<line class="pv-grid" x1="${x(d)}" y1="0" x2="${x(d)}" y2="${axisY}"/>`;
+    LAYERS.forEach((l, i) => {
+      const y = top + i * (rowH + gap);
+      for (const [a, b] of l.bars || []) g += `<rect x="${x(a) + 0.5}" y="${y}" width="${Math.max(2, x(b) - x(a) - 1)}" height="${rowH}" rx="3.5" fill="${l.color}"/>`;
+      for (const d of l.dots || []) g += `<circle cx="${x(d)}" cy="${y + rowH / 2}" r="3.5" fill="${l.color}"/>`;
+    });
+    // What the timeline won't show: veiled, with a dashed edge where it now starts or ends.
+    if (s > lo) g += `<rect class="pv-cut" x="0" y="0" width="${x(s)}" height="${axisY}"/><line class="pv-edge" x1="${x(s)}" y1="-2" x2="${x(s)}" y2="${axisY}"/>`;
+    if (e < hi) g += `<rect class="pv-cut" x="${x(e)}" y="0" width="${W - x(e)}" height="${axisY}"/><line class="pv-edge" x1="${x(e)}" y1="-2" x2="${x(e)}" y2="${axisY}"/>`;
+    g += `<line class="pv-axis" x1="0" y1="${axisY}" x2="${W}" y2="${axisY}"/>`;
+    // Years along the line, and your age under each one.
+    const marks = [];
+    for (let d = Math.ceil(lo / 10) * 10; d < hi - 3; d += 10) marks.push(d);
+    if (lo % 10) marks.unshift(lo);
+    const birthY = yearOrNull($('[name="by"]').value.trim());
+    const age = (d) => (birthY && d >= birthY ? (d === birthY ? 'Born' : `Age ${d - birthY}`) : '');
+    // The year where it now starts or ends is written at its dashed edge; marks too close to it give way.
+    const edges = [];
+    if (s > lo) edges.push(s);
+    if (ey && e < hi) edges.push(ey);
+    const label = (d, cls, anchor) => {
+      g += `<line class="pv-tick" x1="${x(d)}" y1="${axisY}" x2="${x(d)}" y2="${axisY + 4}"/>`;
+      g += `<text class="${cls}" x="${x(d)}" y="${axisY + 18}" text-anchor="${anchor}">${d}</text>`;
+      if (age(d)) g += `<text class="age ${cls}" x="${x(d)}" y="${axisY + 34}" text-anchor="${anchor}">${age(d)}</text>`;
+    };
+    for (const d of marks) {
+      if (edges.some((v) => Math.abs(x(v) - x(d)) < 44) || (!ey && W - x(d) < 44)) continue;
+      label(d, d < s || d > (ey || 9999) ? 'hid' : '', x(d) < 20 ? 'start' : 'middle');
+    }
+    for (const v of edges) label(v, 'edge', 'middle');
+    if (!ey) {
+      g += `<text x="${W}" y="${axisY + 18}" text-anchor="end">today</text>`;
+      if (birthY) g += `<text class="age" x="${W}" y="${axisY + 34}" text-anchor="end">Age ${2026 - birthY}</text>`;
+    }
+    const H = axisY + 40;
+    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Your timeline shows ${s} to ${ey || 'today'}">${g}</svg>`;
+  }
+  new ResizeObserver(drawPreview).observe($('[data-preview]'));
+
+  // ── Saving: "All changes saved" shows for a few seconds after a change, then fades.
+  let fade = 0;
+  function saved() {
+    const st = $('[data-status]');
+    st.classList.remove('gone');
+    clearTimeout(fade);
+    fade = setTimeout(() => st.classList.add('gone'), 3000);
+  }
+  $('form').addEventListener('input', (e) => { if (e.target.name === 'startYear' || e.target.name === 'endYear') drawPreview(); saved(); });
+  if (q.get('saved')) $('[data-status]').classList.remove('gone');
+  if (q.get('start')) $('[name="startYear"]').value = q.get('start');
+
+  // ── The list: click, or ↑ ↓ Home End.
+  const tabs = [...document.querySelectorAll('[role="tab"]')];
+  function show(id, focus) {
+    for (const t of tabs) {
+      const on = t.dataset.pane === id;
+      t.setAttribute('aria-selected', on);
+      t.tabIndex = on ? 0 : -1;
+      document.getElementById('p-' + t.dataset.pane).hidden = !on;
+      if (on && focus) t.focus();
+    }
+    if (id === 'timeline') drawPreview();
+  }
+  tabs.forEach((t, i) => {
+    t.onclick = () => show(t.dataset.pane);
+    t.onkeydown = (e) => {
+      const k = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+      if (k === undefined) return;
+      e.preventDefault();
+      show(tabs[(k + tabs.length) % tabs.length].dataset.pane, true);
+    };
+  });
+  paintBackup();
+  paintUpdate();
+  // Opens on the group that needs you, else the one asked for, else You.
+  show(q.get('pane') || (backup === 'failed' ? 'safe' : q.get('update') === 'ready' ? 'app' : 'you'));
+</script>
+</body>
+</html>

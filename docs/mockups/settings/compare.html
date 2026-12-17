@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AllMyLife Settings: three directions</title>
+<style>
+  :root { --bg:#f3f0ea; --panel:#fff; --border:#e4dfd6; --text:#1c2027; --muted:#5d6470; --accent:#4657d6; --soft:#e8eafb; --red:#c63f37; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; }
+  header { max-width:1180px; margin:0 auto; padding:32px 24px 8px; }
+  h1 { font-size:24px; margin:0 0 6px; }
+  header p { color:var(--muted); margin:0 0 4px; max-width:820px; }
+  .logic { max-width:1180px; margin:16px auto 0; padding:0 24px; }
+  .logic ol { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:16px 16px 16px 40px; margin:0; }
+  .logic li { margin:4px 0; }
+  section { max-width:1180px; margin:28px auto; padding:0 24px; }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:10px; overflow:hidden; }
+  .card a img { display:block; width:100%; height:auto; border-bottom:1px solid var(--border); }
+  .body { padding:18px 22px 22px; display:grid; grid-template-columns: 1fr 1fr; gap:8px 32px; }
+  h2 { font-size:20px; margin:0; grid-column:1/-1; display:flex; align-items:center; gap:10px; }
+  .tag { font-size:13px; font-weight:600; color:var(--accent); background:var(--soft); border-radius:99px; padding:2px 10px; }
+  dl { margin:0; } dt { font-weight:600; font-size:13px; color:var(--muted); margin-top:10px; } dd { margin:2px 0 0; }
+  .wont { grid-column:1/-1; margin-top:10px; padding-top:12px; border-top:1px solid var(--border); color:var(--muted); font-size:14px; }
+  .wont b { color:var(--text); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Settings: three directions</h1>
+  <p>Same content in all three: Maya’s settings on a day when the backup drive isn’t plugged in and the RAWG key isn’t set up yet. Click an image to see it full size.</p>
+</header>
+<div class="logic">
+  <ol>
+    <li><b>Five groups, personal to technical:</b> You · Your timeline · Keeping your memories safe · Search keys · The app. Start over stays apart, last, in red.</li>
+    <li><b>Problems come first</b>, with their fix right there (backup failed, update ready).</li>
+    <li><b>Changes save as you go</b>, with “All changes saved” and Undo, as today.</li>
+    <li><b>Other screens link straight to their group</b> (“Add it in Settings” opens Search keys).</li>
+    <li><b>Rows only show when they apply</b> (no Updates in the browser version, no social layers before an import).</li>
+  </ol>
+</div>
+
+<section><div class="card">
+  <a href="direction-a.png" target="_blank"><img src="direction-a.png" alt="Direction A mockup"></a>
+  <div class="body">
+    <h2>A · Sections on the side <span class="tag">Best for speed</span></h2>
+    <dl>
+      <dt>Reference</dt><dd>A card index drawer: every group has its own tab, you pull out one card at a time (like Windows Settings).</dd>
+      <dt>What you notice first, then do</dt><dd>The five group names, with a red “Needs attention” on the one that has a problem. Click a group and see only its few controls.</dd>
+    </dl>
+    <dl>
+      <dt>What it decides</dt><dd>A wider dialog, a left list of groups, one short calm pane on the right. Start over at the foot of the list.</dd>
+      <dt>Risk</dt><dd>One extra click to reach anything, and you can’t scan all settings at once.</dd>
+    </dl>
+    <p class="wont"><b>Won’t be built as drawn:</b> text is larger than the app’s real sizes; the timeline behind is invented.</p>
+  </div>
+</div></section>
+
+<section><div class="card">
+  <a href="direction-b.png" target="_blank"><img src="direction-b.png" alt="Direction B mockup"></a>
+  <div class="body">
+    <h2>B · Your life at a glance <span class="tag">Most distinctive</span></h2>
+    <dl>
+      <dt>Reference</dt><dd>A passport photo page for who you are, and a car’s dashboard for the tiles: each says its state before you touch it.</dd>
+      <dt>What you notice first, then do</dt><dd>Your name, age and a large ruler of the years your timeline shows (drag its ends). Then the tiles: the red one is the problem.</dd>
+    </dl>
+    <dl>
+      <dt>What it decides</dt><dd>Settings becomes a full page, everything on one screen without scrolling. Start over sits in a quiet bottom line.</dd>
+      <dt>Risk</dt><dd>Feels like a dashboard; tiles get cramped when a state has more to say (a download in progress, a failed key).</dd>
+    </dl>
+    <p class="wont"><b>Won’t be built as drawn:</b> the coloured lines under Social media layers are decoration; “Back to timeline” and “Done” do the same job, so one goes; the single key field would sit under RAWG only.</p>
+  </div>
+</div></section>
+
+<section><div class="card">
+  <a href="direction-c.png" target="_blank"><img src="direction-c.png" alt="Direction C mockup"></a>
+  <div class="body">
+    <h2>C · One page in order</h2>
+    <dl>
+      <dt>Reference</dt><dd>A pilot’s printed preflight checklist: numbered sections top to bottom, problems flagged before anything else.</dd>
+      <dt>What you notice first, then do</dt><dd>The red strip with Try again. Then read down the numbered sections, or jump with the index on the left.</dd>
+    </dl>
+    <dl>
+      <dt>What it decides</dt><dd>Closest to today’s Settings, but grouped, numbered, with a sticky index and an “Advanced settings” switch that hides rarely used controls.</dd>
+      <dt>Risk</dt><dd>Still a long page to scroll; the Advanced switch can hide something you’re looking for.</dd>
+    </dl>
+    <p class="wont"><b>Won’t be built as drawn:</b> the File / Edit / View menu bar (the app has none); “2 more in advanced settings” under You (nothing there is advanced); the years would stay type-in boxes, not menus.</p>
+  </div>
+</div></section>
+</body>
+</html>
