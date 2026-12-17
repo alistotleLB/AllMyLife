@@ -5855,6 +5855,8 @@
       let oldTitles = [];
       if (!target) {
         target = { id: uid(), createdAt: nowIso(), updatedAt: nowIso(), ...r.rec };
+        // Merging with main's 2.4.0 (the form keeps its own videos): seed the form's `videos` from
+        // preset.videos instead, or its next save drops them (tests/photos.cjs step 7 checks it).
         if (isNew && Array.isArray(preset.videos) && preset.videos.length) target.videos = preset.videos.slice(0, DAY_VIDEOS).map((v) => ({ ...v }));
         S.data.events.push(target);
         if (!pop.hidden && pop.contains(form)) S.sel = target.id;
@@ -8951,6 +8953,9 @@
     if (!phoDrag) return;
     const t = phoDropTarget(e);
     const picked = phoDrag;
+    // Let go here too: the drop redraws the panel, so its tile is gone and its dragend never reaches phoEl.
+    phoDrag = null;
+    document.body.classList.remove('lib-dragging');
     phoDropOff();
     hideTooltip();
     if (!t) return;

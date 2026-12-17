@@ -68,13 +68,13 @@ async function check({ withDemo, PHOTO_DROP, waitSavedFile, shots }) {
     const data = () => b.ev('__allmylifeUndo.data()');
     const tiles = () => b.ev(`[...document.querySelectorAll('#phoPanel [data-pho]')].map((t) => t.dataset.pho)`);
     const text = (sel) => b.ev(`(document.querySelector(${JSON.stringify(sel)}) || {}).textContent || ''`);
-    const tile = (key, sub = '') => `#phoPanel [data-pho="${key}.jpg"]${sub}`;
+    const tile = (key, sub = '', ext = 'jpg') => `#phoPanel [data-pho="${key}.${ext}"]${sub}`;
     // Scrolls a photo into the panel's view first, so a real click lands on it.
-    const onTile = async (key, sub) => {
-      await b.ev(`(document.querySelector('#phoPanel [data-pho="${key}.jpg"]').scrollIntoView({ block: 'center' }), 1)`);
+    const onTile = async (key, sub, ext = 'jpg') => {
+      await b.ev(`(document.querySelector('${tile(key, '', ext)}').scrollIntoView({ block: 'center' }), 1)`);
       await sleep(120);
-      await b.hover(tile(key));
-      await b.click(tile(key, sub));
+      await b.hover(tile(key, '', ext));
+      await b.click(tile(key, sub, ext));
     };
 
     // 1. The loader keeps a photo's own time; the bar's button counts every picture once.
@@ -217,6 +217,24 @@ async function check({ withDemo, PHOTO_DROP, waitSavedFile, shots }) {
     expect((await steps()) === before + 1, `making a memory took ${(await steps()) - before} Undo steps`);
     expect((await b.ev(`__allmylifePhotos.item('phsintra2.jpg').evs.length`)) === 2, 'the photo is not in both memories now');
 
+    // 7b. A memory made from a photo and a video keeps the video after Done (merging with the memory
+    // form that keeps its own videos must seed them from preset.videos); Undo takes it away again.
+    if (!(await st()).open) await b.key('p');
+    await onTile('phinsta2', ' [data-pho-tick]');
+    await onTile('phvideo1', ' [data-pho-tick]', 'mp4');
+    await b.click('[data-pho-act="new"]');
+    await b.waitFor(`!document.querySelector('#popover').hidden && !!document.querySelector('#popover form.ev-form')`, 3000);
+    await b.type('Feb clip');
+    await b.key('Enter');
+    await b.key('Escape'); // closing the form saves it one last time
+    await b.waitFor(`!document.querySelector('#popover form.ev-form')`, 3000).catch(() => { throw new Error('Esc did not close the memory made from a photo and a video'); });
+    await new Promise((r) => setTimeout(r, 800)); // the save after closing lands by now
+    d = await waitSavedFile(dir, (x) => x.events.some((e) => e.title === 'Feb clip'), 'the memory with a video');
+    const clip = d.events.find((e) => e.title === 'Feb clip');
+    expect((clip.videos || []).map((v) => v.file).join() === 'phvideo1.mp4' && clip.photos.map((p) => p.file).join() === 'phinsta2.jpg', `a memory made from a photo and a video saved ${JSON.stringify({ photos: clip.photos.map((p) => p.file), videos: (clip.videos || []).map((v) => v.file) })}`);
+    await b.key('z', { ctrl: true });
+    d = await waitSavedFile(dir, (x) => !x.events.some((e) => e.title === 'Feb clip'), 'Undo taking the memory with a video away');
+
     // 8. Add to a memory: the dialog finds one by name; Undo takes them back out.
     if (!(await st()).open) await b.key('p');
     await onTile('phinsta2', ' [data-pho-tick]');
@@ -268,6 +286,15 @@ async function check({ withDemo, PHOTO_DROP, waitSavedFile, shots }) {
     })()`);
     expect(/Add 1 photo/.test(dropped), `dragging onto Tagus Studio: ${dropped}`);
     await waitSavedFile(dir, (x) => (x.events.find((e) => e.id === 'e29').photos || []).some((p) => p.file === 'phaccra1.jpg'), 'the dragged photo in Content lead at Tagus Studio');
+    // The drop lets go of the drag even though its tile was redrawn: a later drop elsewhere adds nothing.
+    const after = await b.ev(`(() => {
+      const target = document.querySelector('#lanes [data-ev="e46"]');
+      const r = target.getBoundingClientRect();
+      const at = { bubbles: true, cancelable: true, dataTransfer: new DataTransfer(), clientX: r.x + 4, clientY: r.y + r.height / 2 };
+      target.dispatchEvent(new DragEvent('drop', at));
+      return { dragging: document.body.classList.contains('lib-dragging'), n: __allmylifeUndo.data().events.find((e) => e.id === 'e46').photos.filter((p) => p.file === 'phaccra1.jpg').length };
+    })()`);
+    expect(!after.dragging && !after.n, `the photo dragged earlier stayed picked up: ${JSON.stringify(after)}`);
 
     // 12. One slot: On this day and Your library take it; a memory's card takes the panel to its photos.
     if (!(await st()).open) await b.key('p');
