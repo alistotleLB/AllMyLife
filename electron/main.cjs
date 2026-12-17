@@ -177,6 +177,7 @@ async function boot() {
   setUpBackups();
   setUpFromLifeLine();
   setUpSnapshots();
+  setUpPhotoCopies();
   setUpHealth();
   if (folderMissing) {
     win.loadFile(path.join(__dirname, 'missing-folder.html'), { query: { path: folder.broken ? '' : folder.dataDir } });
@@ -668,6 +669,50 @@ function setUpSnapshots() {
     if (fs.existsSync(snapshotLast)) shell.showItemInFolder(snapshotLast);
     else if (isFolder(path.dirname(snapshotLast))) shell.openPath(path.dirname(snapshotLast)); // a folder only, never a file
     else return false;
+    return true;
+  });
+}
+
+// "Save copies…" in Your photos: the picked photos and videos, copied from the memories folder into a
+// folder you choose, under names the page made ("2023-10-14 Sintra with Chidinma.jpg"). Only files of
+// the photos folder, by their own names, and only into the folder just chosen; nothing is overwritten.
+const PHOTO_FILE = /^[a-z0-9]{6,40}(?:\.thumb)?\.(?:jpe?g|png|webp|gif|avif|bmp|mp4|m4v|webm|mov)$/;
+let photoCopiesLast = null; // the folder the last copies went to (Show folder opens only this one)
+function setUpPhotoCopies() {
+  const fromSender = (e) => win && e.sender === win.webContents;
+  ipcMain.handle('photos-save-copies', async (e, files) => {
+    if (!fromSender(e) || !Array.isArray(files) || !files.length || files.length > 20000) return { error: 'nothing to save' };
+    const list = files.filter((f) => f && PHOTO_FILE.test(String(f.file)) && typeof f.name === 'string');
+    if (!list.length) return { error: 'nothing to save' };
+    let dir = !app.isPackaged && process.env.ALLMYLIFE_TEST_PICK; // tests: no picker window
+    if (!dir) {
+      const r = await dialog.showOpenDialog(win, { title: `Save ${list.length === 1 ? 'a copy' : `${list.length} copies`} to…`, defaultPath: app.getPath('pictures'), buttonLabel: 'Save here', properties: ['openDirectory', 'createDirectory'] });
+      if (r.canceled || !r.filePaths[0]) return { canceled: true };
+      dir = r.filePaths[0];
+    }
+    const src = path.join(folder.dataDir, 'photos');
+    let saved = 0;
+    let failed = 0;
+    for (const f of list) {
+      // The page's name, made safe again here: no folders, no characters Windows refuses.
+      const ext = path.extname(f.file).toLowerCase();
+      let base = path.basename(String(f.name)).replace(/\.[^.]*$/, '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').trim().slice(0, 100).replace(/[. ]+$/, "") || "Photo";
+      if (/^(con|prn|aux|nul|com\d|lpt\d)$/i.test(base)) base = `${base} photo`;
+      let out = path.join(dir, `${base}${ext}`);
+      for (let n = 2; fs.existsSync(out); n++) out = path.join(dir, `${base} (${n})${ext}`);
+      try {
+        await fs.promises.copyFile(path.join(src, f.file), out, fs.constants.COPYFILE_EXCL);
+        saved++;
+      } catch {
+        failed++;
+      }
+    }
+    photoCopiesLast = dir;
+    return { saved, failed, folderName: path.basename(dir) || dir };
+  });
+  ipcMain.handle('photos-show-folder', (e) => {
+    if (!fromSender(e) || !photoCopiesLast) return false;
+    shell.openPath(photoCopiesLast);
     return true;
   });
 }

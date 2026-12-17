@@ -56,6 +56,11 @@ contextBridge.exposeInMainWorld('allmylifeDesktop', {
       ipcRenderer.on('lifeline-progress', (_e, pct) => cb(pct));
     },
   },
+  // Your photos → Save copies…: files [{ file, name }] -> { saved, failed, folderName } | { canceled } | { error }
+  photos: {
+    saveCopies: (files) => ipcRenderer.invoke('photos-save-copies', files),
+    showFolder: () => ipcRenderer.invoke('photos-show-folder'),
+  },
   // Where memories are saved: { dataDir, custom, defaultDir, missing }
   storage: {
     get: () => ipcRenderer.invoke('storage-get'),

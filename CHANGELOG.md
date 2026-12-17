@@ -2,6 +2,14 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. A fix-only release raises the last number, new features raise the middle one, and a big change, such as a new saved-file layout that older versions can't open, raises the first. 1.0.0 is the first Windows app published on GitHub.
 
+## 2.7.0 (17 December 2026)
+
+- Your photos: every photo and video in your memories in one place beside your timeline, by year and month. Press P or click Photos.
+- Search your photos: combine people, places, countries, months and years, like “Mum 2025” or “USA January”.
+- Photos on your timeline: point at a photo to see its memory and month, or open it large and step through them all.
+- Select photos: make a new memory from them, add them to a memory, or drag them onto one.
+- General performance and stability improvements.
+
 ## 2.6.0 (17 December 2026)
 
 - Memories on the map: pick a place on Your map to see its memories as photo cards along the years you were there, then show them on the timeline.

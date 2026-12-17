@@ -46,3 +46,11 @@ Same fictional sample in all three: Maya Okafor's timeline (born 1990; chapters 
 Mockups made on Astra (job `mockup`, medium), from `ref-timeline.jpg`, `ref-light.png` and `ref-panel.png` (the people profile, direction C2).
 
 Mockup slips not to copy (all three): "2,517 photos and videos (2431 photos + 86 videos)" says the count twice (keep "2,517 photos and videos"); the top bar shows "?" where the app has ⋯. A: the filters take two rows and the selection bar wraps to two rows (in the build: one row of filters with Photos/Videos and Person in a "More" menu, and the bar's less-used actions under "⋯"). B: invents a "?" button in the dialog. C: drifted from the brief: the drawer is mostly an ordinary grid, and the film strip at its foot is sparse and repeats the Whole life strip (two time strips at once); the timeline is squashed to one thin row per layer. If Ali likes C, it needs a second mockup with the strip as the main thing.
+
+## Ali's choice (17 Dec 2026)
+**A, "Beside your timeline"**, with the slips above fixed. The three open questions weren't answered, so the plan's answers stand: no loose photos, no favourites, no profile photos in the library (each easy to add later).
+
+Decided while building (easy to change):
+- Built on its own branch `photo-library` from main (1fb4209), because the People session (2.3.0, not committed yet) and the folder-sync session were editing the same files in the main folder. It merges after 2.3.0 is committed; the panel then also closes People (one slot).
+- "Make a memory from these" and "Add to a memory" add the same pictures to the new memory without taking them out of the old one (nothing is copied on disk; the library shows them once, "In 2 memories"). "Take out of their memory" is the only way to remove.
+- Every layer's photos are in the library, hidden layers too.

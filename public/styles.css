@@ -3074,3 +3074,82 @@ button.pp-ev-top:focus-visible { outline: 2px solid var(--accent); outline-offse
 .pp-form-end .sp { flex: 1; }
 .pp-form .hint { margin: 10px 0 0; }
 @media (max-height: 760px) { .pp-hero { height: 250px; } .pp-hero.blurred { height: 200px; } .pp-hero.no-photo { min-height: 150px; } .pp-spot { width: 76px; height: 76px; font-size: 26px; } }
+
+/* ── Your photos (2.7.0): every photo and video in your memories, in the day sheet's slot ── */
+.day-sheet.pho-panel { width: clamp(420px, 40%, 640px); }
+@media (max-width: 1000px) { .day-sheet.pho-panel { width: 50%; } }
+@media (max-width: 720px) { .day-sheet.pho-panel { width: auto; } }
+.pho-head { display: flex; flex-direction: column; gap: 10px; }
+.pho-sum { display: flex; align-items: baseline; gap: 12px; margin-top: -4px; }
+.pho-sum[hidden], .pho-tools[hidden], .pho-tools select[hidden], .pho-head .lib-kinds[hidden] { display: none; }
+.pho-sum p { flex: 1; margin: 0; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pho-order { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; }
+.pho-order svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.pho-head .lib-kinds .chip { gap: 6px; }
+.pho-head .lib-kinds .plat-logo { width: 14px; height: 14px; fill: currentColor; }
+.pho-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.pho-tools .lib-find { flex: 1 1 200px; min-width: 0; }
+/* A narrow panel: the find box gets its own row, the two lists share the next. */
+.pho-panel { container-type: inline-size; }
+@container (max-width: 560px) { .pho-tools .lib-find { flex-basis: 100%; } .pho-tools select { flex: 1 1 0; max-width: none; } }
+.pho-tools select { flex: 0 1 auto; height: 34px; max-width: 170px; font-size: 13px; }
+.pho-page { padding: 4px 16px 24px 22px; }
+.pho-chapter { position: sticky; top: 0; z-index: 3; display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; margin: 10px 0 2px; padding: 8px 0 6px; background: var(--paper); font-family: var(--serif-head); font-size: 21px; font-weight: 700; line-height: 1.2; }
+.pho-chapter:first-child { margin-top: 2px; }
+.pho-chapter i { width: 10px; height: 10px; border-radius: 3px; flex: none; align-self: center; }
+.pho-chapter small { font-family: var(--font); font-size: 13px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pho-year { position: sticky; top: var(--pho-chap-h, 44px); z-index: 2; display: flex; align-items: center; gap: 14px; margin: 26px 0 0; padding: 2px 0 8px; background: var(--paper); font-family: var(--serif-head); font-size: 24px; font-weight: 700; line-height: 1; font-variant-numeric: lining-nums tabular-nums; color: var(--text); }
+.pho-year::after { content: ''; flex: 1; height: 2px; border-radius: 1px; background: var(--grid-major); }
+.pho-chapter + .pho-year { margin-top: 10px; }
+.pho-month { margin-top: 22px; content-visibility: auto; }
+.pho-year + .pho-month { margin-top: 8px; }
+.pho-month h5 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px; font-size: 13px; font-weight: 400; color: var(--muted); min-width: 0; }
+.pho-month h5 b { flex: none; font-size: 15px; font-weight: 700; color: var(--text); }
+.pho-month h5 span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pho-month h5 small { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; }
+.pho-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px; }
+.pho-tile { position: relative; aspect-ratio: 1; border-radius: 8px; background: var(--grid-major); }
+.pho-open { display: block; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 8px; overflow: hidden; background: none; cursor: zoom-in; }
+.pho-open img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.15s; }
+.pho-tile:hover .pho-open img { transform: scale(1.03); }
+.pho-open:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.pho-tile.no-thumb .pho-open { background: #23262c; }
+.pho-panel.picking .pho-open { cursor: pointer; }
+.pho-tile.on .pho-open { outline: 3px solid var(--accent); outline-offset: -3px; }
+.pho-tile.on .pho-open img { transform: scale(0.92); border-radius: 4px; }
+.pho-src, .pho-vid { position: absolute; bottom: 6px; display: inline-flex; align-items: center; gap: 3px; height: 22px; padding: 0 6px; border-radius: 999px; background: rgba(15, 16, 20, 0.62); color: #fff; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; pointer-events: none; }
+.pho-src { left: 6px; width: 22px; padding: 0; justify-content: center; }
+.pho-src .plat-logo { width: 13px; height: 13px; fill: #fff; }
+.pho-vid { right: 6px; }
+.pho-vid svg { width: 11px; height: 11px; fill: #fff; }
+.pho-tick { position: absolute; top: 6px; right: 6px; width: 26px; height: 26px; padding: 0; display: grid; place-items: center; border: 2px solid #fff; border-radius: 50%; background: rgba(15, 16, 20, 0.45); box-shadow: 0 0 0 1px rgba(15, 16, 20, 0.35), 0 1px 4px rgba(15, 16, 20, 0.45); color: transparent; cursor: pointer; opacity: 0; transition: opacity 0.12s; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35); }
+.pho-tick svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.pho-tile:hover .pho-tick, .pho-tick:focus-visible, .pho-panel.picking .pho-tick, .pho-tile:focus-within .pho-tick { opacity: 1; }
+.pho-tick:hover { background: rgba(15, 16, 20, 0.55); color: rgba(255, 255, 255, 0.7); }
+.pho-tick:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pho-tile.on .pho-tick { background: var(--accent); border-color: #fff; color: #fff; }
+.pho-empty .btn { margin-top: 6px; }
+.pho-none { margin: 24px 0; font-size: 14px; line-height: 1.55; color: var(--muted); }
+.pho-none p { margin: 0 0 10px; }
+.pho-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 16px 10px 22px; border-top: 1px solid var(--grid-major); background: var(--paper); box-shadow: 0 -8px 18px -16px rgba(40, 30, 10, 0.5); }
+.pho-bar[hidden] { display: none; }
+.pho-bar .pho-n { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pho-bar .sp { flex: 1; }
+.pho-bar .btn { white-space: nowrap; }
+.pho-line { position: absolute; width: 0; border-left: 2px dashed var(--accent); pointer-events: none; z-index: 4; }
+.pho-line[hidden] { display: none; }
+.pho-pick { display: flex; flex-direction: column; gap: 12px; width: min(460px, 86vw); }
+.pho-pick .lib-find input { width: 100%; height: 36px; padding-left: 32px; }
+.pho-pick-list { display: flex; flex-direction: column; gap: 4px; max-height: min(52vh, 420px); overflow: auto; padding: 2px; }
+.pho-pick-row { justify-content: flex-start; border-radius: 8px; min-height: 34px; }
+.pho-pick-row span { flex: 1; text-align: left; max-width: none; }
+.pho-pick-note { margin: 0; font-size: 13px; color: var(--muted); }
+.lb-figure video { max-width: 100%; max-height: calc(100vh - 110px); border-radius: 6px; background: #000; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5); }
+.lb-figure video[hidden], .lb-figure img[hidden], .lb-err[hidden] { display: none; }
+.lb-err { margin: 0; max-width: 420px; padding: 18px 22px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); color: #fff; font-size: 15px; line-height: 1.5; text-align: center; }
+.lb-err b { display: block; margin-bottom: 4px; font-size: 16px; }
+.lb-figure figcaption b { display: block; font-size: 16px; color: #fff; }
+.lb-figure figcaption span { display: block; margin-top: 2px; color: rgba(255, 255, 255, 0.75); font-variant-numeric: tabular-nums; }
+.lb-go { margin-top: 8px; padding: 5px 12px; border: 1px solid rgba(255, 255, 255, 0.35); border-radius: 999px; background: rgba(255, 255, 255, 0.08); color: #fff; font-size: 13px; font-weight: 600; cursor: pointer; }
+.lb-go:hover { background: rgba(255, 255, 255, 0.18); }
+.lb-go:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }

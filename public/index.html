@@ -66,6 +66,7 @@
           <button type="button" role="menuitem" data-act="export">Back up…</button>
           <button type="button" role="menuitem" data-act="map">Your map</button>
           <button type="button" role="menuitem" data-act="library">Your library</button>
+          <button type="button" role="menuitem" data-act="yourphotos">Your photos <kbd>P</kbd></button>
           <button type="button" role="menuitem" data-act="stats">Your life in numbers</button>
           <button type="button" role="menuitem" data-act="otd">On this day <kbd>T</kbd></button>
           <button type="button" role="menuitem" data-act="scrub">Scrub through your life</button>
@@ -104,6 +105,7 @@
         <button class="lens-add" id="addColorBtn" type="button" title="Add a color code" aria-label="Add a color code"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11" /></svg></button>
         <span class="lens-sep" aria-hidden="true"></span>
         <button class="lens-menu" id="peopleBtn" type="button" aria-expanded="false" aria-controls="pplPanel"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="7.5" cy="7" r="2.6" /><path d="M2.8 16c0-2.6 2.1-4.4 4.7-4.4s4.7 1.8 4.7 4.4M13.6 4.8a2.3 2.3 0 0 1 0 4.4M14.6 11.8c1.6.4 2.6 1.9 2.6 3.9" /></svg>People<span class="lens-count" id="peopleCount"></span><svg class="chev" viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4" /></svg></button>
+        <button class="lens-menu" id="photosBtn" type="button" title="Your photos (P)" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.8" y="4.5" width="14.4" height="11" rx="2"/><circle cx="7.3" cy="8.4" r="1.4"/><path d="m3.5 14 4.3-3.6 3 2.4 2.4-2 3.3 2.8"/></svg>Photos<span class="lens-count" id="photosCount"></span></button>
         <button class="lens-menu" id="tagsBtn" type="button" aria-haspopup="dialog" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 3.5 6.5 16.5M13.5 3.5 12 16.5M4 7.5h12.5M3.5 12.5H16" /></svg>Tags<span class="lens-count" id="tagCount"></span><svg class="chev" viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4" /></svg></button>
         <button class="lens-menu" id="unplacedBtn" type="button" aria-haspopup="dialog" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 6.5a1 1 0 0 1 1-1h11a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1zM3.5 9h13M7 3.5v3M13 3.5v3" /></svg>Unplaced<span class="pill" id="unplacedCount"></span><svg class="chev" viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4" /></svg></button>
         <button class="lens-menu" id="otdBtn" type="button" aria-pressed="false" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 6.5a1 1 0 0 1 1-1h11a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1zM3.5 9h13M7 3.5v3M13 3.5v3M10 11.2v3.2" /></svg>On this day<span class="pill" id="otdCount"></span></button>
@@ -115,11 +117,13 @@
         <section class="scrub-card" id="scrubCard" aria-label="That moment in your life"></section>
       </div>
       <p class="sr-only" id="scrubLive" aria-live="polite"></p>
+      <div class="pho-line" id="phoLine" aria-hidden="true" hidden></div>
     </main>
     <aside class="day-sheet" id="daySheet" aria-labelledby="dsDate" hidden></aside>
     <aside class="day-sheet" id="otdPanel" aria-labelledby="otdTitle" hidden></aside>
     <aside class="day-sheet lib-panel" id="libPanel" aria-labelledby="libTitle" hidden></aside>
     <aside class="day-sheet ppl-panel" id="pplPanel" aria-labelledby="pplTitle" hidden></aside>
+    <aside class="day-sheet pho-panel" id="phoPanel" aria-labelledby="phoTitle" hidden></aside>
     <p class="sr-only" id="otdLive" aria-live="polite"></p>
   </div>
   <section class="fb-drawer fbi" id="fbDrawer" aria-labelledby="fbiTitle" hidden></section>
@@ -155,6 +159,8 @@
     <button class="lb-btn lb-prev" type="button" data-lb="prev" aria-label="Previous photo">‹</button>
     <figure class="lb-figure">
       <img id="lbImg" alt="">
+      <video id="lbVid" controls playsinline preload="metadata" hidden></video>
+      <p class="lb-err" id="lbErr" role="status" hidden></p>
       <figcaption id="lbCap"></figcaption>
     </figure>
     <button class="lb-btn lb-next" type="button" data-lb="next" aria-label="Next photo">›</button>

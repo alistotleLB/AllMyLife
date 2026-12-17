@@ -3320,6 +3320,7 @@
     $('#emptyState').hidden = L.lanes.length > 0;
     updateCursor();
     placeScrub();
+    placePhoLine();
   }
   // Scrolling down a long timeline draws the next rows before they come into view.
   lanesWrap.addEventListener(
@@ -3341,6 +3342,7 @@
     refreshOnThisDay();
     refreshLibrary();
     refreshPeople();
+    refreshPhotos();
     fbiDataChanged();
     requestRender();
   }
@@ -3371,6 +3373,10 @@
     fitChips();
 
     $('#peopleCount').textContent = S.data.people.length || '';
+    // Your photos: hidden until there is a photo or video (⋯ → Your photos still opens it).
+    const nPho = phoAll().items.length;
+    $('#photosBtn').hidden = !nPho;
+    $('#photosCount').textContent = nPho ? fmtInt(nPho) : '';
     const nTags = allTags().length;
     $('#tagsBtn').hidden = !nTags;
     $('#tagCount').textContent = nTags || '';
@@ -3515,6 +3521,7 @@
     $('#colorMenuBtn').addEventListener('click', (e) => openColorMenu(e.currentTarget));
     $('#addColorBtn').addEventListener('click', (e) => openColorEditor(null, above(e.currentTarget)));
     $('#peopleBtn').addEventListener('click', () => (PP.open ? closePeople() : openPeople()));
+    $('#photosBtn').addEventListener('click', () => (PH.open ? closePhotos() : openPhotos()));
     $('#tagsBtn').addEventListener('click', (e) => openTagsMenu(e.currentTarget));
     $('#unplacedBtn').addEventListener('click', (e) => openUnplacedMenu(e.currentTarget));
     $('#otdBtn').addEventListener('click', () => (O.open && !otdEl.hidden ? closeOnThisDay() : openOnThisDay()));
@@ -4104,38 +4111,88 @@
   }
 
   let lbState = null;
+  // The photo viewer. lbState.list: { file, video, poster, ev, when } in order; a memory's card opens its own
+  // photos, Your photos opens everything it shows (lbState.lib: the caption says when and offers the memory).
   function openLightbox(ev, photoId) {
     if (!ev.photos || !ev.photos.length) return;
-    lbState = { ev, i: Math.max(0, ev.photos.findIndex((p) => p.id === photoId)) };
+    const list = ev.photos.map((p) => ({ file: p.file, ev }));
+    openLightboxList(list, Math.max(0, ev.photos.findIndex((p) => p.id === photoId)));
+  }
+  function openLightboxList(list, i, { lib = false } = {}) {
+    if (!list.length) return;
+    lbState = { list, i: clamp(i, 0, list.length - 1), lib };
     showLightboxPhoto();
     lb.hidden = false;
     hideTooltip();
   }
   function showLightboxPhoto() {
-    const { ev, i } = lbState;
-    const n = ev.photos.length;
-    $('#lbImg').src = photoUrl(ev.photos[i].file);
-    $('#lbImg').alt = ev.title;
-    $('#lbCap').textContent = n > 1 ? `${ev.title}  ·  ${i + 1} of ${n}` : ev.title;
+    const { list, i, lib } = lbState;
+    const it = list[i];
+    const n = list.length;
+    const img = $('#lbImg');
+    const vid = $('#lbVid');
+    $('#lbErr').hidden = true;
+    if (it.video) {
+      img.hidden = true;
+      img.removeAttribute('src');
+      vid.hidden = false;
+      if (it.poster) vid.poster = photoUrl(it.poster);
+      else vid.removeAttribute('poster');
+      vid.src = photoUrl(it.file);
+    } else {
+      vid.pause();
+      vid.hidden = true;
+      vid.removeAttribute('src');
+      img.hidden = false;
+      img.src = photoUrl(it.file);
+      img.alt = it.ev.title;
+    }
+    const cap = $('#lbCap');
+    if (lib) {
+      const age = Number.isFinite(it.t) ? ageAt(it.t) : null;
+      const facts = [it.when, age != null && age >= 0 ? `Age ${age}` : '', `${fmtInt(i + 1)} of ${fmtInt(n)}`].filter(Boolean).join('  ·  ');
+      cap.innerHTML = `<b dir="auto">${esc(it.title || it.ev.title)}</b><span>${esc(facts)}</span><button type="button" class="lb-go" data-lb="go">Go to memory</button>`;
+    } else cap.textContent = n > 1 ? `${it.ev.title}  ·  ${i + 1} of ${n}` : it.ev.title;
     $('.lb-prev', lb).hidden = n < 2;
     $('.lb-next', lb).hidden = n < 2;
   }
+  // A file that won't open says so in the viewer, instead of a blank picture or a player that never starts.
+  function lbBroken(e) {
+    if (lb.hidden || !e.target.getAttribute('src')) return;
+    const video = e.target.id === 'lbVid';
+    e.target.hidden = true;
+    const err = $('#lbErr');
+    err.innerHTML = video
+      ? '<b>This video can’t be played</b>Its file is missing from your memories folder, or it’s in a format AllMyLife can’t play.'
+      : '<b>This photo can’t be shown</b>Its file is missing from your memories folder, or it’s damaged.';
+    err.hidden = false;
+  }
+  $('#lbVid').addEventListener('error', lbBroken);
+  $('#lbImg').addEventListener('error', lbBroken);
   function stepLightbox(d) {
     if (!lbState) return;
-    const n = lbState.ev.photos.length;
+    const n = lbState.list.length;
     lbState.i = (lbState.i + d + n) % n;
     showLightboxPhoto();
   }
   function closeLightbox() {
     lb.hidden = true;
     $('#lbImg').removeAttribute('src');
+    const vid = $('#lbVid');
+    vid.pause();
+    vid.removeAttribute('src');
+    vid.load();
     lbState = null;
   }
   lb.addEventListener('click', (e) => {
     const b = e.target.closest('[data-lb]');
     if (b) {
       if (b.dataset.lb === 'close') closeLightbox();
-      else stepLightbox(b.dataset.lb === 'prev' ? -1 : 1);
+      else if (b.dataset.lb === 'go') {
+        const ev = lbState && lbState.list[lbState.i].ev;
+        closeLightbox();
+        if (ev && eventById(ev.id)) focusEvent(ev.id);
+      } else stepLightbox(b.dataset.lb === 'prev' ? -1 : 1);
     } else if (e.target === lb || e.target.classList.contains('lb-figure')) closeLightbox();
   });
 
@@ -4250,6 +4307,9 @@
     const d = m ? `${m[1]}-${m[2]}-${m[3]}` : null;
     return d && validDay(d) ? d : null;
   }
+  // A new photo keeps the moment it was taken (from its EXIF), so the photos library can place it inside
+  // a long memory. Older versions already keep a picture's `time` (imported pictures have one).
+  const withTime = (photo, meta) => (meta && fits(TIME_OK, meta.time) ? { ...photo, time: meta.time } : photo);
   async function readPhotoMeta(file) {
     let meta = null;
     try {
@@ -4330,8 +4390,10 @@
     const ifd0 = ifd(u32(4));
     const exif = ifd0.has(0x8769) ? ifd(u32(ifd0.get(0x8769).at)) : new Map();
     const raw = ascii(exif.get(0x9003)) || ascii(exif.get(0x9004)) || ascii(ifd0.get(0x0132));
-    const m = /^(\d{4}):(\d{2}):(\d{2})/.exec(raw);
+    const m = /^(\d{4}):(\d{2}):(\d{2})(?:[ T](\d\d):(\d\d)(?::(\d\d))?)?/.exec(raw);
     const date = m && validDay(`${m[1]}-${m[2]}-${m[3]}`) ? `${m[1]}-${m[2]}-${m[3]}` : null;
+    // The moment it was taken (photos library, 2.7.0): kept on the photo as `time`, like an imported picture's.
+    const time = date && m[4] && +m[4] < 24 && +m[5] < 60 && !(m[6] && +m[6] > 59) ? `${date}T${m[4]}:${m[5]}${m[6] ? `:${m[6]}` : ''}` : null;
     let lat = null;
     let lon = null;
     if (ifd0.has(0x8825)) {
@@ -4344,7 +4406,7 @@
         if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180) || (lat === 0 && lon === 0)) lat = lon = null;
       }
     }
-    return { date, lat, lon };
+    return { date, time, lat, lon };
   }
   // ═══════════════════════════════════════════════════════════ places & the map (all offline)
   // Country shapes (Natural Earth) and ~195,000 towns and regions (GeoNames) come with AllMyLife (public/map), so finding
@@ -5420,7 +5482,7 @@
           for (const it of g.items) {
             status.textContent = `Adding photo ${++done} of ${total}…`;
             try {
-              photos.push(await uploadPhoto(it.file));
+              photos.push(withTime(await uploadPhoto(it.file), it.meta));
             } catch {
               failed++;
             }
@@ -5705,7 +5767,7 @@
     const layer = layerById(layerId);
     const countryMode = !detailsOnly && isCountryLayer(layer);
     const start = ev ? parseD(ev.start) : preset.start ? parseD(preset.start) : preset.t != null ? parseD(msToD(preset.t, clickPrecision())) : null;
-    const end = ev && ev.end ? parseD(ev.end) : null;
+    const end = ev && ev.end ? parseD(ev.end) : !ev && preset.end && preset.start ? parseD(preset.end) : null;
     // Add memory (no preset layer) always starts as a moment; a layer row starts as that layer's kind.
     const period = ev ? isPeriod(ev) : preset.kind ? preset.kind === 'period' : preset.layerId ? layer.kind === 'period' : false;
     // A post isn't drawn on the timeline by itself, so it takes a color code but no fill color.
@@ -5715,8 +5777,9 @@
 
     let target = ev || null; // the saved memory — created as soon as it has a title
     const pick = (ids, list) => (ids || []).map((id) => (list || []).find((x) => x.id === id)).filter(Boolean);
-    let photos = (dp ? pick(dp.photos, ev.photos) : ev ? ev.photos : []).map((p) => ({ ...p }));
-    let videos = (dp ? pick(dp.videos, ev.videos) : ev ? ev.videos || [] : []).map((v) => ({ ...v }));
+    // preset.photos / preset.videos: a new memory made from pictures picked in Your photos.
+    let photos = (dp ? pick(dp.photos, ev.photos) : ev ? ev.photos : preset.photos || []).map((p) => ({ ...p }));
+    let videos = (dp ? pick(dp.videos, ev.videos) : ev ? ev.videos || [] : (preset.videos || []).slice(0, DAY_VIDEOS)).map((v) => ({ ...v }));
     let cover = ev ? ev.cover : null;
     const links = ((src && src.links) || []).map((l) => ({ ...l }));
     const people = src ? [...(src.people || [])] : preset.people ? [...preset.people] : [];
@@ -6565,7 +6628,7 @@
       for (const f of imgs) {
         try {
           const m = await readPhotoMeta(f);
-          photos.push(await uploadPhoto(f));
+          photos.push(withTime(await uploadPhoto(f), m));
           if (!meta && (m.date || m.lat != null)) meta = m;
         } catch (err) {
           toast(`Couldn’t add “${f.name}”: ${err.message}`);
@@ -8043,6 +8106,7 @@
     if (S.sheet) closeDaySheet();
     if (O.open) closeOnThisDay({ restoreFocus: false });
     if (PP.open) closePeople({ restoreFocus: false });
+    if (PH.open) closePhotos({ restoreFocus: false });
     if (!LB.open) {
       LB.opener = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
       LB.prevFilter = S.filter && S.filter.type !== 'lib' ? S.filter : null;
@@ -8326,6 +8390,7 @@
     if (S.sheet) closeDaySheet();
     if (O.open) closeOnThisDay({ restoreFocus: false });
     if (LB.open) closeLibrary({ restoreFocus: false });
+    if (PH.open) closePhotos({ restoreFocus: false }); // Your photos shares the slot
     if (!PP.open) {
       PP.opener = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
       PP.q = '';
@@ -8842,6 +8907,932 @@
     state: () => ({ open: PP.open, view: PP.view, id: PP.id, ring: S.ring || null }),
   };
 
+
+  // ---- Your photos: every photo and video in your memories, beside the timeline (2.7.0, Direction A) ----
+  // docs/mockups/photo-library/plan.md. A view of the pictures already in memories: nothing is copied, a
+  // picture in two memories shows once. Grouped by the chapter of your life, then the month. Pointing at a
+  // photo outlines its memory on the timeline (S.ring), and a dashed line there marks the month at the top
+  // of the panel. Picked photos can make a memory, join one, become a cover, be saved as copies or be taken
+  // out of their memories; each change is one Undo step. It takes the day sheet's slot.
+  const phoEl = $('#phoPanel');
+  const phoLine = $('#phoLine');
+  const PH = { open: false, src: 'all', kind: 'all', person: '', q: '', newest: true, sel: new Set(), anchor: null, opener: null, shown: [], limit: 0, month: null, hover: null, hoverT: null, months: new Map() };
+  const PHO_CHUNK = 240; // tiles drawn at a time; more are drawn as you scroll near the end
+  const PHO_SRC = [['all', 'All'], ['own', 'Added by you'], ['facebook', 'Facebook'], ['instagram', 'Instagram'], ['x', 'X']];
+  const PHO_MONTH = (t) => new Date(t).toLocaleString('en-GB', { month: 'long', timeZone: 'UTC' });
+  const phoTimeMs = (s) => (fits(TIME_OK, s) ? Date.parse(`${s}${s.length === 16 ? ':00' : ''}Z`) : NaN);
+
+  // When an older photo was taken (before 2.7.0 a photo kept no time of its own). Only photos in a memory
+  // longer than two days need it; their EXIF is read from the stored file, a few at a time after start-up,
+  // and kept on this computer (never in the timeline, so there is nothing to save or undo).
+  const PT = { map: null, queue: [], working: false, KEY: 'allmylife.photoTimes', MAX: 400, changed: false };
+  function phoTimes() {
+    if (PT.map) return PT.map;
+    PT.map = new Map();
+    try {
+      const o = JSON.parse(localStorage.getItem(PT.KEY) || '{}');
+      if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) if (PHOTO_NAME.test(k) && (v === '' || fits(TIME_OK, v))) PT.map.set(k, v);
+    } catch {
+      /* no storage: read again next time */
+    }
+    return PT.map;
+  }
+  function phoTimesSave() {
+    try {
+      localStorage.setItem(PT.KEY, JSON.stringify(Object.fromEntries([...phoTimes()].slice(-20000))));
+    } catch {
+      /* full or not allowed: they are read again next time */
+    }
+  }
+  const phoLong = (ev) => !!ev.start && !ev.source && extent(ev).b - extent(ev).a > 2 * 86400000;
+  function phoTimesAtStart() {
+    if (Store.mode !== 'server') return;
+    const map = phoTimes();
+    const todo = [];
+    for (const ev of S.data.events) {
+      if (!phoLong(ev)) continue;
+      for (const p of ev.photos || []) if (!p.time && !map.has(p.file) && /\.jpe?g$/i.test(p.file)) todo.push(p.file);
+    }
+    PT.queue = [...new Set(todo)].slice(0, PT.MAX);
+    phoTimesWork();
+  }
+  async function phoTimesWork() {
+    if (PT.working) return;
+    PT.working = true;
+    try {
+      while (PT.queue.length) {
+        const file = PT.queue.shift();
+        let time = '';
+        try {
+          const r = await fetch(photoUrl(file), { headers: { Range: 'bytes=0-524287' } });
+          if (r.ok || r.status === 206) {
+            const meta = parseExif(new DataView(await (await r.blob()).slice(0, 512 * 1024).arrayBuffer()));
+            time = (meta && meta.time) || (meta && meta.date ? `${meta.date}T12:00` : '');
+          }
+        } catch {
+          time = '';
+        }
+        phoTimes().set(file, time);
+        PT.changed = true;
+      }
+    } finally {
+      PT.working = false;
+    }
+    if (PT.changed) {
+      PT.changed = false;
+      phoTimesSave();
+      phoIdx = null;
+      if (PH.open && !PH.sel.size) phoRender({ keepScroll: true });
+    }
+  }
+
+  const phoSpan = (ev) => {
+    const x = extent(ev);
+    return x.b - x.a;
+  };
+  // Every picture once, from one pass over the memories, kept until the timeline changes.
+  let phoIdx = null;
+  function phoAll() {
+    const evs = S.data.events;
+    const k = phoIdx;
+    if (k && k.evs === evs && k.n === evs.length && k.at === S.data.updatedAt && k.seq === Hist.seq) return k;
+    const byFile = new Map();
+    const times = phoTimes();
+    const srcs = new Set();
+    let photos = 0;
+    let videos = 0;
+    for (const ev of evs) {
+      if (ev.solo) continue;
+      const plat = ev.source && window.LLPlatforms ? LLPlatforms.platform(ev.source.kind, ev.start) : null;
+      const src = !plat ? 'own' : plat.key === 'twitter' ? 'x' : plat.key;
+      const pics = [...(ev.photos || []).map((p) => [p, false]), ...(ev.videos || []).map((v) => [v, true])];
+      for (const [p, video] of pics) {
+        const have = byFile.get(p.file);
+        if (have) {
+          if (!have.evs.includes(ev)) have.evs.push(ev);
+          // In two memories and no time of its own: it goes by the shorter one (a day out, not the job
+          // that year), so it shows there and takes that memory's date.
+          if (!have.own && ev.start && (!have.ev.start || phoSpan(ev) < phoSpan(have.ev))) Object.assign(have, { ev, src, plat, t: extent(ev).a });
+          continue;
+        }
+        let t = phoTimeMs(p.time);
+        if (!Number.isFinite(t)) t = phoTimeMs(times.get(p.file));
+        const own = Number.isFinite(t);
+        if (!own && ev.start) t = extent(ev).a;
+        if (!Number.isFinite(t)) t = Infinity;
+        byFile.set(p.file, { key: p.file, p, video, ev, evs: [ev], t, own, src, plat, thumb: video ? p.poster || '' : p.thumb });
+        srcs.add(src);
+        if (video) videos++;
+        else photos++;
+      }
+    }
+    const items = [...byFile.values()];
+    items.forEach((it, i) => (it.n = i));
+    items.sort((a, b) => a.t - b.t || a.n - b.n);
+    phoIdx = { evs, n: evs.length, at: S.data.updatedAt, seq: Hist.seq, items, byFile, srcs, photos, videos };
+    return phoIdx;
+  }
+  // An imported day has no name of its own: its pictures go by where they came from.
+  const phoTitle = (it) => (it.plat ? it.plat.name : it.ev.title);
+  const phoWhen = (it) => (it.p.time ? fmtD(it.p.time.slice(0, 10)) : it.ev.start ? whenText(it.ev) : 'No date yet');
+  const phoFindText = (ev) => `${ev.title} ${ev.place ? ev.place.name || '' : ''} ${evTags(ev).join(' ')} ${ev.notes || ''}`.toLowerCase();
+  // Finding photos: every word must fit. A word fits the start of a word in the photo's text (its caption
+  // or its post; its memories' titles, places and their countries, tags, notes, people and layer; the
+  // platform; the country you lived in then), or its date: a year (2025), a decade (2010s) or a month
+  // (January, Jan). Mum, Mom and Mother count as one word, and so on.
+  const PHO_MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+  const PHO_SAME = [['mum', 'mom', 'mother', 'mama', 'mummy', 'mommy', 'mam'], ['dad', 'father', 'papa', 'daddy'], ['grandma', 'granny', 'grandmother', 'nana', 'nan'], ['grandpa', 'grandad', 'granddad', 'grandfather'], ['brother', 'bro'], ['sister', 'sis']];
+  const phoNorm = (t) => ` ${String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+  let phoRegions = null;
+  function phoCountry(cc, name) {
+    let n = '';
+    try {
+      phoRegions = phoRegions || new Intl.DisplayNames(['en'], { type: 'region' });
+      n = cc ? phoRegions.of(String(cc).toUpperCase()) || '' : '';
+    } catch {}
+    const names = [...new Set([name, n, n === 'United States' ? 'United States of America' : ''].filter(Boolean))];
+    return names.concat(names.flatMap((x) => COUNTRY_ALIASES[x] || [])).join(' ');
+  }
+  function phoHay(it) {
+    if (it.hay != null) return it.hay;
+    const parts = [it.p.cap, it.plat ? it.plat.name : ''];
+    for (const e of it.evs) {
+      parts.push(e.title, evTags(e).join(' '), e.notes);
+      const layer = layerById(e.layerId);
+      if (layer) parts.push(layer.name);
+      if (e.place) parts.push(e.place.name, phoCountry(e.place.cc));
+      for (const id of evPeopleIds(e)) {
+        const who = personById(id);
+        if (who) parts.push(who.name);
+      }
+      // The post that shows this picture, on an imported day.
+      const own = [...(e.photos || []), ...(e.videos || [])].find((x) => x.file === it.key);
+      if (own) for (const post of postsOf(e)) if ((post.photos || []).includes(own.id) || (post.videos || []).includes(own.id)) parts.push(post.title, post.text, post.with, own.cap);
+    }
+    if (Number.isFinite(it.t)) {
+      const here = scrubCountry(it.t);
+      if (here) for (const c of [here.home, here.visit]) if (c) parts.push(c.ev.title, c.ev.place ? phoCountry(c.ev.place.cc, c.ev.place.name) : '');
+    }
+    return (it.hay = phoNorm(parts.filter(Boolean).join(' ')));
+  }
+  function phoDateFits(it, w) {
+    if (!Number.isFinite(it.t)) return false;
+    const d = new Date(it.t);
+    if (/^\d{4}$/.test(w)) return d.getUTCFullYear() === +w;
+    const dec = /^(\d{3})0s$/.exec(w);
+    if (dec) return Math.floor(d.getUTCFullYear() / 10) === +dec[1];
+    if (w.length < 3) return false;
+    const m = PHO_MONTHS.findIndex((n) => n.startsWith(w));
+    return m >= 0 && d.getUTCMonth() === m;
+  }
+  const phoWords = (q) => phoNorm(q).trim().split(' ').filter(Boolean);
+  const phoFits = (it, words) =>
+    words.every((w) => (PHO_SAME.find((g) => g.includes(w)) || [w]).some((x) => phoHay(it).includes(` ${x}`)) || phoDateFits(it, w));
+  function phoFiltered() {
+    const all = phoAll();
+    const words = phoWords(PH.q);
+    const list = all.items.filter(
+      (it) =>
+        (PH.src === 'all' || it.src === PH.src) &&
+        (PH.kind === 'all' || (PH.kind === 'videos') === it.video) &&
+        (!PH.person || it.evs.some((e) => evPeopleIds(e).includes(PH.person))) &&
+        (!words.length || phoFits(it, words)),
+    );
+    if (!PH.newest) return list;
+    // Newest first; pictures with no date stay last either way.
+    const dated = list.filter((it) => Number.isFinite(it.t)).reverse();
+    return dated.concat(list.filter((it) => !Number.isFinite(it.t)));
+  }
+  const phoMonthKey = (it) => (Number.isFinite(it.t) ? new Date(it.t).toISOString().slice(0, 7) : 'none');
+  const phoHead = (it) => (Number.isFinite(it.t) ? libHeading({ at: it.t }) : { key: 'undated', title: 'No date yet', sub: 'In memories that aren’t placed on your timeline' });
+
+  function openPhotos() {
+    if (T.on) return; // the tour's card would cover it
+    closePopover();
+    hideTooltip();
+    hideCtx();
+    menu.hidden = true;
+    if (S.sheet) closeDaySheet();
+    if (O.open) closeOnThisDay({ restoreFocus: false });
+    if (LB.open) closeLibrary({ restoreFocus: false });
+    if (PP.open) closePeople({ restoreFocus: false }); // People shares the slot
+    if (!PH.open) {
+      PH.opener = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
+      PH.q = '';
+      PH.sel.clear();
+      PH.anchor = null;
+    }
+    PH.open = true;
+    phoEl.hidden = false;
+    phoBtnState();
+    phoEl.innerHTML = `<div class="ds-head pho-head">
+        <div class="lib-title"><h2 id="phoTitle">Your photos</h2><button type="button" class="x" data-pho-close aria-label="Close Your photos" title="Close (Esc)">×</button></div>
+        <div class="pho-sum"><p data-pho-count aria-live="polite"></p><button type="button" class="link-btn pho-order" data-pho-order></button></div>
+        <div class="lib-kinds" data-pho-srcs role="group" aria-label="Where from"></div>
+        <div class="pho-tools">
+          <div class="song-box lib-find"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="m13 13 4 4"/></svg><input type="search" data-pho-q placeholder="Search people, places, dates…" aria-label="Search photos: every word must fit a memory, person, place, tag, caption, month or year" autocomplete="off" spellcheck="false"></div>
+          <select data-pho-kind aria-label="Photos or videos"></select>
+          <select data-pho-person aria-label="Who’s in them"></select>
+        </div>
+      </div>
+      <div class="ds-page pho-page" tabindex="-1" data-pho-list></div>
+      <div class="pho-bar" data-pho-bar hidden></div>`;
+    phoRender();
+    requestRender();
+    setTimeout(() => {
+      if (!PH.open) return;
+      const f = $('[data-pho-q]', phoEl);
+      (f && !f.closest('[hidden]') ? f : $('.pho-page', phoEl)).focus({ preventScroll: true });
+    }, 0);
+  }
+  function closePhotos({ restoreFocus = true } = {}) {
+    if (!PH.open) return;
+    const had = phoEl.contains(document.activeElement) || document.activeElement === document.body;
+    PH.open = false;
+    PH.sel.clear();
+    PH.month = null;
+    phoEl.hidden = true;
+    phoEl.innerHTML = '';
+    phoLine.hidden = true;
+    phoBtnState();
+    S.ring = null;
+    requestRender();
+    if (restoreFocus && had) {
+      const back = PH.opener && PH.opener.isConnected && !phoEl.contains(PH.opener) && PH.opener.offsetParent !== null ? PH.opener : null;
+      (back || lanesSvg).focus({ preventScroll: true });
+    }
+    PH.opener = null;
+  }
+  function phoBtnState() {
+    const b = $('#photosBtn');
+    b.classList.toggle('on', PH.open);
+    b.setAttribute('aria-pressed', String(PH.open));
+  }
+  function refreshPhotos() {
+    if (PH.open) phoRender({ keepScroll: true });
+  }
+
+  // The header's controls, the count, the list (the first PHO_CHUNK tiles) and the selection bar.
+  function phoRender({ keepScroll = false } = {}) {
+    if (!PH.open) return;
+    const list = $('[data-pho-list]', phoEl);
+    if (!list) return;
+    const all = phoAll();
+    const total = all.items.length;
+    // Picked pictures that are gone (Undo, a deleted memory) are picked no more.
+    for (const k of [...PH.sel]) if (!all.byFile.has(k)) PH.sel.delete(k);
+    // Where from: only the sources you have, and only when there are two or more.
+    const srcs = PHO_SRC.filter(([k]) => k === 'all' || all.srcs.has(k));
+    if (PH.src !== 'all' && !all.srcs.has(PH.src)) PH.src = 'all';
+    const srcEl = $('[data-pho-srcs]', phoEl);
+    srcEl.hidden = srcs.length < 3;
+    srcEl.innerHTML = srcs
+      .map(([k, n]) => {
+        const c = k === 'all' ? total : all.items.filter((it) => it.src === k).length;
+        const logo = k !== 'all' && k !== 'own' && window.LLPlatforms ? LLPlatforms.platform(k === 'x' ? 'twitter' : k, new Date().toISOString()).icon : '';
+        return `<button type="button" class="chip" data-pho-src="${k}" aria-pressed="${PH.src === k}">${logo}${n}<span>${fmtInt(c)}</span></button>`;
+      })
+      .join('');
+    const kindEl = $('[data-pho-kind]', phoEl);
+    if (PH.kind !== 'all' && !all.videos) PH.kind = 'all';
+    kindEl.hidden = !all.videos || !all.photos;
+    kindEl.innerHTML = [['all', 'Photos and videos'], ['photos', 'Photos'], ['videos', 'Videos']].map(([k, n]) => `<option value="${k}"${PH.kind === k ? ' selected' : ''}>${n}</option>`).join('');
+    // Who's in them: the people of memories that have pictures.
+    const ppl = new Map();
+    for (const it of all.items) for (const e of it.evs) for (const id of evPeopleIds(e)) ppl.set(id, (ppl.get(id) || 0) + 1);
+    const people = [...ppl.keys()].map(personById).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name));
+    if (PH.person && !ppl.has(PH.person)) PH.person = '';
+    const perEl = $('[data-pho-person]', phoEl);
+    perEl.hidden = !people.length;
+    perEl.innerHTML = `<option value="">Everyone</option>${people.map((p) => `<option value="${esc(p.id)}"${PH.person === p.id ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}`;
+    const tools = $('.pho-tools', phoEl);
+    tools.hidden = !total;
+    $('.pho-sum', phoEl).hidden = !total;
+    $('[data-pho-order]', phoEl).innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6.5 3.5v13M3.5 13.5l3 3 3-3M13.5 16.5v-13M10.5 6.5l3-3 3 3"/></svg>${PH.newest ? 'Newest first' : 'Oldest first'}`;
+    $('[data-pho-order]', phoEl).title = PH.newest ? 'Show the oldest first' : 'Show the newest first';
+
+    const many = (n, one, more) => `${fmtInt(n)} ${n === 1 ? one : more}`;
+    const what = (n) => (all.videos && all.photos ? many(n, 'photo or video', 'photos and videos') : all.videos ? many(n, 'video', 'videos') : many(n, 'photo', 'photos'));
+    const top = keepScroll ? list.scrollTop : 0;
+    // Kept place: the first photo at the top of the list and how far down it sits.
+    let anchor = null;
+    if (keepScroll && top > 0) {
+      const lt = list.getBoundingClientRect().top;
+      const at = [...list.querySelectorAll('.pho-month')].find((m) => m.getBoundingClientRect().bottom > lt);
+      const tile = at && [...at.querySelectorAll('[data-pho]')].find((t) => t.getBoundingClientRect().bottom > lt);
+      if (tile) anchor = { key: tile.dataset.pho, y: tile.getBoundingClientRect().top - lt };
+    }
+    if (!total) {
+      $('[data-pho-count]', phoEl).textContent = '';
+      list.innerHTML = `<div class="lib-empty pho-empty"><p class="ds-empty">No photos yet.</p><p>Photos in your memories show here, in the order of your life. Drop photos on the timeline, or add them here.</p><button type="button" class="btn primary" data-pho-add>Add photos</button></div>`;
+      PH.shown = [];
+      phoBar();
+      return;
+    }
+    PH.shown = phoFiltered();
+    const filtered = PH.src !== 'all' || PH.kind !== 'all' || PH.person || PH.q;
+    $('[data-pho-count]', phoEl).textContent = filtered ? `${fmtInt(PH.shown.length)} of ${what(total)}` : what(total);
+    // What each month holds (its memories' names for the heading), from the whole filtered list.
+    PH.months = new Map();
+    for (const it of PH.shown) {
+      const mk = phoMonthKey(it);
+      const m = PH.months.get(mk) || PH.months.set(mk, { names: [], n: 0 }).get(mk);
+      m.n++;
+      const name = it.plat ? `From ${it.plat.name}` : it.ev.title;
+      if (!m.names.includes(name)) m.names.push(name);
+    }
+    if (!PH.shown.length) {
+      list.innerHTML = `<div class="pho-none"><p>${PH.q ? `No photos match “${esc(PH.q)}”${PH.src !== 'all' || PH.kind !== 'all' || PH.person ? ' with these choices' : ''}.` : 'No photos match these choices.'}</p><button type="button" class="btn" data-pho-clear-filters>Show all photos</button></div>`;
+      phoBar();
+      return;
+    }
+    PH.limit = Math.max(PHO_CHUNK, keepScroll ? PH.limit : 0);
+    // A month off screen is drawn when it comes near (content-visibility); till then it keeps the height
+    // its photos will take, so the scroll bar and a kept place stay true.
+    const w = list.clientWidth - 38;
+    const cols = Math.max(1, Math.floor((w + 6) / 110));
+    PH.rowH = (w - (cols - 1) * 6) / cols + 6;
+    PH.cols = cols;
+    list.innerHTML = phoChunk(0, Math.min(PH.limit, PH.shown.length));
+    list.scrollTop = top;
+    phoPinYears();
+    const back = anchor && $(`[data-pho="${CSS.escape(anchor.key)}"]`, list);
+    if (back) list.scrollTop += back.getBoundingClientRect().top - list.getBoundingClientRect().top - anchor.y;
+    phoBar();
+    phoTopMonth();
+  }
+  // Tiles from..to with the chapter and month headings they need. A chunk that starts inside a month
+  // carries on that month's grid (see phoMore).
+  function phoChunk(from, to) {
+    let html = '';
+    let open = false;
+    for (let i = from; i < to; i++) {
+      const it = PH.shown[i];
+      const prev = i > 0 ? PH.shown[i - 1] : null;
+      const h = phoHead(it);
+      const newChapter = !prev || phoHead(prev).key !== h.key;
+      const newMonth = newChapter || phoMonthKey(prev) !== phoMonthKey(it);
+      const year = Number.isFinite(it.t) ? new Date(it.t).getUTCFullYear() : null;
+      const newYear = year != null && (newChapter || new Date(prev.t).getUTCFullYear() !== year);
+      if (i === from && !newMonth) {
+        html += '<div class="pho-grid pho-cont">';
+        open = true;
+      } else if (newMonth) {
+        if (open) html += '</div></section>';
+        if (newChapter) html += `<h3 class="pho-chapter">${h.color ? `<i style="background:${h.color}"></i>` : ''}<span dir="auto">${esc(h.title)}</span>${h.sub ? `<small>${esc(h.sub)}</small>` : ''}</h3>`;
+        const mk = phoMonthKey(it);
+        // A year starts with its number across the list; each month under it is a group of its own.
+        if (newYear) html += `<h4 class="pho-year">${year}</h4>`;
+        const m = PH.months.get(mk) || { names: [], n: 0 };
+        const label = m.names.length > 2 ? `${m.names.slice(0, 2).join(', ')} and ${m.names.length - 2} more` : m.names.join(' and ');
+        const mid = Number.isFinite(it.t) ? Date.parse(`${mk}-15T12:00:00Z`) : '';
+        const head = Number.isFinite(it.t) ? `<b>${esc(PHO_MONTH(it.t))}</b>` : '';
+        const tall = Math.round(26 + Math.ceil(m.n / (PH.cols || 4)) * (PH.rowH || 110));
+        html += `<section class="pho-month" data-month="${mid}" style="contain-intrinsic-size:auto ${tall}px"><h5>${head}<span dir="auto">${esc(label)}</span></h5><div class="pho-grid">`;
+        open = true;
+      }
+      html += phoTile(it);
+    }
+    if (open) html += '</div></section>';
+    return html;
+  }
+  // The year stays pinned under the chapter's name while you scroll its months.
+  function phoPinYears() {
+    const list = $('[data-pho-list]', phoEl);
+    const h = Math.max(0, ...[...list.querySelectorAll('.pho-chapter')].map((c) => c.offsetHeight));
+    if (h) list.style.setProperty('--pho-chap-h', `${h}px`);
+  }
+  function phoMore() {
+    const list = $('[data-pho-list]', phoEl);
+    if (!list || PH.limit >= PH.shown.length) return;
+    const from = PH.limit;
+    PH.limit = Math.min(PH.shown.length, PH.limit + PHO_CHUNK);
+    const html = phoChunk(from, PH.limit);
+    // Carrying on a month: its tiles go into the last grid, the rest after it.
+    if (html.startsWith('<div class="pho-grid pho-cont">')) {
+      const tmp = document.createElement('div');
+      tmp.innerHTML = html;
+      const cont = tmp.firstElementChild;
+      const grids = list.querySelectorAll('.pho-grid');
+      grids[grids.length - 1].append(...cont.children);
+      cont.remove();
+      list.append(...tmp.children);
+    } else list.insertAdjacentHTML('beforeend', html);
+    phoPinYears();
+  }
+  const phoDur = (s) => {
+    s = Math.round(s || 0);
+    return s ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : '';
+  };
+  function phoTile(it) {
+    const on = PH.sel.has(it.key);
+    const name = `${phoTitle(it)}, ${phoWhen(it)}${it.video ? ', video' : ''}`;
+    const img = it.thumb ? `<img src="${photoUrl(it.thumb)}" alt="" loading="lazy" decoding="async" draggable="false">` : '';
+    const logo = it.plat ? `<span class="pho-src" title="From ${esc(it.plat.name)}">${LLPlatforms.platform(it.plat.key, it.ev.start).icon}</span>` : '';
+    const vid = it.video ? `<span class="pho-vid"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6.5 4.5v11l9-5.5z"/></svg>${phoDur(it.p.dur)}</span>` : '';
+    return `<div class="pho-tile${on ? ' on' : ''}${it.thumb ? '' : ' no-thumb'}" data-pho="${it.key}" draggable="true">
+        <button type="button" class="pho-open" data-pho-open aria-label="${esc(name)}">${img}</button>${logo}${vid}
+        <button type="button" class="pho-tick" data-pho-tick role="checkbox" aria-checked="${on}" aria-label="Pick ${esc(name)}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5.5 10.5 3 3 6-7"/></svg></button>
+      </div>`;
+  }
+  // The bar under the list while photos are picked.
+  function phoBar() {
+    const bar = $('[data-pho-bar]', phoEl);
+    if (!bar) return;
+    phoEl.classList.toggle('picking', PH.sel.size > 0);
+    if (!PH.sel.size) {
+      bar.hidden = true;
+      bar.innerHTML = '';
+      return;
+    }
+    bar.hidden = false;
+    bar.innerHTML = `<span class="pho-n" aria-live="polite">${fmtInt(PH.sel.size)} selected</span>
+      <button type="button" class="btn primary" data-pho-act="new">Make a memory</button>
+      <button type="button" class="btn" data-pho-act="add">Add to a memory</button>
+      <button type="button" class="btn icon" data-pho-act="more" aria-haspopup="menu" aria-label="More for the selected photos" title="More"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="4.5" cy="10" r="1.3" class="fill"/><circle cx="10" cy="10" r="1.3" class="fill"/><circle cx="15.5" cy="10" r="1.3" class="fill"/></svg></button>
+      <span class="sp"></span>
+      <button type="button" class="link-btn" data-pho-act="clear">Clear</button>`;
+  }
+  function phoPick(key, on) {
+    if (on) PH.sel.add(key);
+    else PH.sel.delete(key);
+    const tile = $(`[data-pho="${CSS.escape(key)}"]`, phoEl);
+    if (tile) {
+      tile.classList.toggle('on', on);
+      $('[data-pho-tick]', tile).setAttribute('aria-checked', String(on));
+    }
+  }
+  function phoPickRange(key) {
+    const a = PH.shown.findIndex((it) => it.key === PH.anchor);
+    const b = PH.shown.findIndex((it) => it.key === key);
+    if (a < 0 || b < 0) return phoPick(key, !PH.sel.has(key));
+    for (let i = Math.min(a, b); i <= Math.max(a, b); i++) phoPick(PH.shown[i].key, true);
+  }
+  // The picked pictures, fresh from the index (the timeline may have changed since the list was drawn), in
+  // the order shown, then any picked ones a filter now hides.
+  function phoPicked() {
+    const all = phoAll();
+    const keys = PH.shown.map((it) => it.key).filter((k) => PH.sel.has(k));
+    for (const k of PH.sel) if (!keys.includes(k)) keys.push(k);
+    return keys.map((k) => all.byFile.get(k)).filter(Boolean);
+  }
+
+  // The month at the top of the panel: a dashed line marks it on the timeline.
+  function phoTopMonth() {
+    const list = $('[data-pho-list]', phoEl);
+    if (!list) return;
+    const top = list.getBoundingClientRect().top;
+    let month = null;
+    for (const sec of list.querySelectorAll('.pho-month')) {
+      const r = sec.getBoundingClientRect();
+      if (r.bottom > top + 24) {
+        month = sec.dataset.month ? Number(sec.dataset.month) : null;
+        break;
+      }
+    }
+    if (month !== PH.month) {
+      PH.month = month;
+      placePhoLine();
+    }
+  }
+  function placePhoLine() {
+    // The photo pointed at, else the month at the top of the list.
+    const at = PH.hoverT != null ? PH.hoverT : PH.month;
+    const x = PH.open && at != null && S.layout ? scrubX(at) : null;
+    phoLine.hidden = x == null;
+    if (x == null) return;
+    const tl = timelineEl.getBoundingClientRect();
+    const ax = axisWrap.getBoundingClientRect();
+    const lw = lanesWrap.getBoundingClientRect();
+    phoLine.style.left = `${Math.round(x) - 1}px`;
+    phoLine.style.top = `${ax.top - tl.top}px`;
+    phoLine.style.height = `${Math.max(0, lw.top + lanesWrap.clientHeight - ax.top)}px`;
+  }
+  // A memory opened on the timeline: its photos come into view in the panel.
+  function phoShowEv(id) {
+    if (!PH.open) return;
+    const i = PH.shown.findIndex((it) => it.evs.some((e) => e.id === id));
+    if (i < 0) return;
+    while (PH.limit <= i) phoMore();
+    const tile = $(`[data-pho="${CSS.escape(PH.shown[i].key)}"]`, phoEl);
+    const sec = tile && tile.closest('.pho-month');
+    const list = $('[data-pho-list]', phoEl);
+    if (sec && list) list.scrollTop += sec.getBoundingClientRect().top - list.getBoundingClientRect().top - 4;
+  }
+  function phoTip(tile) {
+    const it = tile && phoAll().byFile.get(tile.dataset.pho);
+    if (!it) return;
+    PH.hover = it.key;
+    PH.hoverT = Number.isFinite(it.t) ? it.t : null;
+    placePhoLine();
+    setRing(it.ev.id);
+    const more = it.evs.length > 1 ? `<span>In ${plural(it.evs.length, 'memory', 'memories')}</span>` : '';
+    tip.innerHTML = `<b dir="auto">${esc(phoTitle(it))}</b><span>${esc(phoWhen(it))}</span>${more}`;
+    tip.dataset.id = '';
+    tip.hidden = false;
+    const r = tile.getBoundingClientRect();
+    const tr = tip.getBoundingClientRect();
+    tip.style.left = `${clamp(r.left + r.width / 2 - tr.width / 2, 8, innerWidth - tr.width - 8)}px`;
+    tip.style.top = `${r.bottom + 6 + tr.height > innerHeight - 8 ? r.top - tr.height - 6 : r.bottom + 6}px`;
+  }
+  function phoUntip() {
+    if (!PH.hover) return;
+    PH.hover = null;
+    PH.hoverT = null;
+    placePhoLine();
+    hideTooltip();
+    setRing(null);
+  }
+
+  phoEl.addEventListener('click', (e) => {
+    if (e.target.closest('[data-pho-close]')) return closePhotos();
+    if (e.target.closest('[data-pho-add]')) return $('#photoImportFile').click();
+    if (e.target.closest('[data-pho-order]')) {
+      PH.newest = !PH.newest;
+      return phoRender();
+    }
+    if (e.target.closest('[data-pho-clear-filters]')) {
+      Object.assign(PH, { src: 'all', kind: 'all', person: '', q: '' });
+      $('[data-pho-q]', phoEl).value = '';
+      return phoRender();
+    }
+    const src = e.target.closest('[data-pho-src]');
+    if (src) {
+      PH.src = src.dataset.phoSrc;
+      return phoRender();
+    }
+    const act = e.target.closest('[data-pho-act]');
+    if (act) return phoAct(act.dataset.phoAct, act);
+    const tile = e.target.closest('[data-pho]');
+    if (!tile) return;
+    const key = tile.dataset.pho;
+    // The tick, Ctrl + click or a click while picking: pick it. Shift + click: everything from the last pick.
+    const picking = e.target.closest('[data-pho-tick]') || e.ctrlKey || e.metaKey || (PH.sel.size && !e.shiftKey);
+    if (e.shiftKey && PH.anchor) {
+      phoPickRange(key);
+      PH.anchor = key;
+      return phoBar();
+    }
+    if (picking) {
+      phoPick(key, !PH.sel.has(key));
+      PH.anchor = key;
+      return phoBar();
+    }
+    const i = PH.shown.findIndex((it) => it.key === key);
+    phoUntip();
+    openLightboxList(PH.shown.map((it) => ({ file: it.p.file, video: it.video, poster: it.p.poster, ev: it.ev, title: phoTitle(it), t: it.t, when: phoWhen(it) })), i, { lib: true });
+  });
+  phoEl.addEventListener('change', (e) => {
+    if (e.target.matches('[data-pho-kind]')) PH.kind = e.target.value;
+    else if (e.target.matches('[data-pho-person]')) PH.person = e.target.value;
+    else return;
+    phoRender();
+  });
+  let phoQTimer = null;
+  phoEl.addEventListener('input', (e) => {
+    if (!e.target.matches('[data-pho-q]')) return;
+    clearTimeout(phoQTimer);
+    phoQTimer = setTimeout(() => {
+      PH.q = e.target.value.trim().toLowerCase();
+      phoRender();
+    }, 150);
+  });
+  phoEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && e.target.matches('[data-pho-q]') && e.target.value) {
+      e.preventDefault();
+      e.stopPropagation(); // clears the find box; the next Esc clears the picks, then closes the panel
+      e.target.value = '';
+      clearTimeout(phoQTimer);
+      PH.q = '';
+      phoRender();
+      return;
+    }
+    // Arrows move between photos; Space picks one; Enter opens it (a button already does). Not while
+    // the viewer is open over them: its arrows step through the photos.
+    if (!lb.hidden) return;
+    const btn = e.target.closest('[data-pho-open], [data-pho-tick]');
+    if (!btn) return;
+    const tile = btn.closest('[data-pho]');
+    if (e.key === ' ' && btn.matches('[data-pho-open]')) {
+      e.preventDefault();
+      phoPick(tile.dataset.pho, !PH.sel.has(tile.dataset.pho));
+      PH.anchor = tile.dataset.pho;
+      return phoBar();
+    }
+    const tiles = [...phoEl.querySelectorAll('[data-pho]')];
+    const i = tiles.indexOf(tile);
+    const cols = Math.max(1, getComputedStyle(tile.parentElement).gridTemplateColumns.split(' ').length);
+    const to = { ArrowLeft: i - 1, ArrowRight: i + 1, ArrowUp: i - cols, ArrowDown: i + cols, Home: 0, End: tiles.length - 1 }[e.key];
+    if (to == null) return;
+    e.preventDefault();
+    e.stopPropagation(); // the timeline's own arrows don't move it
+    if (to >= tiles.length - cols * 2) phoMore();
+    const next = [...phoEl.querySelectorAll('[data-pho]')][clamp(to, 0, phoEl.querySelectorAll('[data-pho]').length - 1)];
+    if (next) {
+      $('[data-pho-open]', next).focus();
+      next.scrollIntoView({ block: 'nearest' });
+    }
+  });
+  phoEl.addEventListener('scroll', (e) => {
+    if (!e.target.matches || !e.target.matches('[data-pho-list]')) return;
+    const l = e.target;
+    if (l.scrollTop + l.clientHeight > l.scrollHeight - 900) phoMore();
+    phoUntip();
+    phoTopMonth();
+  }, { capture: true, passive: true });
+  phoEl.addEventListener('pointerover', (e) => {
+    const tile = e.target.closest && e.target.closest('[data-pho]');
+    if (tile && tile.dataset.pho !== PH.hover) phoTip(tile);
+  });
+  phoEl.addEventListener('pointerout', (e) => {
+    const tile = e.target.closest && e.target.closest('[data-pho]');
+    if (tile && !tile.contains(e.relatedTarget)) phoUntip();
+  });
+  phoEl.addEventListener('focusin', (e) => {
+    const tile = e.target.closest('[data-pho]');
+    if (tile && e.target.matches(':focus-visible')) phoTip(tile);
+  });
+  phoEl.addEventListener('focusout', (e) => {
+    if (!phoEl.contains(e.relatedTarget) || !(e.relatedTarget && e.relatedTarget.closest('[data-pho]'))) phoUntip();
+  });
+
+  // What the picked photos can do. Every change is one Undo step.
+  // A memory can take pictures unless it is a movie, series, song or game on its own, a country, or an
+  // imported day (those hold what the backup brought).
+  const phoCanTake = (ev) => !!ev && !ev.solo && !ev.source && !isCountryLayer(layerById(ev.layerId));
+  function phoAct(act, btn) {
+    const picked = phoPicked();
+    if (act === 'clear') return phoUnpick();
+    if (!picked.length) return;
+    if (act === 'new') return phoNewMemory(picked);
+    if (act === 'add') return phoAddTo(picked);
+    if (act === 'more') {
+      const r = btn.getBoundingClientRect();
+      const one = picked.length === 1 && !picked[0].video ? picked[0] : null;
+      const evsOut = new Set(picked.flatMap((it) => it.evs));
+      openCtx(
+        [
+          { label: one ? `Use as the cover of “${shortName(one.ev.title)}”` : 'Use as cover (pick one photo)', disabled: !one, fn: () => phoCover(one) },
+          { label: Store.mode === 'server' ? 'Save copies…' : 'Save copies', fn: () => phoSaveCopies(picked) },
+          { sep: true },
+          { label: evsOut.size === 1 ? 'Take out of its memory…' : 'Take out of their memories…', danger: true, fn: () => phoTakeOut(picked) },
+        ],
+        { x: r.left, y: r.top, above: true },
+      );
+    }
+  }
+  function phoNewMemory(picked) {
+    const dated = picked.filter((it) => Number.isFinite(it.t)).map((it) => it.t);
+    const day = (t) => new Date(t).toISOString().slice(0, 10);
+    const a = dated.length ? day(Math.min(...dated)) : '';
+    const b = dated.length ? day(Math.max(...dated)) : '';
+    const photos = picked.filter((it) => !it.video).map((it) => ({ ...it.p, id: uid() }));
+    const videos = picked.filter((it) => it.video).map((it) => ({ ...it.p, id: uid() }));
+    openEventForm(null, { start: a || undefined, end: b && b !== a ? b : undefined, kind: b && b !== a ? 'period' : undefined, photos, videos }, null);
+    phoUnpick(); // done with them: the form has them now
+  }
+  function phoUnpick() {
+    [...PH.sel].forEach((k) => phoPick(k, false));
+    PH.anchor = null;
+    phoBar();
+  }
+  // Puts pictures into a memory (skipping ones it already holds). Returns how many went in.
+  function phoPutInto(ev, picked) {
+    const have = new Set([...(ev.photos || []), ...(ev.videos || [])].map((x) => x.file));
+    const photos = picked.filter((it) => !it.video && !have.has(it.p.file)).map((it) => ({ ...it.p, id: uid() }));
+    const room = Math.max(0, DAY_VIDEOS - (ev.videos || []).length);
+    const videos = picked.filter((it) => it.video && !have.has(it.p.file)).slice(0, room).map((it) => ({ ...it.p, id: uid() }));
+    if (!photos.length && !videos.length) return 0;
+    ev.photos = [...(ev.photos || []), ...photos];
+    if (videos.length) ev.videos = [...(ev.videos || []), ...videos];
+    if (!ev.noCover && !(ev.cover && ev.photos.some((p) => p.id === ev.cover)) && ev.photos.length) ev.cover = ev.photos[0].id;
+    ev.updatedAt = nowIso();
+    return photos.length + videos.length;
+  }
+  function phoAddDone(ev, n, picked) {
+    const what = picked.some((it) => it.video) ? (n === 1 ? 'picture' : 'pictures') : n === 1 ? 'photo' : 'photos';
+    if (!n) return toast(`“${shortName(ev.title)}” already has ${picked.length === 1 ? 'it' : 'them'}.`);
+    const l = layerById(ev.layerId);
+    if (l) l.hidden = false;
+    phoUnpick();
+    commit(`Add ${n} ${what} to “${shortName(ev.title)}”`);
+    toast(`Added ${n} ${what} to “${ev.title}”`, { label: 'Undo', fn: undo });
+  }
+  // "Add to a memory": a dialog that finds a memory by name.
+  function phoAddTo(picked) {
+    const evs = S.data.events.filter(phoCanTake).sort((a, b) => (b.start ? extent(b).a : -Infinity) - (a.start ? extent(a).a : -Infinity));
+    openModal(`<div class="pho-pick"><div class="snap-head"><h2>Add ${plural(picked.length, 'photo', 'photos')} to a memory</h2><span class="sp"></span><button type="button" class="x" data-close aria-label="Close">×</button></div>
+      <div class="song-box lib-find"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="m13 13 4 4"/></svg><input type="search" data-pp-q placeholder="Find a memory" aria-label="Find a memory" autocomplete="off" spellcheck="false"></div>
+      <div class="pho-pick-list" role="listbox" aria-label="Memories" data-pp-list></div>
+      <p class="pho-pick-note">Photos stay in the memories they’re in now too.</p></div>`);
+    const card = $('.pho-pick', modalCard);
+    const q = $('[data-pp-q]', card);
+    const listEl = $('[data-pp-list]', card);
+    const draw = () => {
+      const s = q.value.trim().toLowerCase();
+      const hits = (s ? evs.filter((e) => phoFindText(e).includes(s)) : evs).slice(0, 60);
+      listEl.innerHTML = hits.length
+        ? hits.map((e) => `<button type="button" role="option" class="ml-mem pho-pick-row" data-pp-ev="${e.id}"><i style="background:${evColor(e)}"></i><span dir="auto">${esc(e.title)}</span><small>${esc(e.start ? whenText(e) : 'Unplaced')}</small></button>`).join('')
+        : `<p class="lib-none">${s ? `No memory matches “${esc(s)}”.` : 'No memories can take photos yet.'}</p>`;
+    };
+    draw();
+    q.addEventListener('input', draw);
+    q.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        const first = $('[data-pp-ev]', listEl);
+        if (first) first.click();
+      } else if (e.key === 'ArrowDown') {
+        const first = $('[data-pp-ev]', listEl);
+        if (first) (e.preventDefault(), first.focus());
+      }
+    });
+    listEl.addEventListener('keydown', (e) => {
+      const b = e.target.closest('[data-pp-ev]');
+      if (!b || !['ArrowDown', 'ArrowUp'].includes(e.key)) return;
+      e.preventDefault();
+      const sib = e.key === 'ArrowDown' ? b.nextElementSibling : b.previousElementSibling;
+      (sib || (e.key === 'ArrowUp' ? q : b)).focus();
+    });
+    listEl.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-pp-ev]');
+      const ev = b && eventById(b.dataset.ppEv);
+      if (!ev) return;
+      closeModal();
+      phoAddDone(ev, phoPutInto(ev, picked), picked);
+    });
+    setTimeout(() => q.focus(), 0);
+  }
+  function phoCover(it) {
+    const ev = it && eventById(it.ev.id);
+    const p = ev && (ev.photos || []).find((x) => x.file === it.p.file);
+    if (!p) return;
+    ev.cover = p.id;
+    ev.noCover = false;
+    ev.updatedAt = nowIso();
+    phoUnpick();
+    commit(`Change the photo of “${shortName(ev.title)}”`);
+    toast(`It’s now the cover of “${ev.title}”`, { label: 'Undo', fn: undo });
+  }
+  async function phoTakeOut(picked) {
+    const evs = [...new Set(picked.flatMap((it) => it.evs))];
+    const what = picked.some((it) => it.video) ? plural(picked.length, 'picture', 'pictures') : plural(picked.length, 'photo', 'photos');
+    const where = evs.length === 1 ? `“${shortName(evs[0].title)}”` : plural(evs.length, 'memory', 'memories');
+    const imported = evs.some((e) => e.source);
+    const ok = await confirmBox(`Take ${what} out of ${where}?`, `${picked.length === 1 ? 'It leaves' : 'They leave'} your timeline.${imported ? ' A later import won’t bring imported ones back.' : ''} You can undo right after.`, 'Take out');
+    if (!ok) return;
+    const files = new Set(picked.map((it) => it.p.file));
+    let n = 0;
+    for (const e of evs) {
+      const ev = eventById(e.id);
+      if (!ev) continue;
+      const before = [...(ev.photos || []), ...(ev.videos || [])];
+      ev.photos = (ev.photos || []).filter((p) => !files.has(p.file));
+      if (ev.videos) {
+        ev.videos = ev.videos.filter((v) => !files.has(v.file));
+        if (!ev.videos.length) delete ev.videos;
+      }
+      if (before.length === ev.photos.length + (ev.videos || []).length) continue;
+      n++;
+      if (ev.cover && !ev.photos.some((p) => p.id === ev.cover)) ev.cover = null;
+      if (!ev.photos.length) ev.noCover = false;
+      ev.updatedAt = nowIso();
+      settleRemovedPictures(ev, before);
+    }
+    if (!n) return;
+    phoUnpick();
+    commit(`Take ${what} out of ${where}`);
+    toast(`Took ${what} out of ${where}`, { label: 'Undo', fn: undo });
+  }
+  // Copies of the picked pictures, named by day and memory. The desktop app asks for a folder; the
+  // browser version downloads them.
+  async function phoSaveCopies(picked) {
+    const used = new Map();
+    const safe = (s) => String(s).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Photo';
+    const files = picked.map((it) => {
+      const ext = (it.p.file.match(/\.[a-z0-9]+$/i) || ['.jpg'])[0];
+      const day = Number.isFinite(it.t) ? new Date(it.t).toISOString().slice(0, 10) : '';
+      const base = safe(`${day ? `${day} ` : ''}${it.ev.title}`);
+      const k = base.toLowerCase();
+      const n = (used.get(k) || 0) + 1;
+      used.set(k, n);
+      return { file: it.p.file, name: `${base}${n > 1 ? ` ${n}` : ''}${ext}` };
+    });
+    const desk = window.allmylifeDesktop && window.allmylifeDesktop.photos;
+    if (desk) {
+      const r = await desk.saveCopies(files);
+      if (!r || r.canceled) return;
+      if (r.error) return toast(`The copies couldn’t be saved: ${r.error}`);
+      toast(`Saved ${plural(r.saved, 'copy', 'copies')} to ${shortName(r.folderName || 'the folder')}${r.failed ? ` (${r.failed} couldn’t be copied)` : ''}`, { label: 'Show folder', fn: () => desk.showFolder() });
+      return;
+    }
+    for (const f of files) {
+      const a = document.createElement('a');
+      a.href = photoUrl(f.file);
+      a.download = f.name;
+      document.body.append(a);
+      a.click();
+      a.remove();
+      await new Promise((r) => setTimeout(r, 150));
+    }
+  }
+  // Drag photos onto a memory on the timeline to add them there (one Undo step). Dragging a picked
+  // photo takes every picked one.
+  let phoDrag = null; // [items]
+  let phoDropEl = null;
+  const phoDropOff = () => {
+    if (phoDropEl) phoDropEl.classList.remove('lib-drop');
+    phoDropEl = null;
+  };
+  phoEl.addEventListener('dragstart', (e) => {
+    const tile = e.target.closest && e.target.closest('[data-pho]');
+    const it = tile && phoAll().byFile.get(tile.dataset.pho);
+    if (!it) return;
+    phoUntip();
+    phoDrag = PH.sel.has(it.key) ? phoPicked() : [it];
+    e.dataTransfer.effectAllowed = 'copy';
+    e.dataTransfer.setData('text/x-allmylife-photos', String(phoDrag.length));
+    const img = $('img', tile);
+    if (img) e.dataTransfer.setDragImage(img, 24, 24);
+    document.body.classList.add('lib-dragging');
+  });
+  phoEl.addEventListener('dragend', () => {
+    phoDrag = null;
+    phoDropOff();
+    hideTooltip();
+    document.body.classList.remove('lib-dragging');
+  });
+  function phoDropTarget(e) {
+    const el = e.target.closest && e.target.closest('[data-ev]');
+    const ev = el && eventById(el.dataset.ev);
+    return phoCanTake(ev) ? { el, ev } : null;
+  }
+  lanesSvg.addEventListener('dragover', (e) => {
+    if (!phoDrag) return;
+    const t = phoDropTarget(e);
+    if (!t) return phoDropOff();
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    if (phoDropEl !== t.el) {
+      phoDropOff();
+      phoDropEl = t.el;
+      phoDropEl.classList.add('lib-drop');
+      tip.innerHTML = `<b>Add ${plural(phoDrag.length, 'photo', 'photos')}</b><span>to “${esc(shortName(t.ev.title))}”</span>`;
+      tip.dataset.id = '';
+      tip.hidden = false;
+    }
+    const r = tip.getBoundingClientRect();
+    tip.style.left = `${clamp(e.clientX + 14, 8, innerWidth - r.width - 8)}px`;
+    tip.style.top = `${clamp(e.clientY + 18, 8, innerHeight - r.height - 8)}px`;
+  });
+  // For the tests (tests/photos.cjs).
+  window.__allmylifePhotos = {
+    open: () => openPhotos(),
+    close: () => closePhotos(),
+    state: () => ({ open: PH.open, ring: S.ring || null, month: PH.month, line: !phoLine.hidden, shown: PH.shown.map((it) => it.key), sel: [...PH.sel], total: PH.open ? phoAll().items.length : null, limit: PH.limit }),
+    item: (key) => {
+      const it = phoAll().byFile.get(key);
+      return it ? { key, t: Number.isFinite(it.t) ? new Date(it.t).toISOString() : null, ev: it.ev.id, evs: it.evs.map((e) => e.id), src: it.src, video: it.video } : null;
+    },
+    // Reads the dates of older photos now instead of 6 s after start-up, and waits for it.
+    readTimes: async (forget = false) => {
+      if (forget) {
+        PT.map = new Map();
+        phoTimesSave();
+      }
+      phoTimesAtStart();
+      while (PT.working) await new Promise((r) => setTimeout(r, 30));
+      return [...phoTimes()];
+    },
+    // How long drawing the panel takes (ms), with the index made again from scratch.
+    timeRender: (keepScroll = false) => {
+      phoIdx = null;
+      const t0 = performance.now();
+      phoRender({ keepScroll });
+      void phoEl.offsetHeight; // the layout too
+      return performance.now() - t0;
+    },
+  };
+  lanesSvg.addEventListener('dragleave', (e) => {
+    if (phoDropEl && !phoDropEl.contains(e.relatedTarget)) {
+      phoDropOff();
+      hideTooltip();
+    }
+  });
+  lanesSvg.addEventListener('drop', (e) => {
+    if (!phoDrag) return;
+    const t = phoDropTarget(e);
+    const picked = phoDrag;
+    // Let go here too: the drop redraws the panel, so its tile is gone and its dragend never reaches phoEl.
+    phoDrag = null;
+    document.body.classList.remove('lib-dragging');
+    phoDropOff();
+    hideTooltip();
+    if (!t) return;
+    e.preventDefault();
+    e.stopPropagation(); // not also a drop of files on the timeline
+    phoAddDone(t.ev, phoPutInto(t.ev, picked), picked);
+  });
+
   // ═══════════════════════════════════════════════════════════ memory card
   // Videos on the usual card: only an imported memory has them, and an imported day normally opens in
   // the day sheet; one that no longer can (made a period, say) shows its pictures and words here.
@@ -9199,6 +10190,7 @@
     if (O.open && !fromOtd && !(step && O.back)) closeOnThisDay({ restoreFocus: false });
     if (LB.open) closeLibrary({ restoreFocus: false });
     if (PP.open) closePeople({ restoreFocus: false });
+    if (PH.open) closePhotos({ restoreFocus: false });
     closePopover();
     hideTooltip();
     S.sheet = id;
@@ -9929,6 +10921,7 @@
   function openEventCard(id, anchor, opts = {}) {
     const ev = eventById(id);
     if (!ev) return;
+    phoShowEv(id); // Your photos, when open, goes to its photos
     if (ev.solo && soloOf(ev)) {
       closeDaySheet();
       openItemCard(ev, anchor);
@@ -11461,6 +12454,7 @@
     }
     if (LB.open) closeLibrary({ restoreFocus: false });
     if (PP.open) closePeople({ restoreFocus: false });
+    if (PH.open) closePhotos({ restoreFocus: false });
     if (!O.open) O.opener = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
     closePopover();
     hideTooltip();
@@ -13391,6 +14385,7 @@
       <ul class="help-tips">
         <li><b>Play</b> shows your life as a slideshow — all of it, a chapter, a layer, or the times with one person. <b>⋯ → Your life in numbers</b> has your life in weeks and where the time went.</li>
         <li><b>On this day</b> (press <b>T</b>, or ⋯ → On this day) shows what happened on today’s date in earlier years. Only memories with a full date can show there. ‹ and › go to the day before and after.</li>
+        <li><b>Your photos</b> (press <b>P</b>, or ⋯ → Your photos) shows every photo and video in your memories, in the order of your life. Point at one to see its memory on the timeline; tick photos to make a memory from them or add them to one.</li>
         <li><b>Settings → Back up now</b> saves your timeline and all your photos in one file. <b>Restore from backup</b> puts it all back.</li>
       </ul>
       <h3 class="help-h">Keyboard shortcuts</h3>
@@ -13398,6 +14393,7 @@
         <kbd>N</kbd><span>New memory</span>
         <kbd>F</kbd><span>Whole life</span>
         <kbd>T</kbd><span>On this day</span>
+        <kbd>P</kbd><span>Your photos</span>
         <kbd>+</kbd><span>Zoom in</span>
         <kbd>−</kbd><span>Zoom out</span>
         <kbd>Alt + scroll</kbd><span>Zoom in and out</span>
@@ -14812,6 +15808,12 @@
         closePeople();
         return;
       }
+      if (PH.open) {
+        // First the picks go, then the panel.
+        if (PH.sel.size) phoAct('clear');
+        else closePhotos();
+        return;
+      }
       if (S.multi.size) {
         setMulti([]);
         return;
@@ -14837,8 +15839,8 @@
       stepDaySheet(e.key === 'ArrowLeft' ? -1 : 1);
       return;
     }
-    // Not from a side panel (On this day, Your library, People) or the scrubber: Delete there never removes memories.
-    const aside = otdEl.contains(e.target) || libEl.contains(e.target) || pplEl.contains(e.target) || scrubEl.contains(e.target);
+    // Not from a side panel (On this day, Your library, People, Your photos) or the scrubber: Delete there never removes memories.
+    const aside = otdEl.contains(e.target) || libEl.contains(e.target) || pplEl.contains(e.target) || phoEl.contains(e.target) || scrubEl.contains(e.target);
     if ((e.key === 'Delete' || e.key === 'Backspace') && S.multi.size && pop.hidden && !aside) {
       e.preventDefault();
       deleteMany(selectedEvents());
@@ -14876,6 +15878,13 @@
         // T opens and closes it; from a day sheet opened in it, T goes back to it.
         if (O.open && !otdEl.hidden) closeOnThisDay();
         else openOnThisDay();
+        break;
+      case 'p':
+      case 'P':
+        e.preventDefault();
+        if (T.on) break; // not during the tour
+        if (PH.open) closePhotos();
+        else openPhotos();
         break;
       case '+':
       case '=':
@@ -14955,6 +15964,7 @@
     else if (act === 'stats') openStats();
     else if (act === 'otd') openOnThisDay();
     else if (act === 'library') openLibrary();
+    else if (act === 'yourphotos') (PH.open ? closePhotos() : openPhotos());
     else if (act === 'scrub') openScrubFromMenu();
     else if (act === 'map') openMap({});
   });
@@ -15123,6 +16133,7 @@
     closeOnThisDay({ restoreFocus: false });
     closeLibrary({ restoreFocus: false });
     closePeople({ restoreFocus: false });
+    closePhotos({ restoreFocus: false });
     closeScrub({ restoreFocus: false });
     if (!T.raf) T.raf = requestAnimationFrame(tourFrame);
     tourGo('add');
@@ -17085,6 +18096,7 @@
       } else {
         placeCountries();
         setTimeout(songIdsAtStart, 4000); // ISRCs that MusicBrainz was too busy to give last time
+        setTimeout(phoTimesAtStart, 6000); // when older photos in long memories were taken (Your photos)
         setTimeout(titleDetailsAtStart, 5000); // movie and series details TMDB couldn't give last time
         if (lifelineWelcome) {
           openLifeLineWelcome(lifelineWelcome);
