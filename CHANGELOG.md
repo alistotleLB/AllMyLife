@@ -2,6 +2,13 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. A fix-only release raises the last number, new features raise the middle one, and a big change, such as a new saved-file layout that older versions can't open, raises the first. 1.0.0 is the first Windows app published on GitHub.
 
+## 2.5.0 (17 December 2026)
+
+- Settings, reorganised: You, Your timeline, Keeping your memories safe, Search keys and The app each have their own page, listed on the left.
+- Years shown: a small picture of your own timeline shows which years you'll see, and how old you were at each end.
+- Problems first: a backup that failed or an update that's ready is marked in the list, and Settings opens on it.
+- General performance and stability improvements.
+
 ## 2.4.0 (17 December 2026)
 
 - Videos in memories: add videos to any memory next to its photos, and play them from the memory’s card.

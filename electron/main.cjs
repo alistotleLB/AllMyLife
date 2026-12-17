@@ -1114,7 +1114,7 @@ function runSelfTest(port) {
         await new Promise(r => setTimeout(r, 300));
         const m = document.querySelector('#modal');
         const row = () => m.querySelector('[data-backup-row]').innerText;
-        const out = { hasX: !!m.querySelector('.x'), heads: [...m.querySelectorAll('.set-row > h3')].map(h => h.textContent), status: m.querySelector('[data-set-status]').textContent, update: m.querySelector('[data-set-update]').innerText, backupBefore: row() };
+        const out = { hasX: !!m.querySelector('.x'), heads: [...m.querySelectorAll('.set-tab > span:not(.set-flag)')].map(h => h.textContent), shown: m.querySelector('[role=tabpanel]:not([hidden]) h3').textContent, status: m.querySelector('[data-set-status]').textContent, update: m.querySelector('[data-set-update]').innerText, backupBefore: row() };
         m.querySelector('[data-backup]').click();
         for (let i = 0; i < 100 && !/Last backup/.test(row()); i++) await new Promise(r => setTimeout(r, 100));
         out.backupAfter = row();

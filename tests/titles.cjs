@@ -595,6 +595,7 @@ async function app(api, shots) {
       await b.click('#menuBtn');
       await b.click('[data-act="settings"]');
       await b.waitFor(`document.querySelector('.settings [data-set-keys] [data-tk="rawg"]')`, 3000).catch(() => { throw new Error('Settings has no search keys'); });
+      await b.click('[data-set-tab="keys"]');
       await b.ev(`(document.querySelector('[data-set-keys]').scrollIntoView({ block: 'start' }), 1)`);
       await sleep(300);
       await b.shot(path.join(shots, 'titles-6-settings-keys.png'));

@@ -7073,7 +7073,7 @@
       <h3>${KEY_STEPS[s].name} <span class="tk-what">for ${KEY_STEPS[s].what}</span> <span class="tk-state${known[s] ? ' on' : ''}">${known[s] ? 'Key saved' : 'No key yet'}</span></h3>
       ${known[s] ? '' : `<ol>${KEY_STEPS[s].steps.map((x) => `<li>${x}</li>`).join('')}</ol>`}
       <div class="tk-row"><input type="text" data-tk-key data-no-apply autocomplete="off" spellcheck="false" maxlength="1200" aria-label="${KEY_STEPS[s].name} key" placeholder="${known[s] ? 'Paste a new key to replace it' : `Paste your ${KEY_STEPS[s].name} key`}">
-        <button type="button" class="btn small primary" data-tk-save>Save</button>${known[s] ? '<button type="button" class="btn small ghost" data-tk-remove>Remove</button>' : ''}</div>
+        <button type="button" class="btn" data-tk-save>Save</button>${known[s] ? '<button type="button" class="btn" data-tk-remove>Remove</button>' : ''}</div>
       <p class="tk-msg" data-tk-msg role="status" aria-live="polite"></p>
     </section>`;
   const TK_PRIVATE = 'Your keys stay on this computer. They’re never saved in your timeline or your backups. Only the words you type are sent with them.';
@@ -7123,7 +7123,7 @@
     });
   }
   // Settings → Search keys: both keys, filled in once the server says which are set.
-  const titleKeysRowHtml = () => `<p class="set-note">To find movies, series and games for your memories, AllMyLife asks TMDB and RAWG. Each needs a free key of your own.</p>
+  const titleKeysRowHtml = () => `<p class="set-lede">To find movies, series and games for your memories, AllMyLife asks TMDB and RAWG. Each needs a free key of your own.</p>
       <div class="tk" data-tk-host><p class="set-note">Checking your keys…</p></div>
       <p class="set-privacy">${TK_PRIVATE}</p>`;
   async function fillTitleKeys(root, focus) {
@@ -7135,7 +7135,7 @@
     mountTitleKeys(host);
     if (focus) {
       const first = $$('[data-tk]', host).find((x) => !known[x.dataset.tk]) || $('[data-tk]', host);
-      first.closest('.set-row').scrollIntoView({ block: 'start' });
+      first.scrollIntoView({ block: 'nearest' });
       $('[data-tk-key]', first).focus({ preventScroll: true });
     }
   }
@@ -10763,7 +10763,7 @@
     );
     const root = $('.stats', modalCard);
     const sb = $('[data-settings]', root);
-    if (sb) sb.addEventListener('click', () => openSettings());
+    if (sb) sb.addEventListener('click', () => openSettings('you'));
     root.addEventListener('click', (e) => {
       const r = e.target.closest('[data-ev]');
       if (r) {
@@ -12433,16 +12433,33 @@
     return [...head, '…', ...tail].join(sep);
   }
 
+  // Settings' line icons (one weight, like the rest of the app).
+  const SET_SVG = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+  const SET_ICON = {
+    you: SET_SVG('<circle cx="12" cy="8" r="4"/><path d="M4.5 20c1.2-3.6 4-5.5 7.5-5.5s6.3 1.9 7.5 5.5"/>'),
+    timeline: SET_SVG('<path d="M1 12h1.8M7.2 12h2.6M14.2 12h2.6M21.2 12h1.8"/><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/>'),
+    safe: SET_SVG('<path d="M12 3l7 3v5.5c0 4.3-3 7.7-7 9.5-4-1.8-7-5.2-7-9.5V6z"/>'),
+    keys: SET_SVG('<circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l2 2M14 9l2 2"/>'),
+    app: SET_SVG('<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M3 9h18M6.5 6.8h.01M9 6.8h.01"/>'),
+    erase: SET_SVG('<path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4.5h4.5"/>'),
+    warn: SET_SVG('<path d="M12 3.5 2.5 20h19z"/><path d="M12 10v4.5M12 17.2v.01"/>'),
+    disk: SET_SVG('<rect x="3" y="13" width="18" height="7" rx="1.5"/><path d="M6 13l2-8h8l2 8M17 16.5h.01"/>'),
+    folder: SET_SVG('<path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l2 2h9A1.5 1.5 0 0 1 21 9.5v8A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5z"/>'),
+    lock: SET_SVG('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'),
+    pencil: SET_SVG('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>'),
+  };
+
   // Your files: where memories are saved. The desktop app can show the folder and move it.
   function storageRowHtml() {
     if (Store.mode !== 'server') return `<div class="storage-note">${storageNote()}</div>`;
     const desk = Desk && Desk.storage;
-    return `<div data-storage><div class="set-path" data-storage-path>…</div>
+    return `<div class="set-card" data-storage>${SET_ICON.folder}<div><p class="set-card-t">Saved in</p><div class="set-pathbox" data-storage-path>…</div>
         ${desk ? `<div class="set-acts">
           <button type="button" class="btn" data-storage-act="open">Show in File Explorer</button>
-          <button type="button" class="link-btn" data-storage-act="change">Move to another folder…</button>
+          <button type="button" class="btn" data-storage-act="change">Move to another folder…</button>
           <button type="button" class="link-btn" data-storage-act="default" hidden>Use the standard folder</button>
-        </div>` : ''}<p class="set-privacy" data-privacy>${storageNote()}</p></div>`;
+        </div>` : ''}</div></div>
+      <p class="set-priv" data-privacy>${SET_ICON.lock}<span>${storageNote()}</span></p>`;
   }
   async function fillStorageBox() {
     const box = $('[data-storage]', modalCard);
@@ -12468,23 +12485,25 @@
   function backupRowHtml() {
     const last = lastBackup();
     const failed = Desk && Desk.backup ? backupState.failed : null;
-    const acts = (label) =>
-      `<div class="set-acts"><button type="button" class="btn" data-backup>${label}</button><button type="button" class="link-btn" data-restore>Restore from backup…</button></div>`;
-    const lastGood = last ? ` Last good backup: ${stampText(last.at)}.` : '';
+    const acts = (label, primary) =>
+      `<div class="set-acts"><button type="button" class="btn${primary ? ' primary' : ''}" data-backup>${label}</button><button type="button" class="link-btn" data-restore>Restore from backup…</button></div>`;
     if (failed || backupError) {
+      const title = failed ? 'Today’s backup wasn’t made.' : 'The backup wasn’t made.';
+      const reason = backupError.charAt(0).toUpperCase() + backupError.slice(1);
       const what = failed
-        ? `Today’s backup wasn’t made. AllMyLife couldn’t save it${failed.folder ? ` to ${esc(shortPath(failed.folder))}` : ''}.`
-        : `The backup wasn’t made: ${esc(backupError)}.`;
-      const fix = failed ? 'Plug the drive in, or pick another place, then try again. Your memories on this computer are safe.' : 'Close AllMyLife, open it again, then try again.';
-      return `<p class="set-err"><span aria-hidden="true">⚠</span><span>${what}</span></p><p class="set-note">${fix}${lastGood}</p>${acts('Try again')}`;
+        ? `AllMyLife couldn’t save it${failed.folder ? ` to ${esc(shortPath(failed.folder))}` : ''}. Plug the drive in, or pick another place, then try again.`
+        : `${esc(reason)}. Close AllMyLife, open it again, then try again.`;
+      const lastGood = last ? `Last good backup: ${stampText(last.at)}. ` : '';
+      return `<div class="set-card bad" role="alert">${SET_ICON.warn}<div><p class="set-card-t">${title}</p><p>${what}</p><p class="set-note">${lastGood}Your memories on this computer are safe.</p>${acts('Try again', true)}</div></div>`;
     }
-    if (!last) return `<p class="set-line">No backup yet</p><p class="set-note">Save one to another drive, so your memories are safe if this computer breaks.</p>${acts('Back up now')}`;
+    const card = (body) => `<div class="set-card">${SET_ICON.disk}<div><p class="set-card-t">Backup</p>${body}</div></div>`;
+    if (!last) return card(`<p>No backup yet</p><p class="set-note">Save one to another drive, so your memories are safe if this computer breaks.</p>${acts('Back up now')}`);
     let where = '';
     if (last.folder) {
       where = `<p class="set-note"><span title="${esc(last.folder)}">In ${esc(shortPath(last.folder, 46))}</span> · <button type="button" class="link-btn small" data-backup-show>Show</button></p>`;
       if (last.sameDrive) where += `<p class="set-note">That’s the same drive as your memories. Another drive is safer.</p>`;
     }
-    return `<p class="set-line">Last backup: ${stampText(last.at)}</p>${where}${acts('Back up now')}`;
+    return card(`<p>Last backup: ${stampText(last.at)}</p>${where}${acts('Back up now')}`);
   }
   // For the "Saved" chip's tooltip and its click message.
   function backupStatusText() {
@@ -12493,7 +12512,14 @@
   }
   function refreshBackupRow() {
     const row = $('[data-backup-row]', modalCard);
-    if (row) row.innerHTML = backupRowHtml();
+    if (row) {
+      // Try again turns into Back up now: the keyboard stays on it instead of falling out of the window.
+      const had = row.contains(document.activeElement);
+      row.innerHTML = backupRowHtml();
+      const b = had && $('[data-backup]', row);
+      if (b) b.focus();
+      paintSetFlags();
+    }
     const pill = $('#savePill');
     if (pill.classList.contains('saved')) pill.title = savedTitle(); // it says when the last backup was
   }
@@ -12517,39 +12543,42 @@
       if (backupState.last && backupState.last.at !== before) {
         backupError = '';
         toast(`Backup saved in ${shortPath(backupState.last.folder, 46)}`, { label: 'Show', fn: () => Desk.backup.show() });
-      } else if (backupState.failed && !$('[data-backup-row]', modalCard)) toast('The backup wasn’t saved. Settings → Backup says what to do.');
+      } else if (backupState.failed && !$('[data-backup-row]', modalCard)) toast('The backup wasn’t saved.', { label: 'See why', fn: () => openSettings('safe') });
       refreshBackupRow();
     });
   }
 
-  // Updates (desktop) or just the version (browser).
+  // Updates (desktop): one card with where it stands, its one action and "What's new in <version>"
+  // (the version that's coming, or the one you have).
   function settingsUpdateHtml() {
     const u = updateState;
-    const cur = u.current || '';
-    const line = (t) => `<p class="set-line">${t}</p>`;
-    const note = (t) => `<p class="set-note">${t}</p>`;
-    const check = (busy) => `<div class="set-acts"><button type="button" class="link-btn" data-update-act="check"${busy ? ' disabled' : ''}>Check for updates</button></div>`;
-    const btn = (label, act) => `<button type="button" class="btn" data-update-act="${act}">${label}</button>`;
-    const notes = '<button type="button" class="link-btn" data-update-act="notes">See what’s new</button>';
+    const cur = esc(u.current || '');
     const v = esc(u.version || '');
+    const card = (title, body, bad) => `<div class="set-card${bad ? ' bad' : ''}">${bad ? SET_ICON.warn : SET_ICON.app}<div><p class="set-card-t">${title}</p>${body}</div></div>`;
+    const note = (t) => `<p class="set-note">${t}</p>`;
+    const acts = (...b) => `<div class="set-acts">${b.join('')}</div>`;
+    const check = (busy) => `<button type="button" class="btn" data-update-act="check"${busy ? ' disabled' : ''}>Check for updates</button>`;
+    const btn = (label, act) => `<button type="button" class="btn primary" data-update-act="${act}">${label}</button>`;
+    const coming = `<button type="button" class="link-btn" data-update-act="notes">What’s new in ${v}</button>`;
+    const mine = cur ? `<button type="button" class="link-btn" data-whatsnew>What’s new in ${cur}</button>` : '';
     switch (u.status) {
       case 'checking':
-        return line(`AllMyLife ${esc(cur)}`) + note('Checking for updates…') + check(true);
+        return card(`AllMyLife ${cur}`, note('Checking for updates…') + acts(check(true), mine));
       case 'latest':
-        return line(`AllMyLife ${esc(cur)} is up to date`) + (u.checkedAt ? note(`Checked ${agoText(u.checkedAt)}`) : '') + check(false);
+        return card(`AllMyLife ${cur} is up to date <span class="set-ok" aria-hidden="true">✓</span>`, (u.checkedAt ? note(`Checked ${agoText(u.checkedAt)}`) : '') + acts(check(false), mine));
       case 'available':
-        if (u.downloadFailed) return line(`AllMyLife ${v} is available`) + `<p class="set-err"><span aria-hidden="true">⚠</span><span>The download didn’t finish. Are you online?</span></p>` + `<div class="set-acts">${btn('Try again', 'now')}${notes}</div>`;
-        return line(`AllMyLife ${v} is available`) + note(`You have ${esc(cur)}.`) + `<div class="set-acts">${btn('Update now', 'now')}${notes}</div>`;
+        if (u.downloadFailed) return card(`AllMyLife ${v} is available`, '<p>The download didn’t finish. Are you online?</p>' + acts(btn('Try again', 'now'), coming), true);
+        return card(`AllMyLife ${v} is available`, note(`You have ${cur}.`) + acts(btn('Update now', 'now'), coming));
       case 'downloading':
-        return line(`Downloading AllMyLife ${v}… ${u.percent || 0}%`) + `<span class="update-bar set-bar"><i style="width:${u.percent || 0}%"></i></span>` + note('You can keep using AllMyLife while it downloads.');
+        return card(`Downloading AllMyLife ${v}… ${u.percent || 0}%`, `<span class="update-bar set-bar"><i style="width:${u.percent || 0}%"></i></span>` + note('You can keep using AllMyLife while it downloads.'));
       case 'ready':
-        return line(`AllMyLife ${v} is ready to install`) + note(`You have ${esc(cur)}. AllMyLife closes for a moment and opens again.`) + `<div class="set-acts">${btn('Restart to update', 'restart')}${notes}</div>`;
+        return card(`AllMyLife ${v} is ready to install`, note(`You have ${cur}. AllMyLife closes for a moment and opens again.`) + acts(btn('Restart to update', 'restart'), coming));
       case 'error':
-        return line(`AllMyLife ${esc(cur)}`) + note('Couldn’t check for updates. Are you online?') + check(false);
+        return card(`AllMyLife ${cur}`, note('Couldn’t check for updates. Are you online?') + acts(check(false), mine));
       case 'portable':
-        return line(`AllMyLife ${esc(cur)}`) + note(`This portable copy doesn’t update itself. Get new versions on <a href="${REPO_URL}/releases/latest" target="_blank" rel="noopener noreferrer">GitHub</a>.`);
+        return card(`AllMyLife ${cur}`, note(`This portable copy doesn’t update itself. Get new versions on <a href="${REPO_URL}/releases/latest" target="_blank" rel="noopener noreferrer">GitHub</a>.`) + acts(mine));
       default:
-        return line(`AllMyLife ${esc(cur)}`) + note('Updates work in the installed app.');
+        return card(`AllMyLife ${cur}`, note('Updates work in the installed app.') + acts(mine));
     }
   }
   // Redrawn every minute and on every change: keyboard focus stays on the same control (by what it
@@ -12557,18 +12586,26 @@
   function refreshSettingsUpdate() {
     const el = $('[data-set-update]', modalCard);
     if (!el) return;
+    paintSetFlags();
     const html = settingsUpdateHtml();
     if (el.shownHtml === html) return;
     const had = el.contains(document.activeElement) ? document.activeElement.dataset.updateAct || '' : null;
     el.innerHTML = html;
     el.shownHtml = html;
     if (had === null) return;
-    const to = $(`[data-update-act="${had}"]:not(:disabled)`, el) || $('button:not(:disabled), a[href]', el) || el.closest('.set-row').querySelector('[data-update-auto]');
+    const to = $(`[data-update-act="${had}"]:not(:disabled)`, el) || $('button:not(:disabled), a[href]', el) || el.closest('.set-pane').querySelector('[data-update-auto]');
     if (to) to.focus();
   }
   if (Desk) setInterval(refreshSettingsUpdate, 60000); // keeps "Checked 5 minutes ago" true
 
-  // The header: where saving stands, like the save pill in the top bar.
+  // The header: where saving stands, like the save pill in the top bar. "All changes saved" shows
+  // for a few seconds after a change made here, then fades; "Saving…" and "Not saved" stay.
+  let setFlashUntil = 0;
+  let setFlashTimer = 0;
+  function settingsSaved() {
+    setFlashUntil = Date.now() + 3000;
+    paintSettingsStatus();
+  }
   function paintSettingsStatus() {
     const el = document.querySelector('#modalCard [data-set-status]'); // (runs from the save pill, too)
     if (!el) return;
@@ -12577,12 +12614,34 @@
     let cls = '';
     if (settingsInvalid) (html = 'Not saved yet'), (cls = 'wait');
     else if (pill.contains('error')) (html = '<span aria-hidden="true">!</span>Not saved'), (cls = 'bad');
-    else if (pill.contains('saving')) (html = 'Saving…'), (cls = 'wait');
-    el.className = `set-status ${cls}`;
-    el.innerHTML = html;
+    else if (pill.contains('saving')) (html = 'Saving…'), (cls = 'wait'), (setFlashUntil = Math.max(setFlashUntil, Date.now() + 3000));
+    const quiet = !cls && Date.now() >= setFlashUntil;
+    el.className = `set-status ${cls}${quiet ? ' gone' : ''}`;
+    if (el.dataset.html !== html) (el.innerHTML = html), (el.dataset.html = html);
+    clearTimeout(setFlashTimer);
+    if (!cls && !quiet) setFlashTimer = setTimeout(paintSettingsStatus, setFlashUntil - Date.now() + 30);
   }
 
-  // `focus` 'keys' scrolls to the search keys (from the memory form's songs, movies, series and games box).
+  // The marks in the list: a failed backup needs you; an update is waiting.
+  function setFlags() {
+    return { safe: !!((Desk && Desk.backup && backupState.failed) || backupError), app: !!(Desk && updateFound(updateState)) };
+  }
+  function paintSetFlags() {
+    const f = setFlags();
+    const safe = $('[data-set-flag="safe"]', modalCard);
+    if (safe) safe.hidden = !f.safe;
+    const app = $('[data-set-flag="app"]', modalCard);
+    if (app) {
+      app.hidden = !f.app;
+      app.textContent = updateState.status === 'ready' ? 'Update ready' : 'Update available';
+    }
+  }
+
+  // Settings: the groups listed on the left, one group shown on the right. `focus` opens a group
+  // ('you', 'timeline', 'safe', 'keys', 'app'; 'keys' also puts the keyboard in the first key box
+  // to fill); else the group that needs you (a failed backup, an update), else the last one used,
+  // else You.
+  let setLastPane = '';
   function openSettings(focus) {
     const st = S.data.settings;
     const range = lifeRange(true);
@@ -12591,47 +12650,69 @@
     const thisYear = new Date().getFullYear();
     const autoEndText = autoLast > thisYear ? String(autoLast) : 'today';
     const server = Store.mode === 'server';
+    const keys = server && titlesOn();
     settingsInvalid = false;
+    setFlashUntil = 0;
+    const I = SET_ICON;
+    const groups = [['you', 'You', I.you], ['timeline', 'Your timeline', I.timeline], ['safe', 'Keeping your memories safe', I.safe], ...(keys ? [['keys', 'Search keys', I.keys]] : []), ['app', 'The app', I.app]];
+    const flag = (id) => (id === 'safe' ? '<span class="set-flag bad" data-set-flag="safe" hidden>Needs attention</span>' : id === 'app' ? '<span class="set-flag new" data-set-flag="app" hidden>Update ready</span>' : '');
+    const tab = ([id, name, icon]) => `<button type="button" class="set-tab" role="tab" id="setT-${id}" aria-controls="setP-${id}" aria-selected="false" tabindex="-1" data-set-tab="${id}">${icon}<span>${name}</span>${flag(id)}</button>`;
+    const pane = (id, html, attrs = '') => `<section class="set-pane" role="tabpanel" id="setP-${id}" aria-labelledby="setT-${id}" data-set-pane="${id}"${attrs} hidden>${html}</section>`;
+    // A year box: a pencil while it's automatic; once you type a year, × takes it back to automatic.
+    const yr = (n, auto) => `<span class="set-yr"><input name="${n}" id="set${n[0].toUpperCase() + n.slice(1)}" type="number" inputmode="numeric" min="1800" max="2200" placeholder="Automatic (${auto})" value="${st[n] || ''}">${I.pencil}<button type="button" class="set-yr-x" data-auto="${n}" aria-label="Back to automatic (${auto})" title="Back to automatic (${auto})" hidden>×</button></span>`;
     openModal(`<form class="settings" autocomplete="off" novalidate>
-      <div class="set-head"><h2>Settings</h2><span class="set-status" data-set-status aria-live="polite"></span></div>
-      <div class="set-body">
-        <section class="set-row"><h3>Profile</h3><div>
-          <label class="field"><span>Your name</span><input name="name" type="text" maxlength="40" value="${esc(st.name)}" placeholder="Shown on your timeline and snapshots"></label>
-          <div class="field"><span>Birthday</span><div class="date-row">${dateInputs('b', parseD(st.birth))}</div></div>
-          <p class="form-err" data-err="birth" hidden></p>
-        </div></section>
-        <section class="set-row"><h3>Timeline</h3><div>
-          <div class="row2">
-            <div class="grow"><label class="field"><span>Starts in</span><input name="startYear" type="number" inputmode="numeric" min="1800" max="2200" placeholder="Automatic (${autoFirst})" value="${st.startYear || ''}"></label>
-              <button type="button" class="link-btn small set-auto" data-auto="startYear" hidden>× Back to automatic (${autoFirst})</button></div>
-            <div class="grow"><label class="field"><span>Ends in</span><input name="endYear" type="number" inputmode="numeric" min="1800" max="2200" placeholder="Automatic (${autoEndText})" value="${st.endYear || ''}"></label>
-              <button type="button" class="link-btn small set-auto" data-auto="endYear" hidden>× Back to automatic (${autoEndText})</button></div>
-          </div>
-          <p class="form-err" data-err="years" hidden></p>
-          <svg class="set-ruler" data-ruler viewBox="0 0 440 34" role="img"></svg>
-        </div></section>
-        <section class="set-row"><h3>Appearance</h3><div><div class="seg" data-theme-seg>${['auto', 'light', 'dark']
-          .map((v) => `<button type="button" data-v="${v}" class="${(st.theme || 'auto') === v ? 'on' : ''}">${v === 'auto' ? 'Match system' : v === 'light' ? 'Light' : 'Dark'}</button>`)
-          .join('')}</div></div></section>
-        ${server || S.data.events.some((ev) => ev.source) ? `<section class="set-row"><h3 id="setSocialH">Social media layers</h3><div><div class="seg" role="radiogroup" aria-labelledby="setSocialH" data-social-seg>${SOCIAL_MODES
-          .map(([v, t]) => `<button type="button" role="radio" data-v="${v}" class="${socialMode() === v ? 'on' : ''}" aria-checked="${socialMode() === v}" tabindex="${socialMode() === v ? 0 : -1}">${t}</button>`)
-          .join('')}</div><p class="set-note" data-social-note>${esc(socialNote())}</p></div></section>` : ''}
-        ${server && titlesOn() ? `<section class="set-row" data-set-keys><h3>Search keys</h3><div>${titleKeysRowHtml()}</div></section>` : ''}
-        <section class="set-row"><h3>Your files</h3><div>${storageRowHtml()}</div></section>
-        <section class="set-row"><h3>Backup</h3><div data-backup-row>${backupRowHtml()}</div></section>
-        ${Desk ? `<section class="set-row"><h3>Updates</h3><div><div data-set-update>${settingsUpdateHtml()}</div>${autoUpdateHtml()}</div></section>` : server ? '<section class="set-row"><h3>Version</h3><div><p class="set-line" data-version>AllMyLife</p></div></section>' : ''}
-        <section class="set-row"><h3>Start over</h3><div class="set-danger">
-          <p class="set-note">Empties your timeline. You’ll be asked first, and offered a backup.</p>
-          <button type="button" class="btn danger-outline" data-erase>Start over…</button>
-        </div></section>
+      <div class="set-head"><h2>Settings</h2><span class="set-status gone" data-set-status aria-live="polite"></span></div>
+      <div class="set-shell">
+        <nav class="set-nav">
+          <div class="set-tabs" role="tablist" aria-orientation="vertical" aria-label="Settings">${groups.map(tab).join('')}</div>
+          <div class="set-nav-foot"><button type="button" class="set-tab set-erase" data-erase title="Empties your timeline. You’re asked first, and offered a backup.">${I.erase}<span>Start over…</span></button></div>
+        </nav>
+        <div class="set-main">
+          ${pane('you', `<h3>You</h3>
+            <label class="field"><span>Your name</span><input name="name" type="text" maxlength="40" value="${esc(st.name)}" placeholder="Shown on your timeline and snapshots"></label>
+            <div class="field"><span>Birthday</span><div class="date-row">${dateInputs('b', parseD(st.birth))}</div></div>
+            <p class="form-err" data-err="birth" hidden></p>
+            <p class="set-note">Your age is shown everywhere on the timeline.</p>`)}
+          ${pane('timeline', `<h3>Your timeline</h3>
+            <div class="set-sub"><h4>Years shown</h4>
+              <div class="row2">
+                <div class="grow"><div class="field"><label for="setStartYear">Starts in</label>${yr('startYear', autoFirst)}</div></div>
+                <div class="grow"><div class="field"><label for="setEndYear">Ends in</label>${yr('endYear', autoEndText)}</div></div>
+              </div>
+              <p class="form-err" data-err="years" hidden></p>
+              <div class="set-preview" data-preview></div>
+            </div>
+            <div class="set-sub"><h4>Appearance</h4><div class="seg" data-theme-seg>${['auto', 'light', 'dark']
+              .map((v) => `<button type="button" data-v="${v}" class="${(st.theme || 'auto') === v ? 'on' : ''}">${v === 'auto' ? 'Match system' : v === 'light' ? 'Light' : 'Dark'}</button>`)
+              .join('')}</div></div>
+            ${server || S.data.events.some((ev) => ev.source) ? `<div class="set-sub"><h4 id="setSocialH">Social media layers</h4><div class="seg" role="radiogroup" aria-labelledby="setSocialH" data-social-seg>${SOCIAL_MODES
+              .map(([v, t]) => `<button type="button" role="radio" data-v="${v}" class="${socialMode() === v ? 'on' : ''}" aria-checked="${socialMode() === v}" tabindex="${socialMode() === v ? 0 : -1}">${t}</button>`)
+              .join('')}</div><p class="set-note" data-social-note>${esc(socialNote())}</p></div>` : ''}`)}
+          ${pane('safe', `<h3>Keeping your memories safe</h3><div data-backup-row>${backupRowHtml()}</div>${storageRowHtml()}`)}
+          ${keys ? pane('keys', `<h3>Search keys</h3>${titleKeysRowHtml()}`, ' data-set-keys') : ''}
+          ${pane('app', `<h3>The app</h3>${
+            Desk
+              ? `<div data-set-update>${settingsUpdateHtml()}</div>${autoUpdateHtml()}`
+              : server
+                ? `<div class="set-card">${I.app}<div><p class="set-card-t" data-version>AllMyLife</p><div class="set-acts"><button type="button" class="link-btn" data-whatsnew data-version-notes>What’s new</button></div></div></div>`
+                : ''
+          }<div class="set-acts"><button type="button" class="link-btn" data-about>About AllMyLife</button></div>`)}
+          <div class="set-foot"><button type="submit" class="btn">Done</button></div>
+        </div>
       </div>
-      <div class="set-foot"><button type="button" class="link-btn" data-about>About AllMyLife</button><button type="submit" class="btn primary">Done</button></div>
     </form>`, { cls: 'settings-card' });
     fillStorageBox();
     fillTitleKeys(modalCard, focus === 'keys');
     paintSettingsStatus();
+    paintSetFlags();
     const verEl = $('[data-version]', modalCard);
-    if (verEl) fetch('api/version').then((r) => r.json()).then((v) => { if (v && v.version) verEl.textContent = `AllMyLife ${v.version}`; }).catch(() => {});
+    if (verEl)
+      fetch('api/version').then((r) => r.json()).then((v) => {
+        if (!v || !v.version) return;
+        verEl.textContent = `AllMyLife ${v.version}`;
+        const notes = $('[data-version-notes]', modalCard);
+        if (notes) notes.textContent = `What’s new in ${v.version}`;
+      }).catch(() => {});
     const form = $('form', modalCard);
     const field = (n) => $(`[name="${n}"]`, form);
     const showErr = (which, msg) => {
@@ -12644,30 +12725,87 @@
     const histGroup = `settings:${uid()}`;
     wireDateRow(form, 'b');
 
-    // The line under the years: the part of your life the timeline shows (dashed = left out).
-    function drawRuler() {
+    // Years shown: your own layers, shrunk, over the years, with your age under them. What the
+    // timeline won't show is veiled, with a dashed edge at the year you typed. Drawn at its real
+    // width, so its labels stay 12 px, and again as you type a year.
+    const preview = $('[data-preview]', form);
+    function drawPreview() {
+      for (const n of ['startYear', 'endYear']) $(`[data-auto="${n}"]`, form).hidden = !field(n).value.trim();
+      const W = preview.clientWidth;
+      if (!W) return; // its group isn't shown: drawn when it is
       const sy = yearOrNull(field('startYear').value.trim());
       const ey = yearOrNull(field('endYear').value.trim());
-      const lo = Math.min(autoFirst, sy || autoFirst);
-      const hi = Math.max(autoLast, ey || autoLast, lo + 1);
-      let s = sy || autoFirst;
-      let e = ey || autoLast;
-      if (e < s) e = s;
-      const x = (y) => 8 + ((Math.min(Math.max(y, lo), hi) - lo) / (hi - lo)) * 424;
-      const label = (y) => (y === autoLast && !ey ? autoEndText : String(y));
-      let g = `<line class="rl-all" x1="8" y1="10" x2="432" y2="10"/>`;
-      for (let d = Math.ceil((lo + 1) / 10) * 10; d < hi; d += 10) g += `<line class="rl-tick" x1="${x(d)}" y1="6" x2="${x(d)}" y2="14"/>`;
-      g += `<line class="rl-on" x1="${x(s)}" y1="10" x2="${Math.max(x(e), x(s) + 1)}" y2="10"/>`;
-      const near = (a, b) => Math.abs(x(a) - x(b)) < 74;
-      if (s > lo) g += `<text class="hid" x="8" y="30">${lo} (hidden)</text>`;
-      if (e < hi) g += `<text class="hid" x="432" y="30" text-anchor="end">${hi === autoLast && autoEndText === 'today' ? 'today' : hi} (hidden)</text>`;
-      if (!(s > lo && near(s, lo))) g += `<text x="${x(s)}" y="30" text-anchor="${x(s) < 40 ? 'start' : 'middle'}">${s}</text>`;
-      if (!(e < hi && near(e, hi))) g += `<text x="${x(e)}" y="30" text-anchor="${x(e) > 400 ? 'end' : 'middle'}">${label(e)}</text>`;
-      const svg = $('[data-ruler]', form);
-      svg.innerHTML = g;
-      svg.setAttribute('aria-label', `Your timeline shows ${s} to ${label(e)}`);
-      for (const n of ['startYear', 'endYear']) $(`[data-auto="${n}"]`, form).hidden = !field(n).value.trim();
+      const s = sy ? Date.UTC(sy, 0, 1) : range.first;
+      let e = ey ? Date.UTC(ey + 1, 0, 1) : range.last;
+      if (e <= s) e = s + YEAR; // (an end before the start is said in words under the boxes)
+      const lo = Math.min(range.first, s);
+      const hi = Math.max(range.last, e);
+      const pad = 4;
+      const x = (t) => pad + ((t - lo) / (hi - lo)) * (W - 2 * pad);
+      const f1 = (n) => n.toFixed(1);
+      const byLayer = new Map();
+      for (const ev of S.data.events) if (ev.start) (byLayer.get(ev.layerId) || byLayer.set(ev.layerId, []).get(ev.layerId)).push(ev);
+      const lays = visibleLayers().filter((l) => byLayer.has(l.id));
+      const pitch = lays.length ? Math.min(10, 64 / lays.length) : 0;
+      const rowH = Math.max(2, Math.round(pitch * 1.2) / 2);
+      const axisY = lays.length ? Math.round((lays.length - 1) * pitch + rowH) + 8 : 2;
+      const y0 = new Date(lo).getUTCFullYear();
+      const y1 = new Date(hi).getUTCFullYear();
+      const step = [1, 2, 5, 10, 20, 50, 100].find((n) => (y1 - y0) / n <= 7) || 100;
+      const marks = [];
+      for (let y = Math.ceil((y0 + 1) / step) * step; y <= y1; y += step) marks.push(y);
+      let g = '';
+      for (const y of marks) g += `<line class="pv-grid" x1="${f1(x(Date.UTC(y, 0, 1)))}" y1="0" x2="${f1(x(Date.UTC(y, 0, 1)))}" y2="${axisY}"/>`;
+      // Bars for periods and dots for moments, in each layer's colour; a day layer with thousands
+      // of days draws one dot per pixel.
+      lays.forEach((l, i) => {
+        const top = i * pitch;
+        const seen = new Set();
+        const col = esc(l.color);
+        for (const ev of byLayer.get(l.id)) {
+          const ex = extent(ev);
+          const a = x(ex.a);
+          const b = x(ex.b);
+          if (isPeriod(ev) && b - a >= 2) {
+            const k = `${Math.round(a)}-${Math.round(b)}`;
+            if (!seen.has(k)) seen.add(k), (g += `<rect x="${f1(a + 0.5)}" y="${f1(top)}" width="${f1(Math.max(1.5, b - a - 1))}" height="${rowH}" rx="${rowH / 2}" fill="${col}"/>`);
+          } else {
+            const k = `d${Math.round(a)}`;
+            if (!seen.has(k)) seen.add(k), (g += `<circle cx="${f1(a)}" cy="${f1(top + rowH / 2)}" r="${Math.min(3.5, rowH / 2 + 0.5)}" fill="${col}"/>`);
+          }
+        }
+      });
+      const cutS = !!sy && s > lo;
+      const cutE = !!ey && e < hi;
+      if (cutS) g += `<rect class="pv-cut" x="0" y="-2" width="${f1(x(s))}" height="${axisY + 2}"/><line class="pv-edge" x1="${f1(x(s))}" y1="-2" x2="${f1(x(s))}" y2="${axisY}"/>`;
+      if (cutE) g += `<rect class="pv-cut" x="${f1(x(e))}" y="-2" width="${f1(W - x(e))}" height="${axisY + 2}"/><line class="pv-edge" x1="${f1(x(e))}" y1="-2" x2="${f1(x(e))}" y2="${axisY}"/>`;
+      g += `<line class="pv-axis" x1="0" y1="${axisY}" x2="${W}" y2="${axisY}"/>`;
+      // The years along the line and your age under each: the years you typed first, then both
+      // ends, then the marks between that still have room.
+      const bp = parseD(S.data.settings.birth);
+      const by = bp ? bp.y : null;
+      const age = (y) => (by != null && y >= by ? (y === by ? 'Born' : `Age ${y - by}`) : '');
+      const taken = [];
+      const label = (t, text, ageText, cls, anchor) => {
+        const X = x(t);
+        const at = anchor === 'start' ? X + 18 : anchor === 'end' ? X - 18 : X;
+        if (taken.some((p) => Math.abs(p - at) < 46)) return;
+        taken.push(at);
+        g += `<line class="pv-tick" x1="${f1(X)}" y1="${axisY}" x2="${f1(X)}" y2="${axisY + 4}"/>`;
+        g += `<text class="${cls}" x="${f1(X)}" y="${axisY + 18}" text-anchor="${anchor}">${text}</text>`;
+        if (ageText) g += `<text class="age ${cls}" x="${f1(X)}" y="${axisY + 34}" text-anchor="${anchor}">${ageText}</text>`;
+      };
+      if (cutS) label(s, sy, age(sy), 'edge', 'middle');
+      if (cutE) label(e, ey, age(ey), 'edge', 'middle');
+      label(lo, y0, age(y0), cutS ? 'hid' : '', 'start');
+      const today = !ey && hi <= Date.now() + DAY;
+      const now = ageAt(Date.now());
+      label(hi, today ? 'today' : new Date(hi - 1).getUTCFullYear(), today ? (now != null && now >= 0 ? `Age ${now}` : '') : age(new Date(hi - 1).getUTCFullYear()), cutE ? 'hid' : '', 'end');
+      for (const y of marks) label(Date.UTC(y, 0, 1), y, age(y), (sy && y < sy) || (ey && y > ey) ? 'hid' : '', 'middle');
+      const H = axisY + (by != null ? 40 : 24);
+      preview.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Your timeline shows ${sy || autoFirst} to ${ey || autoEndText}">${g}</svg>`;
     }
+    new ResizeObserver(() => drawPreview()).observe(preview);
 
     function apply() {
       clearTimeout(timer);
@@ -12685,7 +12823,7 @@
       field('endYear').classList.toggle('bad', !!(rawEnd && (!ey || yearErr && sy && ey < sy)));
       settingsInvalid = !!(b.err || yearErr);
       paintSettingsStatus();
-      drawRuler();
+      drawPreview();
       if (settingsInvalid) return false;
       const name = field('name').value.trim();
       if (name === st.name && b.s === st.birth && theme === st.theme && sy === st.startYear && ey === st.endYear) return true;
@@ -12696,13 +12834,13 @@
       if (b.s !== oldBirth) syncBornEvent(oldBirth);
       if (themeChanged) applyTheme();
       commit('Change settings', histGroup);
+      settingsSaved();
       if (limitsChanged) fitLife();
       return true;
     }
-    drawRuler();
     form.addEventListener('input', (e) => {
       clearTimeout(timer);
-      if (e.target.name === 'startYear' || e.target.name === 'endYear') drawRuler();
+      if (e.target.name === 'startYear' || e.target.name === 'endYear') drawPreview();
       timer = setTimeout(apply, e.target.type === 'number' ? 800 : 400);
     });
     form.addEventListener('change', apply);
@@ -12730,6 +12868,7 @@
         const mv = socialMoves(shared);
         setSocialLayers(shared);
         commit(socialLabel(shared));
+        settingsSaved();
         if (FB.open) {
           Object.assign(FB, { shared, sharedPicked: false }); // an open import screen follows
           fbiFill();
@@ -12757,6 +12896,32 @@
         next.focus();
       });
     }
+    const tabs = $$('[data-set-tab]', form);
+    const showPane = (id, focusTab) => {
+      if (!tabs.some((t) => t.dataset.setTab === id)) id = 'you';
+      setLastPane = id;
+      for (const t of tabs) {
+        const on = t.dataset.setTab === id;
+        t.setAttribute('aria-selected', String(on));
+        t.tabIndex = on ? 0 : -1;
+        $(`[data-set-pane="${t.dataset.setTab}"]`, form).hidden = !on;
+        if (on && focusTab) t.focus();
+      }
+      if (id === 'timeline') drawPreview();
+    };
+    tabs.forEach((t, i) => {
+      t.addEventListener('click', () => showPane(t.dataset.setTab));
+      t.addEventListener('keydown', (e) => {
+        const k = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+        if (k === undefined) return;
+        e.preventDefault();
+        e.stopPropagation(); // (the arrows don't move the timeline)
+        showPane(tabs[(k + tabs.length) % tabs.length].dataset.setTab, true);
+      });
+    });
+    const needs = setFlags();
+    showPane(focus || (needs.safe ? 'safe' : needs.app ? 'app' : setLastPane) || 'you');
+
     modalOnClose = () => apply();
     form.addEventListener('click', async (e) => {
       if (e.target.closest('[data-backup]')) {
@@ -12773,7 +12938,7 @@
       } else if (e.target.closest('[data-about]')) {
         apply();
         openAbout();
-      }
+      } else if (e.target.closest('[data-whatsnew], [data-update-act="notes"]')) apply();
     });
     $('[data-erase]', form).addEventListener('click', async () => {
       apply();
@@ -14106,7 +14271,7 @@
     }
     if (d.moved) return;
     if (d.src === axisWrap) {
-      if (d.target.closest && d.target.closest('[data-act="settings"]')) openSettings();
+      if (d.target.closest && d.target.closest('[data-act="settings"]')) openSettings('you');
       else if (d.target.closest && d.target.closest('[data-layer-add]')) openLayerEditor(null, { x: e.clientX, y: e.clientY });
       return;
     }
