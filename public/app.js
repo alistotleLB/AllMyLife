@@ -201,6 +201,11 @@
     }
   }
   const coverOf = (ev) => (ev.photos && ev.photos.length && !ev.noCover ? ev.photos.find((p) => p.id === ev.cover) || ev.photos[0] : null);
+  // No photo but a video: its still stands in as the timeline thumbnail (2.4.0).
+  const videoStill = (ev) => {
+    const v = !ev.noCover && !(ev.photos && ev.photos.length) && (ev.videos || []).find((x) => x.poster);
+    return v ? { id: v.id, thumb: v.poster, still: true } : null;
+  };
   const cleanTag = (s) => strOf(s).trim().replace(/^#+/, '').replace(/\s+/g, ' ').slice(0, 40);
   const cleanTags = (a) => [...new Set((Array.isArray(a) ? a : []).map(cleanTag).filter(Boolean))];
   // A place: a name, and where it is on the map if known.
@@ -1887,7 +1892,7 @@
     const color = evColor(ev);
     const code = evCode(ev);
     const dim = dimOk && isDimmed(ev);
-    const cover = coverOf(ev) || soloCover(ev);
+    const cover = coverOf(ev) || videoStill(ev) || soloCover(ev);
     // A degree goes under the name, before the dates; a layer with room for one line shows it after the name.
     const deg = ev.degree || '';
     const sub = M.two ? [deg, whenText(ev)].filter(Boolean).join(' · ') : '';
@@ -5420,7 +5425,7 @@
     let target = ev || null; // the saved memory — created as soon as it has a title
     const pick = (ids, list) => (ids || []).map((id) => (list || []).find((x) => x.id === id)).filter(Boolean);
     let photos = (dp ? pick(dp.photos, ev.photos) : ev ? ev.photos : []).map((p) => ({ ...p }));
-    let videos = detailsOnly ? (dp ? pick(dp.videos, ev.videos) : ev.videos || []).map((v) => ({ ...v })) : null;
+    let videos = (dp ? pick(dp.videos, ev.videos) : ev ? ev.videos || [] : []).map((v) => ({ ...v }));
     let cover = ev ? ev.cover : null;
     const links = ((src && src.links) || []).map((l) => ({ ...l }));
     const people = src ? [...(src.people || [])] : preset.people ? [...preset.people] : [];
@@ -5515,8 +5520,8 @@
         <div class="date-row has-today" role="group" aria-labelledby="${histGroup.replace(':', '-')}-until">${dateInputs('e', end, true)}</div></div>
       <p class="form-note" data-note hidden></p>
       <label class="field"><span>Notes</span><textarea name="notes" rows="2" data-grow placeholder="${countryMode ? 'Where you lived, what life was like there…' : 'Who was there, where it was, how it felt…'}">${esc(ev ? ev.notes : '')}</textarea></label>`}
-      <div class="field"><span>${detailsOnly ? 'Photos and videos' : 'Photos'}</span><div class="photo-grid" data-photos></div><p class="photo-hint" data-photo-hint hidden>★ marks the thumbnail shown on your timeline. Click a photo to see it large.</p>
-        <input type="file" accept="${detailsOnly ? 'image/*,video/mp4,video/webm,.mp4,.m4v,.webm' : 'image/*'}" multiple hidden data-file></div>
+      <div class="field"><span>Photos and videos</span><div class="photo-grid" data-photos></div><p class="photo-hint" data-photo-hint hidden>★ marks the thumbnail shown on your timeline. Click a photo to see it large.</p>
+        <input type="file" accept="image/*,video/mp4,video/webm,.mp4,.m4v,.webm" multiple hidden data-file></div>
       ${songsHere || titlesHere ? `<div class="field song-field media-field" role="group" aria-label="${songsHere && titlesHere ? 'Songs, movies, series and games' : songsHere ? 'Songs' : 'Movies, series and games'}"><span>${songsHere && titlesHere ? 'Songs, movies, series and games' : songsHere ? 'Songs' : 'Movies, series and games'}</span><div data-media></div></div>` : ''}
       <div class="field"${countryMode ? ' hidden' : extraAttr('place')}><span>Place</span><div class="place-field" data-place-field></div></div>
       <div class="field"${extraAttr('people')}><span>People</span>${chipBox('people', 'Who was there? Add someone…')}</div>
@@ -5712,7 +5717,7 @@
 
     function read() {
       const title = field('title').value.trim();
-      const hasContent = !!(title || field('notes').value.trim() || photos.length || links.length || people.length || tags.length || songIds.length || titleIds.length);
+      const hasContent = !!(title || field('notes').value.trim() || photos.length || videos.length || links.length || people.length || tags.length || songIds.length || titleIds.length);
       if (!title) return { err: target ? (countryMode ? 'Pick a country.' : 'A memory needs a title.') : '', hasContent };
       const s = readDate(form, 's');
       if (s.err) return { err: s.err, hasContent };
@@ -5750,6 +5755,7 @@
           hex: c.startsWith('x:') ? c.slice(2) : null,
           notes: field('notes').value.trim(),
           photos: photos.map((p) => ({ ...p })),
+          videos: videos.length ? videos.map((v) => ({ ...v })) : undefined, // left out when there are none
           cover: photos.some((p) => p.id === cover) ? cover : null,
           noCover: !!(target && target.noCover) && !(cover && cover !== target.cover) && photos.length > 0,
           links: links.map((l) => ({ ...l })),
@@ -5763,7 +5769,7 @@
       };
     }
 
-    const KEYS = ['layerId', 'title', 'degree', 'start', 'end', 'ongoing', 'approx', 'colorId', 'hex', 'notes', 'photos', 'cover', 'noCover', 'links', 'people', 'tags', 'related', 'place', 'songs', 'titles'];
+    const KEYS = ['layerId', 'title', 'degree', 'start', 'end', 'ongoing', 'approx', 'colorId', 'hex', 'notes', 'photos', 'videos', 'cover', 'noCover', 'links', 'people', 'tags', 'related', 'place', 'songs', 'titles'];
     const same = (a, b) => KEYS.every((k) => JSON.stringify(a[k] ?? null) === JSON.stringify(b[k] ?? null));
     // Links that the other memory already holds stay there; links you removed are removed on both sides.
     function settleLinks(rec) {
@@ -5808,6 +5814,7 @@
       }
       if (!target.songs) delete target.songs;
       if (!target.titles) delete target.titles;
+      if (!target.videos) delete target.videos;
       const freshSongs = settleSongs(oldSongs);
       settleTitles(oldTitles);
       const lay = layerById(target.layerId);
@@ -6211,8 +6218,8 @@
           .join('') +
         '<div class="ph loading"><span class="spin"></span></div>'.repeat(uploading) +
         (serverMode
-          ? `<button type="button" class="ph add" data-add aria-label="${detailsOnly ? 'Add photos or videos' : 'Add photos'}" title="${detailsOnly ? 'Add photos or videos' : 'Add photos'}">${ICON.plus}</button>`
-          : '<p class="hint">Photos need AllMyLife to be started with <b>Start AllMyLife.cmd</b>.</p>');
+          ? `<button type="button" class="ph add" data-add aria-label="Add photos or videos" title="Add photos or videos">${ICON.plus}</button>`
+          : '<p class="hint">Photos and videos need AllMyLife to be started with <b>Start AllMyLife.cmd</b>.</p>');
       $('[data-photo-hint]', form).hidden = photos.length < 2 || !!dp;
       if (!pop.hidden && pop.contains(form)) positionPopover();
     }
@@ -6252,12 +6259,11 @@
     });
     async function addFiles(files) {
       if (!serverMode) {
-        toast('Photos need AllMyLife started with “Start AllMyLife.cmd”.');
+        toast('Photos and videos need AllMyLife started with “Start AllMyLife.cmd”.');
         return;
       }
       const imgs = files.filter((f) => f.type.startsWith('image/') || /\.(heic|heif)$/i.test(f.name));
-      // Videos only in a details-only form (an imported day's post or photos day keeps its videos).
-      const vids = detailsOnly ? files.filter((f) => !imgs.includes(f) && (/^video\//.test(f.type) || /\.(mp4|m4v|webm)$/i.test(f.name))) : [];
+      const vids = files.filter((f) => !imgs.includes(f) && (/^video\//.test(f.type) || /\.(mp4|m4v|webm)$/i.test(f.name)));
       if (!imgs.length && !vids.length) return;
       uploading += imgs.length + vids.length;
       renderPhotos();
@@ -6278,7 +6284,7 @@
         try {
           const v = await uploadVideo(f);
           if (videos.some((x) => x.id === v.id)) continue; // the same video twice: once is enough
-          if (dayVideoCount() >= DAY_VIDEOS) throw new Error(`a day holds at most ${DAY_VIDEOS} videos`);
+          if (dayVideoCount() >= DAY_VIDEOS) throw new Error(`${detailsOnly ? 'a day' : 'a memory'} holds at most ${DAY_VIDEOS} videos`);
           videos.push(v);
         } catch (err) {
           toast(`Couldn’t add “${f.name}”: ${err.message}`);
@@ -8547,7 +8553,7 @@
   // the day sheet; one that no longer can (made a period, say) shows its pictures and words here.
   function cardMedia(ev, cov) {
     const videos = ev.videos || [];
-    const players = videos.map((v) => `<video controls preload="none" playsinline${v.poster ? ` poster="${photoUrl(v.poster)}"` : ''} src="${photoUrl(v.file)}"${v.cap ? ` title="${esc(v.cap)}"` : ''}></video>`).join('');
+    const players = videos.map((v) => `<video data-video="${esc(v.id)}" controls preload="none" playsinline${v.poster ? ` poster="${photoUrl(v.poster)}"` : ''} src="${photoUrl(v.file)}"${v.cap ? ` title="${esc(v.cap)}"` : ''}></video>`).join('');
     const poster = (videos.find((v) => v.poster) || {}).poster || '';
     return { others: ev.photos.filter((p) => !cov || p.id !== cov.id), tail: players, poster };
   }
@@ -9669,17 +9675,27 @@
       open: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M11 3.5h5.5V9M16.5 3.5 10 10M8.5 4.5h-3a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-3"/></svg>',
       photo: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2"/><circle cx="7.5" cy="8.5" r="1.5"/><path d="m3.5 14.5 4-4 3 3 2-2 4 4"/></svg>',
       lock: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4.5" y="9" width="11" height="8" rx="2"/><path d="M7 9V6.8a3 3 0 0 1 6 0V9"/></svg>',
+      play: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 4.8v10.4l8.2-5.2z" stroke-linejoin="round"/></svg>',
     };
     const canPhoto = Store.mode === 'server';
     // The peek: the note's first lines and the other photos, under the date, so the card shows what's
     // inside. "More ›" sits at the end of its last line. With no note and no other photos there's no peek.
     const note = String(ev.notes || '').replace(/\n\s*\n/g, '\n').trim().slice(0, 600);
-    const peekThumbs = others.slice(0, 3).map((p, i) => `<button type="button" class="peek-thumb" data-photo="${p.id}" aria-label="See photo ${i + 1} large" title="See it large"><img src="${photoUrl(p.thumb)}" alt=""></button>`).join('')
-      + (others.length > 3 ? `<button type="button" class="peek-thumb peek-plus" data-photo="${others[3].id}" aria-label="See ${others.length - 3} more photos" title="See them large">+${others.length - 3}</button>` : '');
+    // Its videos come after the photos (2.4.0): a still with a play mark that plays it in the details below.
+    // The video whose still fills the card plays from its own button there, so it isn't listed twice.
+    const heroVid = poster ? (ev.videos || []).find((v) => v.poster === poster) || null : null;
+    const vids = (ev.videos || []).filter((v) => v !== heroVid);
+    const pics = [...others.map((p) => ({ p })), ...vids.map((v) => ({ v }))];
+    const picBtn = ({ p, v }, i, inner, cls = '') => (p
+      ? `<button type="button" class="peek-thumb${cls}" data-photo="${p.id}" aria-label="See photo ${i + 1} large" title="See it large">${inner}</button>`
+      : `<button type="button" class="peek-thumb peek-vid${cls}" data-peek-video="${esc(v.id)}" aria-label="Play the video${clipLength(v.dur) ? `, ${clipLength(v.dur)}` : ''}" title="Play it">${inner}</button>`);
+    const peekThumbs = pics.slice(0, 3).map((x, i) => picBtn(x, i, `${x.p ? `<img src="${photoUrl(x.p.thumb)}" alt="">` : x.v.poster ? `<img src="${photoUrl(x.v.poster)}" alt="">` : ''}${x.v ? `<span class="peek-play" aria-hidden="true">${DS_IC.play}</span>` : ''}`)).join('')
+      + (pics.length > 3 ? picBtn(pics[3], 3, `+${pics.length - 3}`, ' peek-plus').replace(/aria-label="[^"]*" title="[^"]*"/, `aria-label="See ${pics.length - 3} more" title="See them"`) : '');
+    const picCount = [others.length ? `${others.length} ${cov ? 'more ' : ''}photo${others.length === 1 ? '' : 's'}` : '', vids.length ? `${vids.length} ${heroVid ? 'more ' : ''}video${vids.length === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
     const peekMore = '<button type="button" class="peek-more" data-peek-more hidden>More<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 5 5 5-5 5"/></svg></button>';
-    const peek = !note && !others.length ? ''
-      : `<div class="card-peek" data-peek>${note ? `<div class="peek-row peek-text"><p class="peek-note">${esc(note)}</p>${others.length ? '' : peekMore}</div>` : ''}${others.length
-        ? `<div class="peek-row peek-pics"><div class="peek-thumbs">${peekThumbs}</div><span class="peek-count">${others.length} ${cov ? 'more ' : ''}photo${others.length === 1 ? '' : 's'}</span>${peekMore}</div>` : ''}</div>`;
+    const peek = !note && !pics.length ? ''
+      : `<div class="card-peek" data-peek>${note ? `<div class="peek-row peek-text"><p class="peek-note">${esc(note)}</p>${pics.length ? '' : peekMore}</div>` : ''}${pics.length
+        ? `<div class="peek-row peek-pics"><div class="peek-thumbs">${peekThumbs}</div><span class="peek-count">${picCount}</span>${peekMore}</div>` : ''}</div>`;
     const html = `<div class="ev-card hero-${hero}" style="--ev:${color}">
       <button type="button" class="hero-btn card-x" data-close aria-label="Close" title="Close">${IC.close}</button>
       <div class="card-stage"><div class="card-hero">
@@ -9689,6 +9705,7 @@
             ${locked ? `<button type="button" class="hero-btn lock" data-unlock aria-label="Locked in place. Click to unlock." title="Locked in place. Click to unlock.">${IC.lock}</button>` : ''}
           </div>
           ${cov ? `<button type="button" class="hero-btn sq" data-photo="${cov.id}" aria-label="See the photo large" title="See the photo large">${IC.open}</button>` : ''}
+          ${heroVid ? `<button type="button" class="hero-btn sq" data-peek-video="${esc(heroVid.id)}" aria-label="Play the video${clipLength(heroVid.dur) ? `, ${clipLength(heroVid.dur)}` : ''}" title="Play the video">${IC.play}</button>` : ''}
           ${canPhoto ? `<button type="button" class="hero-btn sq" data-cover-pick aria-haspopup="dialog" aria-label="${cov ? 'Change the photo' : 'Add a photo'}" title="${cov ? 'Change the photo' : 'Add a photo'}">${IC.photo}</button>` : ''}
         </div>
         <div class="cover-pick" data-cover-panel hidden></div>
@@ -9760,11 +9777,19 @@
     const peekEl = $('[data-peek]', pop);
     if (peekEl) {
       $('[data-peek-more]', peekEl).addEventListener('click', toDetails);
-      const fit = () => fitPeek(peekEl, body, others.length, showArrow);
+      const fit = () => fitPeek(peekEl, body, pics.length, showArrow);
       fit();
       const ro = new ResizeObserver(() => (peekEl.isConnected ? fit() : ro.disconnect()));
       ro.observe(stage);
     } else showArrow(true);
+    // A video's still in the peek: scroll down to its player and start it.
+    $$('[data-peek-video]', pop).forEach((b) => b.addEventListener('click', () => {
+      const v = $$('.card-body > video', pop).find((x) => x.dataset.video === b.dataset.peekVideo);
+      if (!v) return;
+      v.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      v.play().catch(() => {});
+      v.focus();
+    }));
     const unlockBtn = $('[data-unlock]', pop);
     if (unlockBtn) {
       unlockBtn.addEventListener('click', () => {

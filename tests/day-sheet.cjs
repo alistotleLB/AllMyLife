@@ -8,7 +8,7 @@
  * Part 2 opens the app in headless Edge on a temp data folder with a made-up timeline (Maya Okafor,
  * December 2014): the sheet opens docked beside the timeline, reads the day, steps between days,
  * keeps backup words as plain text, edits and deletes one post (with Undo), repairs older days, and
- * gives way to the usual card for an ordinary memory.
+ * gives way to the usual card for an ordinary memory. Part 3: videos on an ordinary memory (2.4.0).
  * Exports check(), which resolves, or throws an Error with a plain-English message.
  */
 'use strict';
@@ -496,9 +496,74 @@ async function sheet() {
   }
 }
 
+// Videos on an ordinary memory (2.4.0): the Edit form takes one next to photos, it is saved, the
+// timeline shows its still as the thumbnail, the card lists and plays it, and removing it leaves no
+// empty "videos" behind.
+async function memoryVideos() {
+  const browser = require('./browser.cjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'allmylife-memvideo-'));
+  seed(dir);
+  const b = await browser.open({ dataDir: dir, width: 1440, height: 900 });
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const saved = () => JSON.parse(fs.readFileSync(path.join(dir, 'allmylife.json'), 'utf8')).events.find((e) => e.id === 'e1');
+  const waitSaved = async (test, what) => {
+    for (let t = 0; t < 80; t++) {
+      try {
+        if (test(saved())) return;
+      } catch {}
+      await sleep(100);
+    }
+    throw new Error(`${what}: ${JSON.stringify(saved())}`);
+  };
+  try {
+    await b.waitFor(`document.querySelector('#lanes [data-ev="e1"]')`, 8000);
+    const openForm = async () => {
+      await b.click('#lanes [data-ev="e1"] .shape');
+      await b.waitFor(`!!document.querySelector('#popover .ev-card [data-edit]')`, 3000);
+      await b.click('#popover .ev-card [data-edit]');
+      await b.waitFor(`!!document.querySelector('#popover form.ev-form:not(.details-form)')`, 3000);
+    };
+    await openForm();
+    const f = await b.ev(`(() => { const i = document.querySelector('#popover [data-file]'); const a = document.querySelector('#popover [data-add]'); return { label: i.closest('.field').querySelector('span').textContent, accept: i.accept, add: a && a.getAttribute('aria-label') }; })()`);
+    expect(f.label === 'Photos and videos' && /video\/mp4/.test(f.accept) && /\.webm/.test(f.accept) && f.add === 'Add photos or videos', `a memory's form should take photos and videos: ${JSON.stringify(f)}`);
+    await b.ev(`(async () => {
+      const blob = await (await fetch('photos/fbsamplev1.mp4')).blob();
+      const t = new DataTransfer(); t.items.add(new File([blob], 'dance.mp4', { type: 'video/mp4' }));
+      const i = document.querySelector('#popover [data-file]'); i.files = t.files; i.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
+    await b.waitFor(`!!document.querySelector('#popover .ph.vid') && !document.querySelector('#popover .ph.loading')`, 15000).catch(() => { throw new Error('the video never showed in the memory form'); });
+    await waitSaved((e) => e.videos && e.videos.length === 1 && /\.mp4$/.test(e.videos[0].file) && /\.thumb\.jpg$/.test(e.videos[0].poster), 'the video was not saved on the memory');
+    const v = saved().videos[0];
+    expect(fs.existsSync(path.join(dir, 'photos', v.file)) && fs.existsSync(path.join(dir, 'photos', v.poster)), 'the video or its still is not in the photos folder');
+    await b.key('Escape');
+    await sleep(300);
+    // The timeline thumbnail is the video's still (the memory has no photo).
+    expect(await b.ev(`[...document.querySelectorAll('#lanes [data-ev="e1"] image')].some((im) => (im.getAttribute('href') || '').includes(${JSON.stringify(v.poster)}))`), 'the timeline should show the video\'s still as the memory\'s thumbnail');
+    // The card: the still fills it with a play button, and isn't listed again under the title.
+    await b.click('#lanes [data-ev="e1"] .shape');
+    await b.waitFor(`!!document.querySelector('#popover .ev-card')`, 3000);
+    const card = await b.ev(`(() => { const p = document.querySelector('#popover'); return { hero: (p.querySelector('.card-media img') || {}).src || '', play: !!p.querySelector('.hero-tools [data-peek-video]'), again: !!p.querySelector('.peek-vid'), player: !!p.querySelector('.card-body > video[data-video]') }; })()`);
+    expect(card.hero.includes(v.poster) && card.play && !card.again && card.player, `the card should show the video once, with a play button: ${JSON.stringify(card)}`);
+    await b.click('#popover .hero-tools [data-peek-video]');
+    await b.waitFor(`(() => { const x = document.querySelector('#popover .card-body > video'); return !!x && (!x.paused || x.currentTime > 0 || document.activeElement === x); })()`, 4000).catch(() => { throw new Error('the card\'s play button did not start the video'); });
+    await b.key('Escape');
+    await sleep(300);
+    // Removing it leaves no empty list behind.
+    await openForm();
+    await b.click('#popover .ph.vid [data-remove]');
+    await waitSaved((e) => !('videos' in e), 'removing the only video should leave no "videos" on the memory');
+    await b.key('Escape');
+    const errs = b.errors.filter((e) => !/favicon/i.test(e));
+    expect(!errs.length, `the page logged errors: ${errs.slice(0, 3).join(' | ')}`);
+  } finally {
+    await b.close();
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+}
+
 async function check() {
   logos();
   await sheet();
+  await memoryVideos();
 }
 
 module.exports = { check, seed };

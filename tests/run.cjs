@@ -1547,7 +1547,7 @@ async function memFormCheck() {
     expect(st.ph === 'Year (optional)' && /^No idea when\? Leave the year empty/.test(st.tip) && st.old === 0, `the new form's Year box or leftovers: ${JSON.stringify(st)}`);
     expect(/^rgba\(0, 0, 0, 0\)$|transparent/.test(st.noteBg) && st.noteSize >= 13 && st.labels.every((x) => x >= 13), `"Saves as you type" is not plain text, or a label is under 13 px: ${JSON.stringify(st)}`);
     expect(st.chips.join('|') === 'Place|People|Tags|Link|Linked memory' && st.chipsShown && !st.shown.length, `an empty memory's details: ${JSON.stringify(st)}`);
-    expect(st.addEnd && !st.until && st.kind === 'moment' && st.rows === 2 && st.tile === 'Add photos' && !st.extras, `the new form's dates, notes, photo tile or search extras: ${JSON.stringify(st)}`);
+    expect(st.addEnd && !st.until && st.kind === 'moment' && st.rows === 2 && st.tile === 'Add photos or videos' && !st.extras, `the new form's dates, notes, photo tile or search extras: ${JSON.stringify(st)}`);
     // 2. The search box's "Can't find it?" and credit show only while she searches (2 letters or more).
     const q = (v) => b.ev(`(() => { const q = document.querySelector('[data-media-q]'); q.value = ${JSON.stringify(v)}; q.dispatchEvent(new Event('input', { bubbles: true })); return !document.querySelector('[data-media-extras]').hidden; })()`);
     expect(!(await q('d')) && (await q('do')) && !(await q('')), 'the search box\'s extras do not follow what is typed (hidden, shown from 2 letters, hidden again)');

@@ -2,6 +2,11 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. A fix-only release raises the last number, new features raise the middle one, and a big change, such as a new saved-file layout that older versions can't open, raises the first. 1.0.0 is the first Windows app published on GitHub.
 
+## 2.4.0 (17 December 2026)
+
+- Videos in memories: add videos to any memory next to its photos, and play them from the memory’s card.
+- General performance and stability improvements.
+
 ## 2.3.0 (17 December 2026)
 
 - People: add someone on their own with Add person, and give them a profile with a profile picture and a header photo, how you know them, when and how you met, their country, phone, email and notes.

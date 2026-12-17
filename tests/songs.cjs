@@ -250,7 +250,7 @@ async function app(api, shots) {
 
     // 1. Results while you type: one row per song, the sound-alike last, other versions under the first.
     await openForm();
-    expect(await b.ev(`(() => { const f = [...document.querySelectorAll('.ev-form .field > span')].map((s) => s.textContent); return f.indexOf('Songs, movies, series and games') === f.indexOf('Photos') + 1 && document.querySelectorAll('.ev-form .media-field').length === 1; })()`), 'the one "Songs, movies, series and games" box is not right after Photos');
+    expect(await b.ev(`(() => { const f = [...document.querySelectorAll('.ev-form .field > span')].map((s) => s.textContent); return f.indexOf('Songs, movies, series and games') === f.indexOf('Photos and videos') + 1 && document.querySelectorAll('.ev-form .media-field').length === 1; })()`), 'the one "Songs, movies, series and games" box is not right after Photos and videos');
     await search('paper lanterns');
     await b.waitFor(`document.querySelectorAll('[data-media-results] .song-row').length === 3`, 4000).catch(async () => { throw new Error(`the search showed no results (status: ${await status()})`); });
     const r1 = await rows();
