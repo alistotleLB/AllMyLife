@@ -386,7 +386,17 @@ async function sheet() {
     await b.key('z', { ctrl: true });
     await sleep(300);
 
+    // A day another post links to (d17's post links d09) stays when its only post goes, so the link keeps
+    // somewhere to point.
+    await b.click('#lanes [data-ev="d09"] .shape');
+    await tap('#daySheet [data-ds-post-del="p1"]');
+    await sleep(300);
+    const linked = await b.ev(`(() => { const ev = __allmylifeUndo.data().events.find((e) => e.id === 'd09'); return [!!ev, ev && !ev.posts, (document.querySelector('#toast') || document.body).textContent.includes('The day stays')]; })()`);
+    expect(linked.join() === 'true,true,true', `a linked day should stay when its last post goes: ${JSON.stringify(linked)}`);
+    await b.ev('__allmylifeUndo.undo(); 1');
+    await sleep(300);
     // Deleting the only post of a day takes the day with it (Undo brings it back).
+    await b.ev(`__allmylifeUndo.change((d) => { const p = d.events.find((e) => e.id === 'd17').posts[0]; p.related = (p.related || []).filter((x) => x !== 'd09'); }, 'Unlink'); 1`);
     await b.click('#lanes [data-ev="d09"] .shape');
     await tap('#daySheet [data-ds-post-del="p1"]');
     await sleep(300);
@@ -394,6 +404,8 @@ async function sheet() {
     await b.key('z', { ctrl: true });
     await sleep(300);
     expect(await b.ev(`__allmylifeUndo.data().events.some((e) => e.id === 'd09')`), 'Undo did not bring back the day whose only post was deleted');
+    await b.ev('__allmylifeUndo.undo(); 1'); // the link back
+    await sleep(300);
     // …but not when you gave the day a movie: the day stays, and so does the movie's record.
     await b.ev(`__allmylifeUndo.change((d) => { d.titles.push({ id: 'tt1', kind: 'movie', title: 'Up', year: '2009', ids: {} }); d.events.find((e) => e.id === 'd09').titles = ['tt1']; }, 'Add a movie'); 1`);
     await b.click('#lanes [data-ev="d09"] .shape');

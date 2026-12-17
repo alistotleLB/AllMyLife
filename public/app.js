@@ -5249,7 +5249,7 @@
         const scope = mapScopes().find((x) => JSON.stringify(x.sc) === JSON.stringify(sc));
         if (scope && Object.keys(sc).length) Object.assign(f, { within: sc, withinLabel: scope.label });
         closeModal();
-        if (!(S.filter && S.filter.type === 'place' && S.filter.id === f.id)) setFilter(f);
+        if (!(S.filter && S.filter.type === 'place' && S.filter.id === f.id && JSON.stringify(S.filter.within || null) === JSON.stringify(f.within || null))) setFilter(f);
         fitFiltered();
         return;
       }
@@ -6650,6 +6650,14 @@
       const imgs = files.filter((f) => f.type.startsWith('image/') || /\.(heic|heif)$/i.test(f.name));
       const vids = files.filter((f) => !imgs.includes(f) && (/^video\//.test(f.type) || /\.(mp4|m4v|webm)$/i.test(f.name)));
       if (!imgs.length && !vids.length) return;
+      S.uploads++; // closing waits for the whole batch, the photo facts read between uploads too
+      try {
+        await addNow(imgs, vids);
+      } finally {
+        S.uploads--;
+      }
+    }
+    async function addNow(imgs, vids) {
       uploading += imgs.length + vids.length;
       renderPhotos();
       let meta = null;
@@ -9075,7 +9083,11 @@
   }
   // An imported day has no name of its own: its pictures go by where they came from.
   const phoTitle = (it) => (it.plat ? it.plat.name : it.ev.title);
-  const phoWhen = (it) => (it.p.time ? fmtD(it.p.time.slice(0, 10)) : it.ev.start ? whenText(it.ev) : 'No date yet');
+  // Its own time when that counts (inside its memory's dates), else the memory's dates.
+  const phoWhen = (it) => {
+    const own = it.own ? it.p.time || phoTimes().get(it.p.file) : '';
+    return own ? fmtD(String(own).slice(0, 10)) : it.ev.start ? whenText(it.ev) : 'No date yet';
+  };
   const phoFindText = (ev) => `${ev.title} ${ev.place ? ev.place.name || '' : ''} ${evTags(ev).join(' ')} ${ev.notes || ''}`.toLowerCase();
   // Finding photos: every word must fit. A word fits the start of a word in the photo's text (its caption
   // or its post; its memories' titles, places and their countries, tags, notes, people and layer; the
@@ -9217,7 +9229,14 @@
   const phoSetHtml = (el, html) => {
     if (el.phoHtml === html) return false;
     el.phoHtml = html;
+    // A focused chip is redrawn: the new one with the same name takes the focus back (else it falls to the page).
+    const a = document.activeElement;
+    const k = a && a !== el && el.contains(a) && a.dataset ? a.dataset.phoSrc : null;
     el.innerHTML = html;
+    if (k) {
+      const b = el.querySelector(`[data-pho-src="${CSS.escape(k)}"]`);
+      if (b) b.focus();
+    }
     return true;
   };
 
@@ -9650,6 +9669,7 @@
     const videos = picked.filter((it) => it.video).map((it) => ({ ...it.p, id: uid() }));
     openEventForm(null, { start: a || undefined, end: b && b !== a ? b : undefined, kind: b && b !== a ? 'period' : undefined, photos, videos }, null);
     phoUnpick(); // done with them: the form has them now
+    if (videos.length > DAY_VIDEOS) toast(`${plural(videos.length - DAY_VIDEOS, 'video', 'videos')} didn’t fit: a memory holds at most ${fmtInt(DAY_VIDEOS)} videos`);
   }
   function phoUnpick() {
     [...PH.sel].forEach((k) => phoPick(k, false));
@@ -9748,6 +9768,7 @@
     const files = new Set(picked.map((it) => it.p.file));
     let n = 0;
     const emptied = new Set(); // imported days left with nothing
+    let goneDays = 0; // days of pictures whose last posts went back to the posts day
     for (const e of evs) {
       const ev = eventById(e.id);
       if (!ev) continue;
@@ -9762,9 +9783,12 @@
         }
         if (ev.cover && !ev.photos.some((p) => p.id === ev.cover)) ev.cover = null;
         if (!ev.photos.length) ev.noCover = false;
+        const goneIds = new Set(before.filter((x) => files.has(x.file)).map((x) => x.id));
+        const lost = postsOf(ev).filter((p) => [...(p.photos || []), ...(p.videos || [])].some((id) => goneIds.has(id)));
         settleRemovedPictures(ev, before);
         // A post that was only these pictures has nothing left to show: it goes, and an import won't bring it back.
-        const bare = postsOf(ev).filter((p) => !String(p.text || '').trim() && !(p.links || []).length && !(p.photos || []).length && !(p.videos || []).length && !p.place && !p.item);
+        // Only posts that lost pictures just now; a word, title, link, place or person of the post keeps it.
+        const bare = lost.filter((p) => !(p.photos || []).length && !(p.videos || []).length && !postSays(p));
         if (bare.length) {
           ev.posts = ev.posts.filter((p) => !bare.includes(p));
           rememberRemoved('posts', bare.map((p) => p.key).filter(Boolean));
@@ -9773,16 +9797,23 @@
       };
       if (ev.source) followPosts(ev, takeOut); // the day's words and title follow its posts
       else (takeOut(), (ev.updatedAt = nowIso()));
+      // Posts left without pictures go back to the platform's day of posts, as an import (and Edit post) does;
+      // a day of pictures that has nothing else left goes with them.
+      const L = window.LLImport;
+      if (ev.source && L && L.unsortPhotoPosts && postsOf(ev).some((p) => !L.hasPics(p))) {
+        const r = L.unsortPhotoPosts(S.data, socialMode(), { uid, now: nowIso }, [ev]);
+        goneDays += r.removed;
+      }
+      if (!S.data.events.includes(ev)) continue;
       if (ev.source && !postsOf(ev).length && !ev.photos.length && !(ev.videos || []).length && !dayHasYours(ev)) emptied.add(ev.id);
     }
     if (!n) return;
-    if (emptied.size) {
-      S.data.events = S.data.events.filter((e) => !emptied.has(e.id));
-      for (const id of emptied) S.multi.delete(id);
-    }
+    if (emptied.size) S.data.events = S.data.events.filter((e) => !emptied.has(e.id));
+    if ((emptied.size || goneDays) && S.multi.size) setMulti([...S.multi].filter((id) => eventById(id)));
     phoUnpick();
     commit(`Take ${what} out of ${where}`);
-    const gone = emptied.size ? `. ${emptied.size === 1 ? 'A day' : `${emptied.size} days`} had nothing else, so ${emptied.size === 1 ? 'it’s' : 'they’re'} gone too` : '';
+    const g = emptied.size + goneDays;
+    const gone = g ? `. ${g === 1 ? 'A day' : `${g} days`} had nothing else, so ${g === 1 ? 'it’s' : 'they’re'} gone too` : '';
     toast(`Took ${what} out of ${where}${gone}`, { label: 'Undo', fn: undo });
   }
   // Copies of the picked pictures, named by day and memory. The desktop app asks for a folder; the
@@ -10062,9 +10093,16 @@
     commit(`Delete a post from ${fmtD(ev.start)}`);
     toast(ev.posts ? `Deleted ${what}` : `Deleted ${what}. The day stays for what you added to it.`, { label: 'Undo', fn: undo });
   }
-  // What you gave an imported day yourself keeps it (not its tags: every imported day has the import's own).
+  // What you gave an imported day yourself keeps it (tags past the import's own one), and so does a link
+  // to it from another memory or post, so the link keeps somewhere to point (as LLImport's leftEmpty).
   function dayHasYours(ev) {
-    return !!((ev.notes || '').trim() || (ev.links || []).length || (ev.people || []).length || ev.colorId || ev.hex || ev.place || (ev.related || []).length || (ev.songs || []).length || (ev.titles || []).length || ev.degree);
+    if ((ev.notes || '').trim() || (ev.links || []).length || (ev.people || []).length || ev.colorId || ev.hex || ev.place || (ev.related || []).length || (ev.songs || []).length || (ev.titles || []).length || ev.degree) return true;
+    if ((ev.tags || []).length > 1) return true;
+    return S.data.events.some((x) => x !== ev && ((x.related || []).includes(ev.id) || postsOf(x).some((p) => (p.related || []).includes(ev.id))));
+  }
+  // Does a post say anything besides its pictures? (Its link back to the platform alone doesn't count.)
+  function postSays(p) {
+    return !!(String(p.text || '').trim() || String(p.title || '').trim() || String(p.with || '').trim() || (p.links || []).length || p.place || p.item || (p.related || []).length || (p.people || []).length);
   }
   // Where a form opened from the day sheet sits: just left of the sheet.
   function sheetFormAnchor(btn) {
@@ -11388,7 +11426,7 @@
 
   // ═══════════════════════════════════════════════════════════ filters: one person or one tag
   function setFilter(f) {
-    const same = S.filter && f && S.filter.type === f.type && S.filter.id === f.id;
+    const same = S.filter && f && S.filter.type === f.type && S.filter.id === f.id && JSON.stringify(S.filter.within || null) === JSON.stringify(f.within || null);
     S.filter = same ? null : f;
     // With On this day open, the highlight you pick replaces the one from before it opened, and
     // turning yours off gives back the day's.

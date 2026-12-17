@@ -3501,7 +3501,7 @@ async function peopleCheck() {
     await b.waitFor(`__allmylifePeople.state().ring === '${story.first}'`, 2000).catch(() => { throw new Error('pointing at a memory in the story did not outline it'); });
     await browser.sleep(150); // the next frame draws it
     const after = await b.ev(`(() => { const el = document.querySelector('#lanes [data-ev="${story.first}"], #lanes [data-evs~="${story.first}"]'); return el ? el.outerHTML : ''; })()`);
-    expect(before && after && before !== after, 'the pointed-at memory is not outlined on the timeline');
+    expect(before && after && before !== after, 'the pointed-at memory is not outlined on the timeline ' + JSON.stringify([story.first, before.slice(0, 300), after.slice(0, 300)]));
     // 7. Esc closes the panel; the highlight stays (the next Esc clears it).
     await b.ev(`document.querySelector('#pplPanel .pp-page').focus(), 1`);
     await b.key('Escape');
@@ -3829,6 +3829,15 @@ async function mapCheck() {
     await browser.sleep(500);
     const fbWork = await b.ev(`({ bar: document.querySelector('#filterBar').hidden ? '' : document.querySelector('#filterBar').textContent, lit: [...document.querySelectorAll('#lanes [data-ev]')].filter((el) => !el.classList.contains('dim')).length })`);
     expect(fbWork.bar.includes('Lisbon · Layer: Work') && fbWork.bar.includes('3 memories here'), `Show on the timeline under Layer: Work: ${JSON.stringify(fbWork)}`);
+    // 7c. The same place again under the whole life replaces the scoped highlight (it doesn't stay, or turn off).
+    await openMapNow();
+    await b.click('.md-place[data-key]');
+    await browser.sleep(300);
+    await scopeTo('Your whole life');
+    await b.click('[data-show-tl]');
+    await browser.sleep(500);
+    const fbAll = await b.ev(`document.querySelector('#filterBar').hidden ? '' : document.querySelector('#filterBar').textContent`);
+    expect(fbAll.includes('Lisbon') && !fbAll.includes('Layer: Work') && fbAll.includes('20 memories here'), `Show on the timeline again under the whole life: ${fbAll}`);
     await b.click('#filterBar [data-fb="clear"]');
     // 8. See on map from a memory's card: its place is picked and its card marked in view.
     await b.ev(`(async () => { const s = document.querySelector('#search'); s.focus(); s.value = 'Surprise 30th'; s.dispatchEvent(new Event('input', { bubbles: true })); await new Promise((r) => setTimeout(r, 500)); document.querySelector('#searchResults button[data-id="e46"]').click(); return 1; })()`);

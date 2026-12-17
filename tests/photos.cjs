@@ -125,7 +125,10 @@ async function check({ withDemo, PHOTO_DROP, waitSavedFile, shots }) {
     const count = () => b.ev(`document.querySelectorAll('#phoPanel [data-pho]').length`);
     await b.click('[data-pho-src="instagram"]');
     expect((await count()) === 3 && /^3 of 13/.test(await text('[data-pho-count]')), `Instagram shows ${await count()} (“${await text('[data-pho-count]')}”)`);
-    await b.click('[data-pho-src="all"]');
+    // A chip picked with the keyboard keeps the keyboard after the chips are redrawn.
+    await b.ev(`(() => { const c = document.querySelector('[data-pho-src="all"]'); c.focus(); c.click(); return 1; })()`); // what Enter or Space does
+    const chipFocus = await b.ev(`document.activeElement && document.activeElement.dataset.phoSrc`);
+    expect(chipFocus === 'all', `after picking a chip with Enter the focus is on ${JSON.stringify(chipFocus)}`);
     await b.ev(`(() => { const s = document.querySelector('[data-pho-kind]'); s.value = 'videos'; s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
     expect((await count()) === 1, `Videos shows ${await count()}`);
     await b.ev(`(() => { const s = document.querySelector('[data-pho-kind]'); s.value = 'all'; s.dispatchEvent(new Event('change', { bubbles: true })); const p = document.querySelector('[data-pho-person]'); p.value = [...p.options].find((o) => o.text === 'Chidinma').value; p.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
@@ -294,6 +297,45 @@ async function check({ withDemo, PHOTO_DROP, waitSavedFile, shots }) {
     expect(/gone too/.test(await text('#toast')), `taking out a day's last pictures says: ${await text('#toast')}`);
     await b.key('z', { ctrl: true });
     d = await waitSavedFile(dir, (x) => { const e = x.events.find((y) => y.id === 'igday'); return e && e.photos.length === 2 && (e.videos || []).length === 1; }, 'Undo bringing the Instagram day back');
+    // 10c. Posts: one that was only the pictures goes; one with words goes back to the day of posts; one
+    // that lost nothing stays. A day another memory links to stays when its pictures are all out.
+    // (For this, the day is a day of Instagram posts with pictures, as an import sorts them onto the photos layer.)
+    const setPosts = (posts, src) => b.ev(`(__allmylifeUndo.change((d) => { const e = d.events.find((x) => x.id === 'igday'); e.posts = ${JSON.stringify(posts)}; e.source = ${JSON.stringify(src)}; }, 'Posts'), 1)`);
+    await setPosts([
+      { id: 'p1', key: 'igp1', time: '2024-02-17T10:30:00', cat: 'post', title: '', text: '', photos: ['phinsta1'] },
+      { id: 'p2', key: 'igp2', time: '2024-02-17T11:30:00', cat: 'post', title: '', text: 'Sunset over the river', photos: ['phinsta2'] },
+      { id: 'p3', key: 'igp3', time: '2024-02-17T18:02:00', cat: 'post', title: '', text: '', videos: ['v1'] },
+    ], { kind: 'instagram', part: 'posts', pics: true, day: '2024-02-17' });
+    if (!(await st()).open) await b.key('p');
+    for (const k of ['phinsta1', 'phinsta2']) await onTile(k, ' [data-pho-tick]');
+    await b.click('[data-pho-act="more"]');
+    await b.click('#ctxMenu button.danger');
+    await b.waitFor(`!document.querySelector('#modal').hidden && document.querySelector('#modal [data-yes]')`, 2000);
+    await b.click('#modal [data-yes]');
+    d = await waitSavedFile(dir, (x) => !x.events.find((e) => e.id === 'igday').photos.length, 'the two Instagram photos taken out');
+    {
+      const day = d.events.find((e) => e.id === 'igday');
+      const keys = (day.posts || []).map((p) => p.key);
+      const home = d.events.find((e) => e.source && e.source.part === 'posts' && !e.source.pics && e.source.day === '2024-02-17');
+      const gone = (d.removedImports || {}).posts || [];
+      expect(keys.join() === 'igp3' && home && (home.posts || []).some((p) => p.key === 'igp2' && p.text === 'Sunset over the river') && gone.includes('igp1') && !gone.includes('igp2') && !gone.includes('igp3'),
+        `taking out posts' photos: day keeps ${JSON.stringify(keys)}, posts day ${JSON.stringify(home && home.posts)}, removed ${JSON.stringify(gone)}`);
+    }
+    await b.key('z', { ctrl: true });
+    d = await waitSavedFile(dir, (x) => x.events.find((e) => e.id === 'igday').photos.length === 2 && !x.events.some((e) => e.source && e.source.part === 'posts' && !e.source.pics), 'Undo putting the posts back');
+    await setPosts([], { kind: 'instagram', part: 'media', day: '2024-02-17' });
+    await b.ev(`(__allmylifeUndo.change((d) => { d.events.find((e) => e.id === 'e46').related = ['igday']; }, 'Link'), 1)`);
+    if (!(await st()).open) await b.key('p');
+    for (const [k, ext] of [['phinsta1', 'jpg'], ['phinsta2', 'jpg'], ['phvideo1', 'mp4']]) await onTile(k, ' [data-pho-tick]', ext);
+    await b.click('[data-pho-act="more"]');
+    await b.click('#ctxMenu button.danger');
+    await b.waitFor(`!document.querySelector('#modal').hidden && document.querySelector('#modal [data-yes]')`, 2000);
+    await b.click('#modal [data-yes]');
+    d = await waitSavedFile(dir, (x) => { const e = x.events.find((y) => y.id === 'igday'); return e && !e.photos.length && !(e.videos || []).length; }, 'a linked Instagram day kept without its pictures');
+    expect(!/gone too/.test(await text('#toast')), `a linked day said it was gone: ${await text('#toast')}`);
+    await b.key('z', { ctrl: true });
+    d = await waitSavedFile(dir, (x) => x.events.find((e) => e.id === 'igday').photos.length === 2, 'Undo bringing the linked day’s pictures back');
+    await b.ev(`(__allmylifeUndo.change((d) => { d.events.find((e) => e.id === 'e46').related = []; delete d.events.find((e) => e.id === 'igday').posts; }, 'Unlink'), 1)`);
 
     // 11. Dragging a photo onto a memory on the timeline adds it there.
     if (!(await st()).open) await b.key('p');

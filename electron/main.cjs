@@ -40,7 +40,7 @@ const server = require('../server.js');
 
 let win = null;
 let closeChecked = false; // the page confirmed its last change is saved
-let closeTries = 0;
+let closeRefusedAt = 0; // when the page last said it isn't ready to close
 let readyToQuit = false;
 let installUpdate = null; // set when the user chose "Restart now"
 let appUrl = null;
@@ -162,13 +162,14 @@ async function boot() {
     saveBounds();
     if (closeChecked || !appUrl) return;
     e.preventDefault();
-    closeTries++;
+    // A second close soon after the page said it isn't ready quits anyway; a close much later asks again.
+    const again = closeRefusedAt && Date.now() - closeRefusedAt < 60000;
     askPageToSave().then((ok) => {
       // Saved, or the user closed a second time after being told it isn't saved.
-      if (ok || closeTries > 1) {
+      if (ok || again) {
         closeChecked = true;
         if (win) win.close();
-      }
+      } else closeRefusedAt = Date.now();
     });
   });
   win.on('closed', () => (win = null));
