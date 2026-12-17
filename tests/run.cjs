@@ -6,7 +6,7 @@
  *   npm test -- --only server        one check (syntax, server, tidy, storage, missing, safety, undo, tour, flags,
  *                                    add, memform, dates, drag, undokeys, unsaved, keyboard, view, focus, search, startover, backup, bigbackup,
  *                                    reader, media, import, daysheet, daylayer, importscreen, instagram, x, desktop, health, lifeline, dblclick, card, photoimport,
- *                                    bigsave, songs, titles, items, onthisday, scrub)
+ *                                    bigsave, songs, titles, items, onthisday, scrub, map)
  *   node tests/import-reader.cjs     the Facebook reader, the media server and the import also run alone
  *   node tests/server-media.cjs      (import-flow.cjs --alone skips the part that needs the fixture)
  *   node tests/import-flow.cjs
@@ -3404,6 +3404,108 @@ async function scrubCheck() {
   }, { tweak: scrubSeed, allowErrors: false });
 }
 
+
+// Your map's drawer (Direction C, "film strip"): the places as chips; a place's memories as cards in
+// date order under a year axis with a band over the cards in view; the photo callout on the pin;
+// keys; Show on the timeline (a place highlight); the scope keeping the place; See on map from a card.
+async function mapCheck() {
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mN8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  const NAMES = ['mapsamp1', 'mapsamp2', 'mapsamp3', 'mapsamp4'];
+  // Photos on four Lisbon memories (e14 Alfama flat, e46 Sintra 30th, e54 market, e74 moving day).
+  const tweak = (d) => {
+    const give = { e14: [0], e46: [1, 2], e54: [3], e74: [0, 3] };
+    for (const ev of d.events) if (give[ev.id]) ev.photos = give[ev.id].map((n, i) => ({ id: `mp${ev.id}${i}`, file: `${NAMES[n]}.png`, thumb: `${NAMES[n]}.thumb.png`, w: 1, h: 1 }));
+  };
+  const browser = require('./browser.cjs');
+  await withDemo('map', async (b, dir) => {
+    fs.mkdirSync(path.join(dir, 'photos'), { recursive: true });
+    for (const n of NAMES) for (const f of [`${n}.png`, `${n}.thumb.png`]) fs.writeFileSync(path.join(dir, 'photos', f), PNG);
+    const openMapNow = async () => {
+      await b.ev(`document.querySelector('#modal [data-close]')?.click(); document.querySelector('#menu [data-act="map"]').click(); 1`);
+      await b.waitFor(`document.querySelector('.map-drawer .md-head')`, 8000).catch(() => { throw new Error('Your map did not open with its drawer'); });
+      await browser.sleep(300);
+    };
+    await openMapNow();
+    // 1. The places: one chip per pin, biggest first, short names (the flag says the country), no side list.
+    const places = await b.ev(`(() => { const d = document.querySelector('.map-drawer'); return { cls: d.className, h: d.querySelector('h3').textContent, chips: [...d.querySelectorAll('.md-place')].map((c) => c.querySelector('span').textContent + '|' + c.querySelector('small').textContent), pins: document.querySelectorAll('.m-pin').length, side: !!document.querySelector('.map-side'), callout: document.querySelector('.map-callout').hidden }; })()`);
+    expect(places.cls.includes('is-places') && /^\d+ places$/.test(places.h) && places.chips.length === places.pins && !places.side && places.callout, `the map should open on the places: ${JSON.stringify(places)}`);
+    expect(places.chips[0] === 'Lisbon|20', `the first place chip should be "Lisbon 20" (a short name, biggest first), not ${places.chips[0]}`);
+    // 2. Pick Lisbon: its memories as cards in date order, a mark per dated memory, the callout on the pin.
+    await b.click('.md-place[data-key]');
+    await browser.sleep(400);
+    const st = await b.ev(`(() => {
+      const d = __allmylifeUndo.data();
+      const ids = [...document.querySelectorAll('.md-card')].map((c) => c.dataset.ev);
+      const starts = ids.map((id) => d.events.find((e) => e.id === id).start);
+      const sorted = starts.every((s, i) => !i || (s || '9999') >= (starts[i - 1] || '0000'));
+      const co = document.querySelector('.map-callout').getBoundingClientRect();
+      const pin = document.querySelector('.m-pin.on .m-dot').getBoundingClientRect();
+      const stage = document.querySelector('.map-stage').getBoundingClientRect();
+      return { h: document.querySelector('.md-head h3').textContent.trim(), sub: document.querySelector('.md-sub').textContent, n: ids.length, sorted,
+        marks: document.querySelectorAll('.md-axis [data-mark]').length, imgs: document.querySelectorAll('.md-card img').length, icons: document.querySelectorAll('.md-card .md-icon').length,
+        label: document.querySelector('.mc-label').textContent, photos: document.querySelectorAll('.mc-photos img').length,
+        above: co.bottom <= pin.top + 1, inside: co.left >= stage.left && co.right <= stage.right && co.top >= stage.top,
+        focus: document.activeElement && document.activeElement.className };
+    })()`);
+    expect(st.h === 'Lisbon' && st.sub === '20 memories · 2018 to today', `the Lisbon head says "${st.h}" / "${st.sub}"`);
+    expect(st.n === 20 && st.sorted && st.marks === 20, `Lisbon should show 20 cards in date order with 20 marks: ${JSON.stringify(st)}`);
+    expect(st.imgs === 4 && st.icons === 16, `cards with a photo show it and the rest their layer's icon: ${st.imgs} photos, ${st.icons} icons`);
+    expect(st.label === 'Lisbon · 20' && st.photos === 3 && st.above && st.inside, `the pin's callout: ${JSON.stringify(st)}`);
+    expect(!/md-card/.test(st.focus || ''), 'a mouse click on a place moved the keyboard into its cards');
+    // 3. Hovering a card lights its mark; the arrows and the axis move the row, and the band follows.
+    await b.hover('.md-card:nth-child(3)');
+    const hot = await b.ev(`(() => { const c = document.querySelector('.md-card:nth-child(3)'); const m = document.querySelector('.md-axis .hot'); return m && m.dataset.mark === c.dataset.ev; })()`);
+    expect(hot, "hovering a card did not light up its mark on the axis");
+    const band = () => b.ev(`({ left: parseFloat(document.querySelector('.md-band').style.left), scroll: document.querySelector('.md-strip').scrollLeft, prev: document.querySelector('[data-strip="-1"]').disabled, next: document.querySelector('[data-strip="1"]').disabled })`);
+    const b0 = await band();
+    expect(b0.prev && !b0.next && b0.scroll === 0, `at the start only the right arrow should work: ${JSON.stringify(b0)}`);
+    await b.click('[data-strip="1"]');
+    await browser.sleep(900);
+    const b1 = await band();
+    expect(b1.scroll > 100 && b1.left > b0.left && !b1.prev, `the right arrow should move the row and the band: ${JSON.stringify([b0, b1])}`);
+    const ax = await b.ev(`(() => { const r = document.querySelector('.md-axis').getBoundingClientRect(); return { x: r.right - 3, y: r.top + 6 }; })()`);
+    await b.click(ax);
+    await browser.sleep(900);
+    const b2 = await band();
+    expect(b2.scroll > b1.scroll && b2.next, `a click at the end of the axis should bring the latest memories into view: ${JSON.stringify([b1, b2])}`);
+    // 4. Keys: ← → between cards.
+    await b.ev(`document.querySelector('.md-card:nth-child(2)').focus(); 1`);
+    await b.key('ArrowRight');
+    const k = await b.ev(`[...document.querySelectorAll('.md-card')].indexOf(document.activeElement)`);
+    expect(k === 2, `→ on the second card should go to the third, went to ${k}`);
+    // 5. The callout stays on its pin while the map zooms.
+    const z = await b.ev(`(() => { const s = document.querySelector('.map-svg').getBoundingClientRect(); return { x: s.left + s.width / 2, y: s.top + s.height / 2 }; })()`);
+    await b.ev(`document.querySelector('.map-svg').dispatchEvent(new WheelEvent('wheel', { deltaY: 200, clientX: ${z.x}, clientY: ${z.y}, bubbles: true, cancelable: true })); 1`);
+    await browser.sleep(200);
+    const still = await b.ev(`(() => { const co = document.querySelector('.map-callout'); const r = co.getBoundingClientRect(); const pin = document.querySelector('.m-pin.on .m-dot').getBoundingClientRect(); const tail = parseFloat(co.style.getPropertyValue('--tail')); return co.style.visibility === 'hidden' || Math.abs(r.left + tail - (pin.left + pin.width / 2)) < 3; })()`);
+    expect(still, 'the callout did not follow its pin when the map zoomed');
+    // 6. The scope: Lisbon stays picked under "Layer: Work" (3 memories there); a chapter without it goes back to the places.
+    const scopeTo = (label) => b.ev(`(() => { const s = document.querySelector('.map-scope'); const o = [...s.options].find((x) => x.textContent === ${JSON.stringify(label)}); if (!o) return 'missing'; s.value = o.value; s.dispatchEvent(new Event('change')); return document.querySelector('.map-drawer').className + '|' + (document.querySelector('.md-sub') || {}).textContent; })()`);
+    const work = await scopeTo('Layer: Work');
+    expect(/is-place\b/.test(work) && work.includes('3 memories'), `Lisbon should stay picked under Layer: Work with 3 memories: ${work}`);
+    const back = await scopeTo('Your whole life');
+    expect(/is-place\b/.test(back) && back.includes('20 memories'), `back to the whole life, Lisbon should show 20 again: ${back}`);
+    // 7. Show on the timeline: the map closes and the timeline highlights Lisbon's memories.
+    await b.click('[data-show-tl]');
+    await browser.sleep(500);
+    const fb = await b.ev(`({ modal: document.querySelector('#modal').hidden, bar: document.querySelector('#filterBar').hidden ? '' : document.querySelector('#filterBar').textContent })`);
+    expect(fb.modal && fb.bar.includes('Lisbon') && fb.bar.includes('20 memories here'), `Show on the timeline: ${JSON.stringify(fb)}`);
+    await b.click('#filterBar [data-fb="clear"]');
+    // 8. See on map from a memory's card: its place is picked and its card marked in view.
+    await b.ev(`(async () => { const s = document.querySelector('#search'); s.focus(); s.value = 'Surprise 30th'; s.dispatchEvent(new Event('input', { bubbles: true })); await new Promise((r) => setTimeout(r, 500)); document.querySelector('#searchResults button[data-id="e46"]').click(); return 1; })()`);
+    await b.waitFor(`document.querySelector('#popover [data-place]')`, 4000).catch(() => { throw new Error('the card of e46 did not open with its place'); });
+    await b.ev(`document.querySelector('#popover [data-place]').click(); 1`); // the card's dim layer is still fading in
+    await b.waitFor(`document.querySelector('.md-card.on')`, 8000).catch(() => { throw new Error('See on map did not mark the memory in the drawer'); });
+    await browser.sleep(300);
+    const seen = await b.ev(`(() => { const c = document.querySelector('.md-card.on'); const s = document.querySelector('.md-strip').getBoundingClientRect(); const r = c.getBoundingClientRect(); return { id: c.dataset.ev, h: document.querySelector('.md-head h3').textContent.trim(), inView: r.left >= s.left - 1 && r.right <= s.right + 1 }; })()`);
+    expect(seen.id === 'e46' && seen.h === 'Lisbon' && seen.inView, `See on map: ${JSON.stringify(seen)}`);
+    // 9. All places goes back, with the keyboard on Lisbon's chip.
+    await b.click('[data-back]');
+    const chip = await b.ev(`document.activeElement && document.activeElement.matches('.md-place') ? document.activeElement.querySelector('span').textContent : null`);
+    expect(chip === 'Lisbon', `All places should go back with Lisbon's chip focused, got ${chip}`);
+  }, { tweak });
+}
+
 (async () => {
   const checks = { syntax, server, tidy: tidyCheck, storage: storageCheck, missing, safety, undo: undoCheck, tour, flags, add: addFlow, memform: memFormCheck, dates: datesCheck, degree: degreeCheck, lanenames: laneNamesCheck, card: cardCheck, drag: dragFlow, undokeys: undoKeys, unsaved: unsavedFlow, keyboard: keyboardFlow, view: viewCheck, focus: focusFlow, search: searchFlow, startover: startOverFlow, backup: backupCheck,
     // A 5 GB, 70,000-file backup (ZIP64): saved both ways, restored byte for byte, old backups still restore. Needs ~17 GB free.
@@ -3433,7 +3535,9 @@ async function scrubCheck() {
     // On this day: what matches a day, the panel, its keys and ways in, and that it never saves.
     onthisday: onThisDayCheck,
     // The scrubber: dragging along the ruler, the card's age, country and post, its keys, and that it never saves.
-    scrub: scrubCheck };
+    scrub: scrubCheck,
+    // Your map: the places, a place's memories as a film strip with its year axis, the pin's callout, Show on the timeline.
+    map: mapCheck };
   for (const [name, fn] of Object.entries(checks)) {
     if (only && only !== name) continue;
     const t = Date.now();

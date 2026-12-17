@@ -480,6 +480,8 @@
   const evRelatedIds = (ev) => withPosts(ev, 'related');
   const evCodeIds = (ev) => [...new Set([ev.colorId, ...postsOf(ev).map((p) => p.colorId)].filter(Boolean))];
   // Places with a spot on the map: the day's own, then each post's.
+  // One pin per spot: places closer than about a kilometre share it (the map, and "Show on the timeline").
+  const placeKey = (pl) => `${Number(pl.lat).toFixed(2)},${Number(pl.lon).toFixed(2)}`;
   function evPlaces(ev) {
     const out = [];
     for (const pl of [ev.place, ...postsOf(ev).map((p) => p.place)]) {
@@ -992,6 +994,8 @@
     if (f.type === 'person') return evPeopleIds(ev).includes(f.id);
     if (f.type === 'tag') return evTags(ev).includes(f.id);
     if (f.type === 'color') return evCodeIds(ev).includes(f.id);
+    // Your map's Show on the timeline: the memories at one pin.
+    if (f.type === 'place') return evPlaces(ev).some((pl) => placeKey(pl) === f.id);
     // On this day: that day's memories (the panel says what and why, so there is no filter bar).
     // The filter carries the day's ids (worked out once), so this stays a lookup for every memory.
     if (f.type === 'otd') {
@@ -4631,7 +4635,7 @@
     root.innerHTML = `<div class="snap-head"><h2>${picking ? 'Where did it happen?' : 'Your map'}</h2>
         ${picking ? '' : `<select class="map-scope" aria-label="What to show">${scopes.map((s, i) => `<option value="${i}">${esc(s.label)}</option>`).join('')}</select>`}
         <span class="sp"></span><button type="button" class="x" data-close aria-label="Close">×</button></div>
-      <div class="map-body">
+      <div class="map-body${picking ? ' picking' : ''}">
         <div class="map-stage${picking ? ' picking' : ''}">
           <svg class="map-svg" viewBox="0 0 ${MAP_W} ${MAP_H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="World map">
             <rect class="m-sea" x="-2000" y="-2000" width="${MAP_W + 4000}" height="${MAP_H + 4000}"/>
@@ -4641,14 +4645,15 @@
           </svg>
           <div class="map-zoom"><button type="button" class="btn icon" data-mz="in" aria-label="Zoom in">+</button><button type="button" class="btn icon" data-mz="out" aria-label="Zoom out">−</button><button type="button" class="btn small" data-mz="fit">Fit</button></div>
           <div class="map-hint">${picking ? 'Click the map where it happened · scroll to zoom · drag to move' : 'Scroll to zoom · drag to move · click a pin'}</div>
-          ${picking ? '<div class="map-pickbar" hidden></div>' : ''}
+          ${picking ? '<div class="map-pickbar" hidden></div>' : '<div class="map-callout" hidden></div>'}
         </div>
-        ${picking ? '' : '<aside class="map-side"></aside>'}
+        ${picking ? '' : '<section class="map-drawer" aria-label="Places and their memories"></section>'}
       </div>`;
     $$('[data-close]', root).forEach((b) => b.addEventListener('click', () => closeModal()));
     const svg = $('.map-svg', root);
     const pinsG = $('.m-pins', root);
-    const side = $('.map-side', root);
+    const drawer = $('.map-drawer', root);
+    const callout = $('.map-callout', root);
     const setView = (v) => {
       const w = clamp(v.w, MAP_W / 60, MAP_W * 1.2);
       const h = (w * MAP_H) / MAP_W;
@@ -4672,7 +4677,7 @@
       // An imported day with posts in two places shows under both pins.
       for (const ev of mapEvents(sc)) {
         for (const pl of evPlaces(ev)) {
-          const k = `${pl.lat.toFixed(2)},${pl.lon.toFixed(2)}`;
+          const k = placeKey(pl);
           if (!m.has(k)) m.set(k, { key: k, place: pl, evs: [] });
           if (!m.get(k).evs.includes(ev)) m.get(k).evs.push(ev);
         }
@@ -4707,6 +4712,7 @@
           })
           .join('') +
         (picked ? `<g class="m-picked"><circle cx="${picked.X}" cy="${picked.Y}" r="${(7 * s).toFixed(2)}" stroke-width="${(2.5 * s).toFixed(2)}"/></g>` : '');
+      placeCallout();
     }
     function fitPins(list = groups, minW = 120) {
       if (!list.length) return setView({ x: 0, y: 0, w: MAP_W });
@@ -4717,36 +4723,213 @@
       const h = (w * MAP_H) / MAP_W;
       setView({ x: (Math.min(...xs) + Math.max(...xs)) / 2 - w / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 - h / 2, w });
     }
-    function drawSide() {
-      if (!side) return;
+    // ── The drawer under the map (Direction C, "film strip", 17 Dec 2026). With no place picked it lists
+    // the places; with one picked it shows that place's memories as a row of cards in date order, under
+    // a year axis with a mark per memory. A soft band on the axis follows the cards in view.
+    const placeLabel = (pl) => {
+      const ct = mapData.countries.find((c) => c.cc && c.cc === pl.cc);
+      const tail = ct ? `, ${ct.name}` : '';
+      return tail && pl.name.endsWith(tail) && pl.name.length > tail.length ? pl.name.slice(0, -tail.length) : pl.name;
+    };
+    const yearOf = (t) => new Date(t).getUTCFullYear();
+    // "2018 to today", "2019 to 2023", "2021", or '' when nothing there has a date.
+    function spanText(evs) {
+      const dated = evs.filter((e) => parseD(e.start));
+      if (!dated.length) return '';
+      const a = Math.min(...dated.map((e) => extent(e).a));
+      const y0 = yearOf(a);
+      if (dated.some((e) => e.ongoing)) return `${y0} to today`;
+      const y1 = yearOf(Math.max(...dated.map((e) => extent(e).b)) - 1);
+      return y0 === y1 ? String(y0) : `${y0} to ${y1}`;
+    }
+    let strip = null; // the open place's card row, its axis and their scales
+    function drawPlaces() {
       const withPlace = new Set(mapEvents(sc).map((e) => e.id));
       const without = S.data.events.filter((e) => !withPlace.has(e.id) && !evPlaces(e).length).length;
-      const g = groups.find((x) => x.key === selKey);
-      if (g) {
-        side.innerHTML = `<button type="button" class="link-btn small" data-back>← All places</button><h3>${flagOrText(g.place.cc)} ${esc(g.place.name)}</h3><p class="hint">${plural(g.evs.length, 'memory', 'memories')}</p>
-          <div class="map-list">${g.evs.map((ev) => `<button type="button" data-ev="${ev.id}"><i style="background:${evColor(ev)}"></i><span>${esc(ev.title)}</span><small>${esc(whenText(ev))}</small></button>`).join('')}</div>`;
-      } else {
-        side.innerHTML = `<h3>${groups.length ? plural(groups.length, 'place', 'places') : 'No places yet'}</h3>
-          <div class="map-list">${groups.map((x) => `<button type="button" data-key="${esc(x.key)}"><span>${flagOrText(x.place.cc)} ${esc(x.place.name)}</span><small>${x.evs.length}</small></button>`).join('')}</div>
-          ${without ? `<p class="hint">${plural(without, 'memory has', 'memories have')} no place yet. Add one in a memory’s form — or drop photos taken with a phone, and they bring their place along.</p>` : ''}`;
-        const mh = side.parentElement && side.parentElement.querySelector('.map-hint');
-        if (mh && !mh.textContent.startsWith('Click the map')) mh.textContent = groups.length ? 'Scroll to zoom · drag to move · click a pin' : 'Add a place to any memory and it appears here.';
+      strip = null;
+      drawer.className = 'map-drawer is-places';
+      drawer.innerHTML = `<div class="md-head"><h3>${groups.length ? plural(groups.length, 'place', 'places') : 'No places yet'}</h3><span class="md-sub">${groups.length ? 'Pick a pin or a place to see its memories' : 'Add a place to any memory and it appears here.'}</span></div>
+        ${groups.length ? `<div class="md-places">${groups.map((x) => `<button type="button" class="md-place" data-key="${esc(x.key)}" title="${esc(x.place.name)}">${flagOrText(x.place.cc)}<span>${esc(placeLabel(x.place))}</span><small>${x.evs.length}</small></button>`).join('')}</div>` : ''}
+        ${without ? `<p class="md-note">${plural(without, 'memory has', 'memories have')} no place yet. Add one in a memory’s form, or drop photos taken with a phone and they bring their place along.</p>` : ''}`;
+      const mh = $('.map-hint', root);
+      if (mh) mh.textContent = groups.length ? 'Scroll to zoom · drag to move · click a pin' : 'Add a place to any memory and it appears here.';
+    }
+    function cardHtml(ev) {
+      const l = layerById(ev.layerId);
+      const c = evColor(ev);
+      const cov = coverOf(ev);
+      const np = (ev.photos || []).length;
+      const nv = (ev.videos || []).length;
+      const extra = [l ? esc(l.name) : '', np ? plural(np, 'photo', 'photos') : '', nv ? plural(nv, 'video', 'videos') : ''].filter(Boolean).join(' · ');
+      // A short trip reads "10–17 Feb 2017", so the date fits the card.
+      const when = isPeriod(ev) && !ev.ongoing && parseD(ev.start) && parseD(ev.start).d && parseD(ev.end) && parseD(ev.end).d ? dayRangeText(ev.start, ev.end) : whenText(ev);
+      return `<button type="button" class="md-card" data-ev="${esc(ev.id)}" style="--lc:${c}" aria-label="${esc(`${ev.title || 'Untitled'}, ${when}. Open it on the timeline`)}">
+        <span class="md-pic${cov ? '' : ' none'}">${cov ? `<img src="${photoUrl(cov.thumb)}" alt="" loading="lazy" draggable="false">` : `<span class="md-icon" aria-hidden="true">${esc((l && l.icon) || '')}</span>`}</span>
+        <span class="md-title">${esc(ev.title || 'Untitled')}</span>
+        <span class="md-when">${esc(when)}</span>
+        <span class="md-extra"><i aria-hidden="true"></i>${extra}</span></button>`;
+    }
+    function drawStrip(g) {
+      const evs = g.evs;
+      const dated = evs.filter((e) => parseD(e.start));
+      const span = spanText(evs);
+      drawer.className = 'map-drawer is-place';
+      // The axis runs over whole years, from the first memory's year to the last one's.
+      let t0 = 0;
+      let t1 = 1;
+      let years = [];
+      if (dated.length) {
+        const y0 = yearOf(Math.min(...dated.map((e) => extent(e).a)));
+        const y1 = Math.max(y0, yearOf(Math.max(...dated.map((e) => extent(e).b)) - 1));
+        t0 = Date.UTC(y0, 0, 1);
+        t1 = Date.UTC(y1 + 1, 0, 1);
+        for (let y = y0; y <= y1; y++) years.push(y);
       }
+      const pct = (t) => (clamp((t - t0) / (t1 - t0), 0, 1) * 100).toFixed(3);
+      // Years are labelled every 1, 2, 5, 10… so the labels never crowd (about 64 px each).
+      const room = Math.max(1, Math.floor((drawer.clientWidth || 900) / 64));
+      const every = [1, 2, 5, 10, 20, 25, 50].find((k) => years.length / k <= room) || 100;
+      // Periods are thin bars on up to three rows under the ticks; moments are ticks.
+      const rowsEnd = [];
+      const marks = dated.map((e) => {
+        const x = extent(e);
+        if (!x.period) return `<i class="md-tick" data-mark="${esc(e.id)}" style="left:${pct(x.a + (x.b - x.a) / 2)}%;--lc:${evColor(e)}"></i>`;
+        let row = rowsEnd.findIndex((end) => end <= x.a);
+        if (row < 0) row = rowsEnd.length < 3 ? rowsEnd.length : 2;
+        rowsEnd[row] = Math.max(rowsEnd[row] || 0, x.b);
+        return `<i class="md-bar" data-mark="${esc(e.id)}" style="left:${pct(x.a)}%;width:${Math.max(0.4, pct(x.b) - pct(x.a)).toFixed(3)}%;top:${32 + row * 6}px;--lc:${evColor(e)}"></i>`;
+      });
+      drawer.innerHTML = `<div class="md-head"><h3>${flagOrText(g.place.cc)}<span>${esc(placeLabel(g.place))}</span></h3><span class="md-sub">${plural(evs.length, 'memory', 'memories')}${span ? ` · ${esc(span)}` : ''}</span><span class="sp"></span>
+          <button type="button" class="link-btn" data-show-tl>Show on the timeline</button><button type="button" class="btn small" data-back>All places</button></div>
+        ${dated.length > 1 ? `<div class="md-axis" data-axis title="Click to go to that time"><div class="md-band"></div><div class="md-line"></div>${years.map((y, i) => (i % every ? '' : `<span class="md-year" style="left:${pct(Date.UTC(y, 0, 1))}%">${y}</span>`)).join('')}${marks.join('')}</div>` : ''}
+        <div class="md-row"><button type="button" class="md-arrow" data-strip="-1" aria-label="Earlier memories">‹</button><div class="md-strip">${evs.map(cardHtml).join('')}</div><button type="button" class="md-arrow" data-strip="1" aria-label="Later memories">›</button></div>`;
+      strip = { g, t0, t1, el: $('.md-strip', drawer), band: $('.md-band', drawer), axis: $('.md-axis', drawer) };
+      fitCards();
+      strip.el.addEventListener('scroll', () => requestAnimationFrame(syncStrip), { passive: true });
+      // A mouse wheel scrolls the row sideways.
+      strip.el.addEventListener('wheel', (e) => {
+        if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || !e.deltaY) return;
+        e.preventDefault();
+        strip.el.scrollLeft += e.deltaY * (e.deltaMode === 1 ? 32 : 1);
+      }, { passive: false });
+      syncStrip();
+    }
+    // The band over the years of the cards in view, and whether the arrows can move.
+    function syncStrip() {
+      if (!strip || !strip.el.isConnected) return;
+      const el = strip.el;
+      const box = el.getBoundingClientRect();
+      const seen = $$('.md-card', el).filter((c) => {
+        const r = c.getBoundingClientRect();
+        return r.right > box.left + 8 && r.left < box.right - 8;
+      });
+      const evs = seen.map((c) => eventById(c.dataset.ev)).filter((e) => e && parseD(e.start));
+      if (strip.band) {
+        if (!evs.length) strip.band.hidden = true;
+        else {
+          const a = Math.min(...evs.map((e) => extent(e).a));
+          const b = Math.max(...evs.map((e) => (isPeriod(e) ? extent(e).a + DAY : extent(e).b)));
+          const l = clamp((a - strip.t0) / (strip.t1 - strip.t0), 0, 1);
+          const r = clamp((b - strip.t0) / (strip.t1 - strip.t0), 0, 1);
+          strip.band.hidden = false;
+          strip.band.style.left = `${(l * 100).toFixed(3)}%`;
+          strip.band.style.width = `calc(${(Math.max(0, r - l) * 100).toFixed(3)}% + 4px)`;
+        }
+      }
+      const [prev, next] = $$('[data-strip]', drawer);
+      // Nothing to scroll (a few memories): no arrows. They keep their room, so nothing moves.
+      const fits = el.scrollWidth <= el.clientWidth + 1;
+      for (const a of [prev, next]) if (a) a.style.visibility = fits ? 'hidden' : '';
+      if (prev) prev.disabled = el.scrollLeft <= 1;
+      if (next) next.disabled = el.scrollLeft + el.clientWidth >= el.scrollWidth - 1;
+    }
+    // Cards share the row's width so a whole number of them fit (172 px or a little more each).
+    function fitCards() {
+      if (!strip || !strip.el.isConnected) return;
+      const el = strip.el;
+      const room = el.clientWidth - 6; // its padding
+      const n = Math.max(1, Math.floor((room + 12) / (172 + 12)));
+      el.style.setProperty('--cw', strip.g.evs.length > n ? `${Math.floor((room - 12 * (n - 1)) / n)}px` : '172px');
+    }
+    // The memory a card or mark stands for lights up in both places.
+    function hotMark(id) {
+      if (!strip) return;
+      $$('.md-axis .hot, .md-card.hot', drawer).forEach((x) => x.classList.remove('hot'));
+      if (!id) return;
+      $$(`[data-mark="${CSS.escape(id)}"], .md-card[data-ev="${CSS.escape(id)}"]`, drawer).forEach((x) => x.classList.add('hot'));
+    }
+    // Scrolls the row so this card sits in view (near the left, or centred), optionally marking it.
+    function showCard(id, { mark = false, center = false } = {}) {
+      if (!strip) return;
+      const card = $(`.md-card[data-ev="${CSS.escape(id)}"]`, strip.el);
+      if (!card) return;
+      if (mark) {
+        $$('.md-card.on', strip.el).forEach((x) => x.classList.remove('on'));
+        card.classList.add('on');
+      }
+      const left = center ? card.offsetLeft - (strip.el.clientWidth - card.offsetWidth) / 2 : card.offsetLeft - 8;
+      strip.el.scrollTo({ left: Math.max(0, left), behavior: center ? 'auto' : 'smooth' });
+      requestAnimationFrame(syncStrip);
+    }
+    function drawDrawer() {
+      if (!drawer) return;
+      const g = groups.find((x) => x.key === selKey);
+      if (g) drawStrip(g);
+      else drawPlaces();
+    }
+    // The picked pin's callout: up to three cover photos fanned out, and the place with its count.
+    function fillCallout() {
+      if (!callout) return;
+      const g = groups.find((x) => x.key === selKey);
+      if (!g) {
+        callout.hidden = true;
+        callout.innerHTML = '';
+        return;
+      }
+      const covers = g.evs.map(coverOf).filter(Boolean).slice(-3);
+      callout.innerHTML = `${covers.length ? `<span class="mc-photos n${covers.length}">${covers.map((p) => `<img src="${photoUrl(p.thumb)}" alt="" draggable="false">`).join('')}</span>` : ''}<span class="mc-label">${esc(placeLabel(g.place))} · ${g.evs.length}</span>`;
+      callout.classList.toggle('bare', !covers.length);
+      callout.hidden = false;
+    }
+    function placeCallout() {
+      if (!callout || callout.hidden) return;
+      const g = groups.find((x) => x.key === selKey);
+      if (!g) return;
+      const r = svg.getBoundingClientRect();
+      const s = Math.min(r.width / view.w, r.height / view.h);
+      const px = (r.width - view.w * s) / 2 + (g.X - view.x) * s;
+      const py = (r.height - view.h * s) / 2 + (g.Y - view.y) * s;
+      const pr = (4.5 + Math.sqrt(g.evs.length) * 2.2) * (view.w / MAP_W) * s;
+      const off = px < 0 || py < 0 || px > r.width || py > r.height;
+      callout.style.visibility = off ? 'hidden' : '';
+      if (off) return;
+      const w = callout.offsetWidth;
+      const h = callout.offsetHeight;
+      // Above the pin; below it when there is more room there. Always inside the map.
+      const below = py - pr - 12 - h < 8 && r.height - py > py;
+      const x = clamp(px - w / 2, 8, r.width - w - 8);
+      callout.classList.toggle('below', below);
+      callout.style.left = `${x}px`;
+      callout.style.top = `${clamp(below ? py + pr + 12 : py - pr - 12 - h, 8, Math.max(8, r.height - h - 8))}px`;
+      callout.style.setProperty('--tail', `${clamp(px - x, 14, w - 14)}px`);
     }
     const selectGroup = (key, zoom) => {
       selKey = key;
       const g = groups.find((x) => x.key === key);
       if (g && zoom) setView({ x: g.X - Math.min(view.w, 160) / 2, y: g.Y - (Math.min(view.w, 160) * MAP_H) / MAP_W / 2, w: Math.min(view.w, 160) });
+      fillCallout();
       drawPins();
-      drawSide();
+      drawDrawer();
     };
     regroup();
-    drawSide();
+    drawDrawer();
     if (opts.focus) {
       const ev = eventById(opts.focus);
       const g = ev && groups.find((x) => x.evs.includes(ev));
-      if (g) selectGroup(g.key, true);
-      else fitPins();
+      if (g) {
+        selectGroup(g.key, true);
+        showCard(ev.id, { mark: true, center: true });
+      } else fitPins();
     } else if (picking) {
       const ev = eventById(opts.pick);
       const near = groups.length ? groups : [];
@@ -4755,6 +4938,47 @@
         setView({ x: X - 80, y: Y - (80 * MAP_H) / MAP_W, w: 160 });
       } else fitPins(near, 700); // wide enough to find somewhere new
     } else fitPins();
+    // The map's box changes with the window: keep the callout on its pin and the band on its cards.
+    const resized = new ResizeObserver(() => {
+      if (!root.isConnected) return resized.disconnect();
+      placeCallout();
+      fitCards();
+      syncStrip();
+    });
+    resized.observe(svg);
+    if (drawer) {
+      drawer.addEventListener('pointerover', (e) => {
+        const t = e.target.closest('.md-card, [data-mark]');
+        hotMark(t ? t.dataset.ev || t.dataset.mark : null);
+        if (t && t.dataset.mark) {
+          const ev = eventById(t.dataset.mark);
+          if (ev) tipText(`${ev.title || 'Untitled'} · ${whenText(ev)}`, e);
+        }
+      });
+      drawer.addEventListener('pointerleave', () => {
+        hotMark(null);
+        hideTooltip();
+      });
+      drawer.addEventListener('pointerout', (e) => {
+        if (e.target.closest('[data-mark]')) hideTooltip();
+      });
+      drawer.addEventListener('focusin', (e) => {
+        // Only for the keyboard: a click already shows which card it was.
+        const c = e.target.closest('.md-card');
+        if (c && c.matches(':focus-visible')) hotMark(c.dataset.ev);
+      });
+      // ← → move between cards; Home and End go to the first and last.
+      drawer.addEventListener('keydown', (e) => {
+        const c = e.target.closest('.md-card');
+        if (!c || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+        const all = $$('.md-card', drawer);
+        const i = all.indexOf(c);
+        const to = e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : clamp(i + (e.key === 'ArrowRight' ? 1 : -1), 0, all.length - 1);
+        e.preventDefault();
+        all[to].focus({ preventScroll: true });
+        all[to].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      });
+    }
 
     // Zoom with the wheel, move by dragging, click a pin (or, when picking, the spot).
     svg.addEventListener('wheel', (e) => {
@@ -4825,9 +5049,47 @@
         else zoomAround(cx, cy, z.dataset.mz === 'in' ? 0.6 : 1 / 0.6);
         return;
       }
-      if (e.target.closest('[data-back]')) return selectGroup(null, false);
+      if (e.target.closest('[data-back]')) {
+        // Back to the places, with the keyboard on the one you just left.
+        const was = selKey;
+        selectGroup(null, false);
+        const chip = was && $(`.md-place[data-key="${CSS.escape(was)}"]`, drawer);
+        if (chip) chip.focus();
+        return;
+      }
       const k = e.target.closest('[data-key]');
-      if (k) return selectGroup(k.dataset.key, true);
+      if (k) {
+        selectGroup(k.dataset.key, true);
+        // From the keyboard (Enter or Space on a place), carry on into its cards.
+        const first = e.detail === 0 && $('.md-card', drawer);
+        if (first) first.focus({ preventScroll: true });
+        return;
+      }
+      const arrow = e.target.closest('[data-strip]');
+      if (arrow && strip) {
+        strip.el.scrollBy({ left: Number(arrow.dataset.strip) * strip.el.clientWidth * 0.85, behavior: 'smooth' });
+        return;
+      }
+      // A click on the year axis brings the first memory from that time into view.
+      const axis = e.target.closest('[data-axis]');
+      if (axis && strip) {
+        const r = axis.getBoundingClientRect();
+        const t = strip.t0 + clamp((e.clientX - r.left) / r.width, 0, 1) * (strip.t1 - strip.t0);
+        const mark = e.target.closest('[data-mark]');
+        const dated = strip.g.evs.filter((x) => parseD(x.start));
+        const ev = mark ? eventById(mark.dataset.mark) : dated.find((x) => extent(x).b >= t) || dated[dated.length - 1];
+        if (ev) showCard(ev.id, { mark: true });
+        return;
+      }
+      if (e.target.closest('[data-show-tl]')) {
+        const g = groups.find((x) => x.key === selKey);
+        if (!g) return;
+        const f = { type: 'place', id: g.key, name: placeLabel(g.place), cc: g.place.cc };
+        closeModal();
+        if (!(S.filter && S.filter.type === 'place' && S.filter.id === f.id)) setFilter(f);
+        fitFiltered();
+        return;
+      }
       const evb = e.target.closest('[data-ev]');
       if (evb) {
         closeModal();
@@ -4848,9 +5110,11 @@
     if (scopeSel) {
       scopeSel.addEventListener('change', () => {
         sc = scopes[Number(scopeSel.value)].sc;
-        selKey = null;
         regroup();
-        drawSide();
+        // The picked place stays picked while it still has memories in the new choice.
+        if (!groups.some((x) => x.key === selKey)) selKey = null;
+        fillCallout();
+        drawDrawer();
         fitPins();
       });
     }
@@ -9429,6 +9693,10 @@
       const n = c ? S.data.events.filter((e) => evCodeIds(e).includes(c.id)).length : 0;
       if (!c) S.filter = null;
       else html = `<span class="fb-who"><i class="fb-dot" style="background:${c.hex}"></i>${esc(c.name)}</span><span class="fb-sub">${plural(n, 'memory', 'memories')}</span>`;
+    } else if (f && f.type === 'place') {
+      const n = S.data.events.filter((e) => filterHit(e, f)).length;
+      if (!n) S.filter = null;
+      else html = `<span class="fb-who">${flagOrText(f.cc)} ${esc(f.name)}</span><span class="fb-sub">${plural(n, 'memory', 'memories')} here</span>`;
     }
     if (!S.filter || otd) {
       // A search fades the rest of the timeline: say so, with a way to see the matches and a way out.
@@ -9452,16 +9720,17 @@
     if (!b) return;
     if (b.dataset.fb === 'clear') S.filter && S.filter.type !== 'otd' && S.filter.type !== 'lib' ? setFilter(null) : clearSearch();
     else if (b.dataset.fb === 'play') playLife({ filter: S.filter });
-    else if (b.dataset.fb === 'fit') {
-      // A filter fits to its memories; a search alone fits to the ones it leaves unfaded.
-      const evs = S.data.events.filter((ev) => ev.start && (S.filter && S.filter.type !== 'otd' && S.filter.type !== 'lib' ? filterHit(ev) : !isDimmed(ev)));
-      if (!evs.length) return;
-      const a = Math.min(...evs.map((ev) => extent(ev).a));
-      const z = Math.max(...evs.map((ev) => extent(ev).b));
-      const pad = (z - a) * 0.08 + 60 * DAY;
-      animateTo({ start: a - pad, end: z + pad });
-    }
+    else if (b.dataset.fb === 'fit') fitFiltered();
   });
+  // Show them all: a filter fits to its memories; a search alone fits to the ones it leaves unfaded.
+  function fitFiltered() {
+    const evs = S.data.events.filter((ev) => ev.start && (S.filter && S.filter.type !== 'otd' && S.filter.type !== 'lib' ? filterHit(ev) : !isDimmed(ev)));
+    if (!evs.length) return;
+    const a = Math.min(...evs.map((ev) => extent(ev).a));
+    const z = Math.max(...evs.map((ev) => extent(ev).b));
+    const pad = (z - a) * 0.08 + 60 * DAY;
+    animateTo({ start: a - pad, end: z + pad });
+  }
 
   function openPersonEditor(id, anchor) {
     const p = personById(id);

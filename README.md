@@ -57,7 +57,7 @@ It was made by a TV producer who spends his days on edit timelines and wanted on
 - **Name your chapters.** "Childhood in Lagos", "The London years". Click a chapter to zoom straight to it.
 - **Zoom from a lifetime to a single day.** Scroll, drag, or type `2011`, `age 15` or `June 2011` in the search box.
 - **Follow the people.** Click a person and everything you shared lights up.
-- **See where life took you.** Your map pins every place you've added, from home towns to weekend trips.
+- **See where life took you.** Your map pins every place you've added, from home towns to weekend trips. Pick one to see its memories along the years you were there.
 - **Feel the scale of it.** Life in numbers shows your life in weeks, where the time went, and your busiest years.
 - **Take a picture of your whole life.** Snapshot makes one image you can print, frame or send to someone.
 - **Bring in your Facebook, Instagram and X years.** ⋯ → Import from social media adds your posts, photos, videos and stories from a Facebook, Instagram or X (Twitter) backup, and each day reads like a diary page.
@@ -73,7 +73,7 @@ It was made by a TV producer who spends his days on edit timelines and wanted on
 <table>
   <tr>
     <td width="50%"><img src="docs/img/02-memory-card.png" alt="A memory card for Grandma's 80th, with people, place, a note and a linked memory"><br><sub><b>Every memory tells its story.</b> People, place, notes, photos and linked memories.</sub></td>
-    <td width="50%"><img src="docs/img/03-your-map.png" alt="Your map: a world map with pins for 23 places"><br><sub><b>Your map.</b> Every place your life has been.</sub></td>
+    <td width="50%"><img src="docs/img/03-your-map.png" alt="Your map: Lisbon picked on the world map, with its 20 memories as cards under a line of years"><br><sub><b>Your map.</b> Every place your life has been, and what happened there.</sub></td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/img/04-life-in-numbers.png" alt="Your life in numbers: days and weeks lived, busiest year, and a grid of weeks colored by chapter"><br><sub><b>Your life in weeks.</b> Every square is one week, colored by chapter.</sub></td>
