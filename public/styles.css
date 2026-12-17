@@ -2046,7 +2046,7 @@ button.tag:hover { border-color: var(--accent); }
 .md-arrow { flex: none; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--border); background: var(--panel); color: var(--text); font-size: 20px; line-height: 1; cursor: pointer; }
 .md-arrow:hover:not(:disabled) { background: var(--hover); }
 .md-arrow:disabled { opacity: 0.35; cursor: default; }
-.md-strip { flex: 1; min-width: 0; height: 100%; display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; padding: 3px 3px 8px; scrollbar-width: thin; scroll-snap-type: x proximity; scroll-padding: 0 3px; }
+.md-strip { position: relative; flex: 1; min-width: 0; height: 100%; display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; padding: 3px 3px 8px; scrollbar-width: thin; scroll-snap-type: x proximity; scroll-padding: 0 3px; }
 .md-card { flex: none; scroll-snap-align: start; width: var(--cw, 172px); display: flex; flex-direction: column; gap: 3px; padding: 0 0 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); color: var(--text); font: inherit; text-align: left; overflow: hidden; cursor: pointer; content-visibility: auto; contain-intrinsic-size: 172px 196px; max-height: 200px; }
 .md-card:hover, .md-card.hot { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
 .md-card.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }

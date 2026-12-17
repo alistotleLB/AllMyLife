@@ -248,6 +248,21 @@ async function check({ withDemo, PHOTO_DROP, waitSavedFile, shots }) {
     expect(/Added 1 photo to “Porto with Mum and Dad”/.test(await text('#toast')), `the message says ${await text('#toast')}`);
     await b.key('z', { ctrl: true });
     d = await waitSavedFile(dir, (x) => !x.events.find((e) => e.id === 'e43').photos.some((p) => p.file === 'phinsta2.jpg'), 'Undo taking it out of Porto again');
+    // 8b. A memory already holding the most videos says so, instead of "already has it".
+    const most = await b.ev(`(() => { const n = (window.LLImport && LLImport.MAX_DAY_VIDEOS) || 200; __allmylifeUndo.change((d) => { d.events.find((e) => e.id === 'e43').videos = Array.from({ length: n }, (_, i) => ({ id: 'fv' + i, file: 'fullvid' + String(i).padStart(3, '0') + '.mp4', poster: '', w: 1, h: 1, dur: 1 })); }, 'Fill Porto with videos'); return n; })()`);
+    if (!(await st()).open) await b.key('p');
+    await onTile('phvideo1', ' [data-pho-tick]', 'mp4');
+    await b.click('[data-pho-act="add"]');
+    await b.waitFor(`!!document.querySelector('.pho-pick [data-pp-q]')`, 2000);
+    await b.type('porto');
+    await b.waitFor(`document.querySelectorAll('.pho-pick [data-pp-ev]').length === 1`, 2000);
+    await b.key('Enter');
+    await sleep(200);
+    const fullMsg = await text('#toast');
+    expect(new RegExp(`has no room for more videos: a memory holds at most ${most}`).test(fullMsg) && (await data()).events.find((e) => e.id === 'e43').videos.length === most, `adding a video to a full memory says: ${fullMsg}`);
+    await b.ev(`__allmylifePhotos.close(); 1`);
+    await b.key('z', { ctrl: true });
+    d = await waitSavedFile(dir, (x) => !(x.events.find((e) => e.id === 'e43').videos || []).length, 'Undo emptying Porto of videos');
 
     // 9. Use as cover (⋯ menu, one photo).
     if (!(await st()).open) await b.key('p');
@@ -267,6 +282,18 @@ async function check({ withDemo, PHOTO_DROP, waitSavedFile, shots }) {
     d = await waitSavedFile(dir, (x) => !x.events.find((e) => e.id === 'igday').photos.some((p) => p.file === 'phinsta1.jpg') && ((x.removedImports || {}).media || []).includes('ig-1'), 'the Instagram photo taken out and remembered');
     await b.key('z', { ctrl: true });
     d = await waitSavedFile(dir, (x) => x.events.find((e) => e.id === 'igday').photos.some((p) => p.file === 'phinsta1.jpg'), 'Undo bringing the Instagram photo back');
+    // 10b. Every picture out of an imported day: the day, left with nothing, goes too; Undo brings it back.
+    if (!(await st()).open) await b.key('p');
+    for (const [k, ext] of [['phinsta1', 'jpg'], ['phinsta2', 'jpg'], ['phvideo1', 'mp4']]) await onTile(k, ' [data-pho-tick]', ext);
+    expect((await st()).sel.length === 3, `picking the Instagram day's three pictures picked ${JSON.stringify((await st()).sel)}`);
+    await b.click('[data-pho-act="more"]');
+    await b.click('#ctxMenu button.danger');
+    await b.waitFor(`!document.querySelector('#modal').hidden && document.querySelector('#modal [data-yes]')`, 2000);
+    await b.click('#modal [data-yes]');
+    d = await waitSavedFile(dir, (x) => !x.events.some((e) => e.id === 'igday'), 'the emptied Instagram day gone');
+    expect(/gone too/.test(await text('#toast')), `taking out a day's last pictures says: ${await text('#toast')}`);
+    await b.key('z', { ctrl: true });
+    d = await waitSavedFile(dir, (x) => { const e = x.events.find((y) => y.id === 'igday'); return e && e.photos.length === 2 && (e.videos || []).length === 1; }, 'Undo bringing the Instagram day back');
 
     // 11. Dragging a photo onto a memory on the timeline adds it there.
     if (!(await st()).open) await b.key('p');
@@ -332,6 +359,16 @@ async function check({ withDemo, PHOTO_DROP, waitSavedFile, shots }) {
     expect(t2 && t2[1] === '2019-04-21T17:05:00', `the Alfama photo's file date was read as ${JSON.stringify(t2)}`);
     expect((await b.ev(`__allmylifePhotos.item('phalfama2.jpg').t`)) === '2019-04-21T17:05:00.000Z', `the Alfama photo is placed at ${await b.ev(`__allmylifePhotos.item('phalfama2.jpg').t`)}`);
     expect(!(await data()).events.find((e) => e.id === 'e14').photos.find((p) => p.file === 'phalfama2.jpg').time, 'reading an older photo’s date changed the timeline');
+    // 14b. A photo's own time far from its memory's dates (a scan, an edit) is not used; one inside them is.
+    const accra0 = await b.ev(`__allmylifePhotos.item('phaccra2.jpg').t`);
+    const setAccraTime = (t) => b.ev(`(__allmylifeUndo.change((d) => { d.events.find((e) => e.id === 'e38').photos.find((p) => p.file === 'phaccra2.jpg').time = ${JSON.stringify(t)}; }, 'Photo time'), 1)`);
+    await setAccraTime('2031-05-05T10:00');
+    const far = await b.ev(`__allmylifePhotos.item('phaccra2.jpg').t`);
+    const near = new Date(Date.parse(accra0) + 3 * 3600e3).toISOString().slice(0, 16);
+    await setAccraTime(near);
+    const inside = await b.ev(`__allmylifePhotos.item('phaccra2.jpg').t`);
+    expect(far === accra0 && inside === `${near}:00.000Z`, `a photo's own time: far off gave ${far} (memory ${accra0}), inside gave ${inside} (want ${near})`);
+    await b.ev(`(__allmylifeUndo.change((d) => { delete d.events.find((e) => e.id === 'e38').photos.find((p) => p.file === 'phaccra2.jpg').time; }, 'Photo time'), 1)`);
 
     // Pictures of the panel (npm test -- --only photos --shots <folder>).
     if (shots) {
@@ -339,10 +376,12 @@ async function check({ withDemo, PHOTO_DROP, waitSavedFile, shots }) {
       await b.ev(`(document.querySelector('[data-pho-list]').scrollTop = 0, 1)`);
       await b.hover(tile('phalfama1'));
       await b.shot(path.join(shots, 'photos-01-light.png'));
-      await b.ev(`(__allmylifeUndo.change((d) => { d.settings.theme = 'dark'; }, 'Theme'), 1)`);
+      // Dark: the system's setting, which the app follows (theme Automatic).
+      await b.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+      await sleep(300);
       await b.hover({ x: 300, y: 860 });
       await b.shot(path.join(shots, 'photos-02-dark.png'));
-      await b.ev(`(__allmylifeUndo.change((d) => { d.settings.theme = 'light'; }, 'Theme'), 1)`);
+      await b.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
       await b.setSize(1000, 700);
       await sleep(300);
       await b.shot(path.join(shots, 'photos-06-small.png'));

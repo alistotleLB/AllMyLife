@@ -493,8 +493,14 @@
       const have = new Set([...(h.post.photos || []), ...(h.post.videos || [])].flatMap((id) => keysIn(h.ev, id)));
       return (p.media || []).some((k) => have.has(k));
     };
+    // Two posts that each have their own permanent address (X, Instagram) are different posts when the addresses differ.
+    const otherPost = (h, p) => {
+      const a = postUrl(h.post.url);
+      const b = postUrl(p.url);
+      return !!(a && b && a !== b);
+    };
     const twinOf = (p) => {
-      const t = ((ex.twins && ex.twins.get(twinSlot(p.key, p.time))) || []).find((h) => !keyed.has(h.post) && !claimed.has(h.post) && near(h, p) && sameWords(h, p));
+      const t = ((ex.twins && ex.twins.get(twinSlot(p.key, p.time))) || []).find((h) => !keyed.has(h.post) && !claimed.has(h.post) && near(h, p) && !otherPost(h, p) && sameWords(h, p));
       if (t) claimed.add(t.post);
       return t;
     };

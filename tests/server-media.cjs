@@ -262,6 +262,11 @@ async function serving(a, small) {
   expect((await request(port, 'PUT', '/api/photos/pic001.jpg', { body: pic, headers: { 'Content-Type': 'image/jpeg' } })).status === 200, 'a photo upload failed');
   r = await request(port, 'GET', '/photos/pic001.jpg');
   expect(r.status === 200 && r.buf.equals(pic) && r.headers['content-type'] === 'image/jpeg', `a photo answered ${r.status} ${r.headers['content-type']}`);
+  // A photo asked for in a piece (Your photos reads EXIF from the first 128 KB) sends only that piece.
+  r = await request(port, 'GET', '/photos/pic001.jpg', { headers: { Range: 'bytes=0-9' } });
+  expect(r.status === 206 && r.buf.equals(pic.subarray(0, 10)) && r.headers['content-range'] === 'bytes 0-9/50' && r.headers['content-type'] === 'image/jpeg', `a photo's first 10 bytes answered ${r.status} with ${r.buf.length} bytes`);
+  r = await request(port, 'GET', '/photos/pic001.jpg', { headers: { Range: 'bytes=0-131071' } });
+  expect(r.status === 206 && r.buf.equals(pic) && r.headers['content-range'] === 'bytes 0-49/50', `a range past a small photo's end answered ${r.status} ${r.headers['content-range']}`);
 }
 
 // ---------- 3. A paused video never holds up quitting ----------

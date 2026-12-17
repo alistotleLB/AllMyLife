@@ -698,6 +698,11 @@ async function desktop() {
   expect(a.file && a.file.autoDownload === false && a.fileBack && a.fileBack.autoDownload === true, `updates.json: ${JSON.stringify(a)}`);
   expect(c.version.version === VERSION, `version ${c.version.version} ≠ ${VERSION}`);
   expect(c.save.putStatus === 200 && c.save.savedBack, `save failed: ${JSON.stringify(c.save)}`);
+  // Your photos → Save copies (the folder picker faked as "My Documents").
+  const pc = c.photoCopies || {};
+  const copies = fs.readdirSync(picked).filter((f) => /\.jpg$/.test(f)).sort();
+  expect(pc.first && pc.first.saved === 2 && pc.first.failed === 0 && pc.again && pc.again.saved === 1 && pc.none && pc.none.saved === 0 && pc.none.failed === 1, `Save copies answered ${JSON.stringify(pc)}`);
+  expect(copies.join('|') === '2020-01-02 Beach day.jpg|2020-01-02 Beach day (2).jpg|con photo.jpg'.split('|').sort().join('|') && copies.every((f) => fs.readFileSync(path.join(picked, f), 'utf8') === 'copy-me'), `Save copies made: ${copies.join(', ')}`);
   expect(c.linksOpenOutside.includes('https://github.com/alistotleLB/AllMyLife'), 'links do not open in the normal browser');
   expect(path.resolve(c.dataDir) === path.resolve(dir, 'data'), 'wrong data folder');
   const s = c.storage || {};
@@ -1754,14 +1759,15 @@ async function layerMoveCheck() {
     expect(o1.slice(0, 3).join() === [o0[1], o0[2], o0[0]].join(), `dragging the first layer below the third gave ${o1.join()} (was ${o0.join()})`);
     expect((await b.ev('__allmylifeUndo.labels()')).slice(-1)[0].startsWith('Move the “'), 'moving a layer is not one Undo step');
     expect(await b.ev(`document.querySelector('#layerDrop').hidden && document.querySelector('#popover').hidden && !document.body.classList.contains('moving')`), 'after the layer drag, the drop line stayed or something opened');
-    if (SHOTS) {
-      // Mid-drag, for the screenshot: the line shows where it will go.
+    {
+      // Mid-drag (the screenshot with --shots: the line shows where it will go), then cancelled.
       const f = await label(o1[0]);
       const t = await label(o1[2]);
       await b.ev(`(() => { const el = document.querySelector('#lanes [data-layer-label="${o1[0]}"]'); el.dispatchEvent(new PointerEvent('pointerdown', { clientX: ${f.x}, clientY: ${f.y}, button: 0, buttons: 1, pointerType: 'mouse', bubbles: true })); window.dispatchEvent(new PointerEvent('pointermove', { clientX: ${f.x}, clientY: ${t.bottom - 3}, buttons: 1, pointerType: 'mouse', bubbles: true })); return 1; })()`);
-      await b.shot(path.join(SHOTS, 'layer-drag.png'));
+      if (SHOTS) await b.shot(path.join(SHOTS, 'layer-drag.png'));
       await b.ev(`(window.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true })), 1)`);
       expect((await order()).join() === o1.join(), 'a cancelled layer drag moved the layer');
+      expect(await b.ev(`document.querySelector('#layerDrop').hidden && !document.body.classList.contains('moving')`), 'a cancelled layer drag left its drop line or the moving cursor');
     }
     // 2. A plain click on the name still opens the layer's editor.
     await b.click(await label(o1[0]));
@@ -1769,6 +1775,10 @@ async function layerMoveCheck() {
     await b.key('Escape');
     // 3. Right-click a name: Delete this layer, after asking; Undo brings it back.
     const gone = o1[0];
+    const goneIds = await b.ev(`__allmylifeUndo.data().events.filter((e) => e.layerId === '${gone}').map((e) => e.id)`);
+    const keep = await b.ev(`__allmylifeUndo.data().events.find((e) => e.layerId !== '${gone}').id`);
+    expect(goneIds.length >= 2, `the layer to delete has ${goneIds.length} memories`);
+    await b.ev(`__allmylifeOnThisDay.multi(${JSON.stringify([...goneIds.slice(0, 2), keep])}); 1`);
     const g = await label(gone);
     await b.ev(`(document.querySelector('#lanes [data-layer-label="${gone}"] rect').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: ${g.x}, clientY: ${g.y} })), 1)`);
     const del = await b.ev(`(() => { const x = [...document.querySelectorAll('#ctxMenu button')].find((el) => el.textContent.trim() === 'Delete this layer'); return x ? x.getAttribute('data-ci') : null; })()`);
@@ -1778,8 +1788,13 @@ async function layerMoveCheck() {
     await b.waitFor(`!document.querySelector('#modal').hidden && document.querySelector('#modal [data-yes]')`, 3000).catch(() => { throw new Error('Delete this layer did not ask first'); });
     await b.click('#modal [data-yes]');
     expect(!(await order()).includes(gone), 'Delete this layer did not delete it');
+    const bar = await b.ev(`document.querySelector('#selBar').hidden ? '' : document.querySelector('#selBar .sb-n').textContent`);
+    expect(bar === '1 memory selected', `after deleting a layer, the selection bar says "${bar}" (only the memory left should count)`);
+    await b.ev(`__allmylifeOnThisDay.multi([]); 1`);
     await b.key('z', { ctrl: true });
     await b.waitFor(`__allmylifeUndo.data().layers.some((l) => l.id === '${gone}')`, 3000).catch(() => { throw new Error('Undo did not bring the deleted layer back'); });
+    const back = await b.ev(`__allmylifeUndo.data().events.filter((e) => e.layerId === '${gone}').map((e) => e.id)`);
+    expect(back.sort().join() === goneIds.sort().join(), `Undo brought back ${back.length} of the layer's ${goneIds.length} memories`);
     // 4. The memory form moves by its title bar and stays put while you type.
     await b.click('#addBtn');
     await b.click('#ctxMenu [data-ci="0"]');
@@ -1797,7 +1812,15 @@ async function layerMoveCheck() {
     const p2 = await box();
     expect(Math.abs(p2.x - p1.x) < 1 && Math.abs(p2.y - p1.y) < 1, `the moved form jumped back while typing: ${JSON.stringify(p2)}`);
     if (SHOTS) await b.shot(path.join(SHOTS, 'form-moved.png'));
+    // Esc with the mouse still held on the title bar: the form closes and the drag ends with it.
+    const h2 = await b.ev(`(() => { const r = document.querySelector('#popover .pop-head h3').getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
+    await b.cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: h2.x, y: h2.y, button: 'left', buttons: 1, clickCount: 1 });
+    await b.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: h2.x + 15, y: h2.y + 5, button: 'left', buttons: 1 });
+    expect(await b.ev(`document.body.classList.contains('pop-moving')`), 'pressing on the title bar did not start moving the form');
     await b.key('Escape');
+    const stuck = await b.ev(`({ hidden: document.querySelector('#popover').hidden, moving: document.body.classList.contains('pop-moving') })`);
+    await b.cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: h2.x + 15, y: h2.y + 5, button: 'left', buttons: 0, clickCount: 1 });
+    expect(stuck.hidden && !stuck.moving, `Esc while moving the form: ${JSON.stringify(stuck)}`);
   });
 }
 
@@ -2568,6 +2591,15 @@ async function settingsFlow() {
     await b.waitFor(`document.querySelector('#modal').hidden`, 2000);
     await open();
     expect((await shown()) === 'Your timeline', `Settings opened again on: ${await shown()}`);
+    // A year that can't be saved, then another page: Done brings its page back, with the keyboard on it.
+    await b.click('[name="endYear"]');
+    await b.type('1500');
+    await b.waitFor(`!document.querySelector('[data-err="years"]').hidden`, 3000).catch(() => { throw new Error('a year of 1500 gave no message'); });
+    await b.click('[data-set-tab="you"]');
+    await b.click('#modal .set-foot [type="submit"]');
+    const held = await b.ev(`({ open: !document.querySelector('#modal').hidden, focus: document.activeElement && document.activeElement.name })`);
+    expect(held.open && (await shown()) === 'Your timeline' && held.focus === 'endYear', `Done with a year that can't be saved: ${JSON.stringify(held)}, showing ${await shown()}`);
+    await b.ev(`(() => { const i = document.querySelector('[name="endYear"]'); i.value = ''; i.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
     await b.click('#modal .set-foot [type="submit"]');
     await b.waitFor(`document.querySelector('#modal').hidden`, 2000);
     await b.ev(`(__allmylifeUndo.change((d) => { d.settings.birth = ''; }, 'Birthday'), 1)`);
@@ -3497,6 +3529,16 @@ async function peopleCheck() {
     await b.key('Delete');
     await b.key('Backspace');
     expect((await memoryCount(b)) === n0, 'Delete in the People find box removed a memory');
+    // Picked memories (Shift + click) and the keyboard on a person in the panel: Delete never removes them there.
+    await b.key('Escape'); // the find box lets go
+    const picks = await b.ev(`__allmylifeUndo.data().events.slice(0, 2).map((e) => e.id)`);
+    await b.ev(`__allmylifeOnThisDay.multi(${JSON.stringify(picks)}); document.querySelector('#popover [data-close]')?.click(); 1`);
+    const onRow = await b.ev(`(() => { const r = document.querySelector('#pplPanel [data-pp-open]'); if (!r) return 'no row'; r.focus(); return document.activeElement === r && document.querySelector('#popover').hidden ? 'ok' : 'focus ' + (document.activeElement && document.activeElement.outerHTML.slice(0, 60)); })()`);
+    expect(onRow === 'ok', `the keyboard could not rest on a person in People: ${onRow}`);
+    await b.key('Delete');
+    await b.key('Backspace');
+    expect((await memoryCount(b)) === n0 && (await b.ev(`${JSON.stringify(picks)}.every((id) => __allmylifeUndo.data().events.some((e) => e.id === id))`)), 'Delete with the keyboard in People removed the picked memories');
+    await b.ev(`__allmylifeOnThisDay.multi([]); 1`);
     // 9. Other panels take the slot: On this day closes People.
     await b.ev(`__allmylifeOnThisDay.open(); 1`);
     expect(!(await P()).open, 'On this day did not close People');
@@ -3777,6 +3819,16 @@ async function mapCheck() {
     await browser.sleep(500);
     const fb = await b.ev(`({ modal: document.querySelector('#modal').hidden, bar: document.querySelector('#filterBar').hidden ? '' : document.querySelector('#filterBar').textContent })`);
     expect(fb.modal && fb.bar.includes('Lisbon') && fb.bar.includes('20 memories here'), `Show on the timeline: ${JSON.stringify(fb)}`);
+    await b.click('#filterBar [data-fb="clear"]');
+    // 7b. Under "Layer: Work", Show on the timeline lights up only Lisbon's Work memories.
+    await openMapNow();
+    await b.click('.md-place[data-key]');
+    await browser.sleep(300);
+    await scopeTo('Layer: Work');
+    await b.click('[data-show-tl]');
+    await browser.sleep(500);
+    const fbWork = await b.ev(`({ bar: document.querySelector('#filterBar').hidden ? '' : document.querySelector('#filterBar').textContent, lit: [...document.querySelectorAll('#lanes [data-ev]')].filter((el) => !el.classList.contains('dim')).length })`);
+    expect(fbWork.bar.includes('Lisbon · Layer: Work') && fbWork.bar.includes('3 memories here'), `Show on the timeline under Layer: Work: ${JSON.stringify(fbWork)}`);
     await b.click('#filterBar [data-fb="clear"]');
     // 8. See on map from a memory's card: its place is picked and its card marked in view.
     await b.ev(`(async () => { const s = document.querySelector('#search'); s.focus(); s.value = 'Surprise 30th'; s.dispatchEvent(new Event('input', { bubbles: true })); await new Promise((r) => setTimeout(r, 500)); document.querySelector('#searchResults button[data-id="e46"]').click(); return 1; })()`);

@@ -466,6 +466,7 @@
     filter: null, // { type: 'person' | 'tag', id } — highlights only those memories
     keepEv: null, // a memory being brought into view: always drawn, even far down a long timeline
     importing: 0, // photos are being uploaded and turned into memories: a count, one per running import
+    uploads: 0, // single photos and videos on their way to the photos folder (a form, a profile picture)
     flash: null, // memories an undo or redo just changed: they glow for a moment
   };
 
@@ -1051,7 +1052,7 @@
     if (f.type === 'tag') return evTags(ev).includes(f.id);
     if (f.type === 'color') return evCodeIds(ev).includes(f.id);
     // Your map's Show on the timeline: the memories at one pin.
-    if (f.type === 'place') return evPlaces(ev).some((pl) => placeKey(pl) === f.id);
+    if (f.type === 'place') return evPlaces(ev).some((pl) => placeKey(pl) === f.id) && (!f.within || inScope(ev, f.within));
     // On this day: that day's memories (the panel says what and why, so there is no filter bar).
     // The filter carries the day's ids (worked out once), so this stays a lookup for every memory.
     if (f.type === 'otd') {
@@ -3761,18 +3762,22 @@
       S.popMoved = { x: ev.clientX - dx, y: ev.clientY - dy };
       positionPopover();
     };
+    // Ends on letting go anywhere, and when the form closes mid-drag (Esc with the mouse still held).
     const up = () => {
+      S.popDragEnd = null;
       document.body.classList.remove('pop-moving');
       head.removeEventListener('pointermove', move);
-      head.removeEventListener('pointerup', up);
-      head.removeEventListener('pointercancel', up);
-      if (head.hasPointerCapture(id)) head.releasePointerCapture(id);
+      window.removeEventListener('pointerup', up, true);
+      window.removeEventListener('pointercancel', up, true);
+      if (head.isConnected && head.hasPointerCapture(id)) head.releasePointerCapture(id);
     };
+    S.popDragEnd = up;
     head.addEventListener('pointermove', move);
-    head.addEventListener('pointerup', up);
-    head.addEventListener('pointercancel', up);
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('pointercancel', up, true);
   });
   function closePopover() {
+    if (S.popDragEnd) S.popDragEnd();
     if (pop.hidden) return;
     const cb = S.popOnClose;
     S.popOnClose = null;
@@ -4142,7 +4147,10 @@
     } else {
       vid.pause();
       vid.hidden = true;
-      vid.removeAttribute('src');
+      if (vid.hasAttribute('src')) {
+        vid.removeAttribute('src');
+        vid.load(); // stops loading the video (as closeLightbox does)
+      }
       img.hidden = false;
       img.src = photoUrl(it.file);
       img.alt = it.ev.title;
@@ -4199,7 +4207,16 @@
   // ═══════════════════════════════════════════════════════════ photos
   // opts.id: a name made from the picture's content (an import), so the same picture is stored once;
   // with opts.reuse, a picture already in photos/ is not sent again (the answer then has reused: true).
+  // Each upload counts while it runs, so closing the app waits for it (see __allmylifePrepareToClose).
   async function uploadPhoto(file, opts = {}) {
+    S.uploads++;
+    try {
+      return await uploadPhotoNow(file, opts);
+    } finally {
+      S.uploads--;
+    }
+  }
+  async function uploadPhotoNow(file, opts = {}) {
     if (file.size > MAX_PHOTO) throw new Error('it is larger than 40 MB');
     let bmp;
     try {
@@ -4275,6 +4292,14 @@
   // A video you add to an imported post or photos day: stored like an imported one (named by its
   // content, with a still taken here), so the same file is never stored twice.
   async function uploadVideo(file) {
+    S.uploads++;
+    try {
+      return await uploadVideoNow(file);
+    } finally {
+      S.uploads--;
+    }
+  }
+  async function uploadVideoNow(file) {
     const L = window.LLImport;
     if (!L) throw new Error('this copy of AllMyLife can’t store videos');
     if (file.size > L.MAX_VIDEO) throw new Error('it is larger than 2 GB');
@@ -4952,12 +4977,11 @@
     function syncStrip() {
       if (!strip || !strip.el.isConnected) return;
       const el = strip.el;
-      const box = el.getBoundingClientRect();
-      const seen = $$('.md-card', el).filter((c) => {
-        const r = c.getBoundingClientRect();
-        return r.right > box.left + 8 && r.left < box.right - 8;
-      });
-      const evs = seen.map((c) => eventById(c.dataset.ev)).filter((e) => e && parseD(e.start));
+      // Where each card sits in the row, measured once per layout (not on every scroll frame).
+      if (!strip.pos) strip.pos = $$('.md-card', el).map((c) => ({ id: c.dataset.ev, l: c.offsetLeft, r: c.offsetLeft + c.offsetWidth }));
+      const lo = el.scrollLeft + 8;
+      const hi = el.scrollLeft + el.clientWidth - 8;
+      const evs = strip.pos.filter((c) => c.r > lo && c.l < hi).map((c) => eventById(c.id)).filter((e) => e && parseD(e.start));
       if (strip.band) {
         if (!evs.length) strip.band.hidden = true;
         else {
@@ -4984,6 +5008,7 @@
       const room = el.clientWidth - 6; // its padding
       const n = Math.max(1, Math.floor((room + 12) / (172 + 12)));
       el.style.setProperty('--cw', strip.g.evs.length > n ? `${Math.floor((room - 12 * (n - 1)) / n)}px` : '172px');
+      strip.pos = null; // the cards moved: measured again on the next sync
     }
     // The memory a card or mark stands for lights up in both places.
     function hotMark(id) {
@@ -5220,6 +5245,9 @@
         const g = groups.find((x) => x.key === selKey);
         if (!g) return;
         const f = { type: 'place', id: g.key, name: placeLabel(g.place), cc: g.place.cc };
+        // A layer, chapter or person picked above the map stays part of what is lit up.
+        const scope = mapScopes().find((x) => JSON.stringify(x.sc) === JSON.stringify(sc));
+        if (scope && Object.keys(sc).length) Object.assign(f, { within: sc, withinLabel: scope.label });
         closeModal();
         if (!(S.filter && S.filter.type === 'place' && S.filter.id === f.id)) setFilter(f);
         fitFiltered();
@@ -8344,7 +8372,7 @@
   // Opening a profile lights up their memories (the usual person highlight, which stays after the panel
   // closes); pointing at a memory in the story outlines it on the timeline (S.ring).
   const pplEl = $('#pplPanel');
-  const PP = { open: false, view: 'list', id: null, q: '', adding: false, opener: null, group: null, sig: '', focus: null, flush: null };
+  const PP = { open: false, view: 'list', id: null, q: '', adding: false, opener: null, group: null, sig: '', shown: '', focus: null, flush: null };
   const REL_GROUPS = [['family', 'Family'], ['partner', 'Significant other'], ['friend', 'Friends'], ['coworker', 'Coworkers'], ['teacher', 'Teachers'], ['', 'Not sorted yet']];
   const PP_IC = {
     back: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12 4.5-5.5 5.5 5.5 5.5"/></svg>',
@@ -8442,7 +8470,7 @@
   function renderPeople() {
     if (!PP.open) return;
     if (PP.view === 'list') pplEl.innerHTML = peopleListHtml();
-    else if (PP.view === 'profile') pplEl.innerHTML = profileHtml(personById(PP.id));
+    else if (PP.view === 'profile') pplEl.innerHTML = PP.shown = profileHtml(personById(PP.id));
     else {
       pplEl.innerHTML = personFormHtml(personById(PP.id));
       wirePersonForm(personById(PP.id));
@@ -8477,7 +8505,11 @@
       if (had) q.focus({ preventScroll: true });
       return;
     }
-    pplEl.innerHTML = profileHtml(personById(PP.id));
+    // A profile is redrawn only when what it shows changed, so the keyboard stays where it was.
+    const html = profileHtml(personById(PP.id));
+    if (html === PP.shown) return;
+    PP.shown = html;
+    pplEl.innerHTML = html;
     const page2 = $('.pp-page', pplEl);
     if (page2) page2.scrollTop = top;
   }
@@ -8964,9 +8996,10 @@
         const file = PT.queue.shift();
         let time = '';
         try {
-          const r = await fetch(photoUrl(file), { headers: { Range: 'bytes=0-524287' } });
+          // The first 128 KB hold a camera's EXIF; the server answers with only that piece.
+          const r = await fetch(photoUrl(file), { headers: { Range: 'bytes=0-131071' } });
           if (r.ok || r.status === 206) {
-            const meta = parseExif(new DataView(await (await r.blob()).slice(0, 512 * 1024).arrayBuffer()));
+            const meta = parseExif(new DataView(await (await r.blob()).slice(0, 128 * 1024).arrayBuffer()));
             time = (meta && meta.time) || (meta && meta.date ? `${meta.date}T12:00` : '');
           }
         } catch {
@@ -8989,6 +9022,12 @@
   const phoSpan = (ev) => {
     const x = extent(ev);
     return x.b - x.a;
+  };
+  // Is a photo's own time inside its memory's dates, or within a week of them? (No dates: any time goes.)
+  const phoNear = (t, ev) => {
+    if (!ev.start) return true;
+    const x = extent(ev);
+    return t >= x.a - 7 * DAY && t <= x.b + 7 * DAY;
   };
   // Every picture once, from one pass over the memories, kept until the timeline changes.
   let phoIdx = null;
@@ -9017,6 +9056,8 @@
         }
         let t = phoTimeMs(p.time);
         if (!Number.isFinite(t)) t = phoTimeMs(times.get(p.file));
+        // A time far from its memory's dates is a scan's or an edit's, not when it was taken: the memory's date wins.
+        if (Number.isFinite(t) && !phoNear(t, ev)) t = NaN;
         const own = Number.isFinite(t);
         if (!own && ev.start) t = extent(ev).a;
         if (!Number.isFinite(t)) t = Infinity;
@@ -9171,6 +9212,14 @@
   function refreshPhotos() {
     if (PH.open) phoRender({ keepScroll: true });
   }
+  // Puts html in an element only when it differs from what was put there last, so a change elsewhere
+  // in the timeline doesn't rebuild the panel (and drop the keyboard or redo the layout).
+  const phoSetHtml = (el, html) => {
+    if (el.phoHtml === html) return false;
+    el.phoHtml = html;
+    el.innerHTML = html;
+    return true;
+  };
 
   // The header's controls, the count, the list (the first PHO_CHUNK tiles) and the selection bar.
   function phoRender({ keepScroll = false } = {}) {
@@ -9186,17 +9235,17 @@
     if (PH.src !== 'all' && !all.srcs.has(PH.src)) PH.src = 'all';
     const srcEl = $('[data-pho-srcs]', phoEl);
     srcEl.hidden = srcs.length < 3;
-    srcEl.innerHTML = srcs
+    phoSetHtml(srcEl, srcs
       .map(([k, n]) => {
         const c = k === 'all' ? total : all.items.filter((it) => it.src === k).length;
         const logo = k !== 'all' && k !== 'own' && window.LLPlatforms ? LLPlatforms.platform(k === 'x' ? 'twitter' : k, new Date().toISOString()).icon : '';
         return `<button type="button" class="chip" data-pho-src="${k}" aria-pressed="${PH.src === k}">${logo}${n}<span>${fmtInt(c)}</span></button>`;
       })
-      .join('');
+      .join(''));
     const kindEl = $('[data-pho-kind]', phoEl);
     if (PH.kind !== 'all' && !all.videos) PH.kind = 'all';
     kindEl.hidden = !all.videos || !all.photos;
-    kindEl.innerHTML = [['all', 'Photos and videos'], ['photos', 'Photos'], ['videos', 'Videos']].map(([k, n]) => `<option value="${k}"${PH.kind === k ? ' selected' : ''}>${n}</option>`).join('');
+    phoSetHtml(kindEl, [['all', 'Photos and videos'], ['photos', 'Photos'], ['videos', 'Videos']].map(([k, n]) => `<option value="${k}"${PH.kind === k ? ' selected' : ''}>${n}</option>`).join(''));
     // Who's in them: the people of memories that have pictures.
     const ppl = new Map();
     for (const it of all.items) for (const e of it.evs) for (const id of evPeopleIds(e)) ppl.set(id, (ppl.get(id) || 0) + 1);
@@ -9204,7 +9253,7 @@
     if (PH.person && !ppl.has(PH.person)) PH.person = '';
     const perEl = $('[data-pho-person]', phoEl);
     perEl.hidden = !people.length;
-    perEl.innerHTML = `<option value="">Everyone</option>${people.map((p) => `<option value="${esc(p.id)}"${PH.person === p.id ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}`;
+    phoSetHtml(perEl, `<option value="">Everyone</option>${people.map((p) => `<option value="${esc(p.id)}"${PH.person === p.id ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}`);
     const tools = $('.pho-tools', phoEl);
     tools.hidden = !total;
     $('.pho-sum', phoEl).hidden = !total;
@@ -9224,6 +9273,7 @@
     }
     if (!total) {
       $('[data-pho-count]', phoEl).textContent = '';
+      list.phoHtml = null;
       list.innerHTML = `<div class="lib-empty pho-empty"><p class="ds-empty">No photos yet.</p><p>Photos in your memories show here, in the order of your life. Drop photos on the timeline, or add them here.</p><button type="button" class="btn primary" data-pho-add>Add photos</button></div>`;
       PH.shown = [];
       phoBar();
@@ -9242,18 +9292,26 @@
       if (!m.names.includes(name)) m.names.push(name);
     }
     if (!PH.shown.length) {
+      list.phoHtml = null;
       list.innerHTML = `<div class="pho-none"><p>${PH.q ? `No photos match “${esc(PH.q)}”${PH.src !== 'all' || PH.kind !== 'all' || PH.person ? ' with these choices' : ''}.` : 'No photos match these choices.'}</p><button type="button" class="btn" data-pho-clear-filters>Show all photos</button></div>`;
       phoBar();
       return;
     }
-    PH.limit = Math.max(PHO_CHUNK, keepScroll ? PH.limit : 0);
+    const limit = Math.max(PHO_CHUNK, keepScroll ? PH.limit : 0);
+    // Nothing in the list changed (an edit to another memory, a new layer): leave it as it is.
+    const listHtml = keepScroll ? phoChunk(0, Math.min(limit, PH.shown.length)) : null;
+    if (keepScroll && list.phoHtml === listHtml && limit === PH.limit) {
+      phoBar();
+      return;
+    }
+    PH.limit = limit;
     // A month off screen is drawn when it comes near (content-visibility); till then it keeps the height
     // its photos will take, so the scroll bar and a kept place stay true.
     const w = list.clientWidth - 38;
     const cols = Math.max(1, Math.floor((w + 6) / 110));
     PH.rowH = (w - (cols - 1) * 6) / cols + 6;
     PH.cols = cols;
-    list.innerHTML = phoChunk(0, Math.min(PH.limit, PH.shown.length));
+    list.innerHTML = list.phoHtml = listHtml != null ? listHtml : phoChunk(0, Math.min(PH.limit, PH.shown.length));
     list.scrollTop = top;
     phoPinYears();
     const back = anchor && $(`[data-pho="${CSS.escape(anchor.key)}"]`, list);
@@ -9302,11 +9360,13 @@
     const h = Math.max(0, ...[...list.querySelectorAll('.pho-chapter')].map((c) => c.offsetHeight));
     if (h) list.style.setProperty('--pho-chap-h', `${h}px`);
   }
-  function phoMore() {
+  // The next chunk of tiles, or (upTo) every chunk up to that tile, drawn in one go.
+  function phoMore(upTo = 0) {
     const list = $('[data-pho-list]', phoEl);
     if (!list || PH.limit >= PH.shown.length) return;
     const from = PH.limit;
-    PH.limit = Math.min(PH.shown.length, PH.limit + PHO_CHUNK);
+    PH.limit = Math.min(PH.shown.length, Math.max(PH.limit + PHO_CHUNK, Math.ceil((upTo + 1) / PHO_CHUNK) * PHO_CHUNK));
+    list.phoHtml = null; // the list no longer matches what phoRender last drew
     const html = phoChunk(from, PH.limit);
     // Carrying on a month: its tiles go into the last grid, the rest after it.
     if (html.startsWith('<div class="pho-grid pho-cont">')) {
@@ -9413,7 +9473,7 @@
     if (!PH.open) return;
     const i = PH.shown.findIndex((it) => it.evs.some((e) => e.id === id));
     if (i < 0) return;
-    while (PH.limit <= i) phoMore();
+    if (PH.limit <= i) phoMore(i);
     const tile = $(`[data-pho="${CSS.escape(PH.shown[i].key)}"]`, phoEl);
     const sec = tile && tile.closest('.pho-month');
     const list = $('[data-pho-list]', phoEl);
@@ -9597,26 +9657,31 @@
     phoBar();
   }
   // Puts pictures into a memory (skipping ones it already holds). Returns how many went in.
+  // Puts the picked pictures into a memory: { n } added, and { full } videos that didn't fit.
   function phoPutInto(ev, picked) {
     const have = new Set([...(ev.photos || []), ...(ev.videos || [])].map((x) => x.file));
     const photos = picked.filter((it) => !it.video && !have.has(it.p.file)).map((it) => ({ ...it.p, id: uid() }));
     const room = Math.max(0, DAY_VIDEOS - (ev.videos || []).length);
-    const videos = picked.filter((it) => it.video && !have.has(it.p.file)).slice(0, room).map((it) => ({ ...it.p, id: uid() }));
-    if (!photos.length && !videos.length) return 0;
+    const newVideos = picked.filter((it) => it.video && !have.has(it.p.file));
+    const videos = newVideos.slice(0, room).map((it) => ({ ...it.p, id: uid() }));
+    const full = newVideos.length - videos.length;
+    if (!photos.length && !videos.length) return { n: 0, full };
     ev.photos = [...(ev.photos || []), ...photos];
     if (videos.length) ev.videos = [...(ev.videos || []), ...videos];
     if (!ev.noCover && !(ev.cover && ev.photos.some((p) => p.id === ev.cover)) && ev.photos.length) ev.cover = ev.photos[0].id;
     ev.updatedAt = nowIso();
-    return photos.length + videos.length;
+    return { n: photos.length + videos.length, full };
   }
-  function phoAddDone(ev, n, picked) {
+  function phoAddDone(ev, picked) {
+    const { n, full } = phoPutInto(ev, picked);
     const what = picked.some((it) => it.video) ? (n === 1 ? 'picture' : 'pictures') : n === 1 ? 'photo' : 'photos';
-    if (!n) return toast(`“${shortName(ev.title)}” already has ${picked.length === 1 ? 'it' : 'them'}.`);
+    const most = `a memory holds at most ${fmtInt(DAY_VIDEOS)} videos`;
+    if (!n) return toast(full ? `“${shortName(ev.title)}” has no room for more videos: ${most}.` : `“${shortName(ev.title)}” already has ${picked.length === 1 ? 'it' : 'them'}.`);
     const l = layerById(ev.layerId);
     if (l) l.hidden = false;
     phoUnpick();
     commit(`Add ${n} ${what} to “${shortName(ev.title)}”`);
-    toast(`Added ${n} ${what} to “${ev.title}”`, { label: 'Undo', fn: undo });
+    toast(`Added ${n} ${what} to “${ev.title}”${full ? `. ${plural(full, 'video', 'videos')} didn’t fit: ${most}` : ''}`, { label: 'Undo', fn: undo });
   }
   // "Add to a memory": a dialog that finds a memory by name.
   function phoAddTo(picked) {
@@ -9658,7 +9723,7 @@
       const ev = b && eventById(b.dataset.ppEv);
       if (!ev) return;
       closeModal();
-      phoAddDone(ev, phoPutInto(ev, picked), picked);
+      phoAddDone(ev, picked);
     });
     setTimeout(() => q.focus(), 0);
   }
@@ -9682,26 +9747,43 @@
     if (!ok) return;
     const files = new Set(picked.map((it) => it.p.file));
     let n = 0;
+    const emptied = new Set(); // imported days left with nothing
     for (const e of evs) {
       const ev = eventById(e.id);
       if (!ev) continue;
       const before = [...(ev.photos || []), ...(ev.videos || [])];
-      ev.photos = (ev.photos || []).filter((p) => !files.has(p.file));
-      if (ev.videos) {
-        ev.videos = ev.videos.filter((v) => !files.has(v.file));
-        if (!ev.videos.length) delete ev.videos;
-      }
-      if (before.length === ev.photos.length + (ev.videos || []).length) continue;
+      if (!before.some((x) => files.has(x.file))) continue;
       n++;
-      if (ev.cover && !ev.photos.some((p) => p.id === ev.cover)) ev.cover = null;
-      if (!ev.photos.length) ev.noCover = false;
-      ev.updatedAt = nowIso();
-      settleRemovedPictures(ev, before);
+      const takeOut = () => {
+        ev.photos = (ev.photos || []).filter((p) => !files.has(p.file));
+        if (ev.videos) {
+          ev.videos = ev.videos.filter((v) => !files.has(v.file));
+          if (!ev.videos.length) delete ev.videos;
+        }
+        if (ev.cover && !ev.photos.some((p) => p.id === ev.cover)) ev.cover = null;
+        if (!ev.photos.length) ev.noCover = false;
+        settleRemovedPictures(ev, before);
+        // A post that was only these pictures has nothing left to show: it goes, and an import won't bring it back.
+        const bare = postsOf(ev).filter((p) => !String(p.text || '').trim() && !(p.links || []).length && !(p.photos || []).length && !(p.videos || []).length && !p.place && !p.item);
+        if (bare.length) {
+          ev.posts = ev.posts.filter((p) => !bare.includes(p));
+          rememberRemoved('posts', bare.map((p) => p.key).filter(Boolean));
+          if (!ev.posts.length) delete ev.posts;
+        }
+      };
+      if (ev.source) followPosts(ev, takeOut); // the day's words and title follow its posts
+      else (takeOut(), (ev.updatedAt = nowIso()));
+      if (ev.source && !postsOf(ev).length && !ev.photos.length && !(ev.videos || []).length && !dayHasYours(ev)) emptied.add(ev.id);
     }
     if (!n) return;
+    if (emptied.size) {
+      S.data.events = S.data.events.filter((e) => !emptied.has(e.id));
+      for (const id of emptied) S.multi.delete(id);
+    }
     phoUnpick();
     commit(`Take ${what} out of ${where}`);
-    toast(`Took ${what} out of ${where}`, { label: 'Undo', fn: undo });
+    const gone = emptied.size ? `. ${emptied.size === 1 ? 'A day' : `${emptied.size} days`} had nothing else, so ${emptied.size === 1 ? 'it’s' : 'they’re'} gone too` : '';
+    toast(`Took ${what} out of ${where}${gone}`, { label: 'Undo', fn: undo });
   }
   // Copies of the picked pictures, named by day and memory. The desktop app asks for a folder; the
   // browser version downloads them.
@@ -9830,7 +9912,7 @@
     if (!t) return;
     e.preventDefault();
     e.stopPropagation(); // not also a drop of files on the timeline
-    phoAddDone(t.ev, phoPutInto(t.ev, picked), picked);
+    phoAddDone(t.ev, picked);
   });
 
   // ═══════════════════════════════════════════════════════════ memory card
@@ -9969,9 +10051,7 @@
     if (post.key) rememberRemoved('posts', [post.key]);
     const clock = clockText(post.time);
     const what = clock ? `the ${clock} post` : 'the post';
-    // What you gave the day yourself keeps it (not its tags: every imported day has the import's own).
-    const yours = !!((ev.notes || '').trim() || ev.links.length || (ev.people || []).length || ev.colorId || ev.hex || ev.place || (ev.related || []).length || (ev.songs || []).length || (ev.titles || []).length || ev.degree);
-    if (!ev.posts.length && !ev.photos.length && !(ev.videos || []).length && !yours) {
+    if (!ev.posts.length && !ev.photos.length && !(ev.videos || []).length && !dayHasYours(ev)) {
       S.data.events = S.data.events.filter((e) => e !== ev);
       S.multi.delete(ev.id);
       commit(`Delete the last post from ${fmtD(ev.start)}`);
@@ -9981,6 +10061,10 @@
     if (!ev.posts.length) delete ev.posts;
     commit(`Delete a post from ${fmtD(ev.start)}`);
     toast(ev.posts ? `Deleted ${what}` : `Deleted ${what}. The day stays for what you added to it.`, { label: 'Undo', fn: undo });
+  }
+  // What you gave an imported day yourself keeps it (not its tags: every imported day has the import's own).
+  function dayHasYours(ev) {
+    return !!((ev.notes || '').trim() || (ev.links || []).length || (ev.people || []).length || ev.colorId || ev.hex || ev.place || (ev.related || []).length || (ev.songs || []).length || (ev.titles || []).length || ev.degree);
   }
   // Where a form opened from the day sheet sits: just left of the sheet.
   function sheetFormAnchor(btn) {
@@ -11354,7 +11438,7 @@
     } else if (f && f.type === 'place') {
       const n = S.data.events.filter((e) => filterHit(e, f)).length;
       if (!n) S.filter = null;
-      else html = `<span class="fb-who">${flagOrText(f.cc)} ${esc(f.name)}</span><span class="fb-sub">${plural(n, 'memory', 'memories')} here</span>`;
+      else html = `<span class="fb-who">${flagOrText(f.cc)} ${esc(f.name)}${f.withinLabel ? ` · ${esc(f.withinLabel)}` : ''}</span><span class="fb-sub">${plural(n, 'memory', 'memories')} here</span>`;
     }
     if (!S.filter || otd) {
       // A search fades the rest of the timeline: say so, with a way to see the matches and a way out.
@@ -11666,6 +11750,15 @@
   const playerEl = $('#player');
   let PL = { speed: 1 }; // the speed you chose is kept between plays
   const PL_SPEEDS = [['Slow', 1.6], ['Normal', 1], ['Fast', 0.55]];
+  // Is a memory in a scope (Your map's and Play's list: a chapter, a highlight, a layer)? As playList picks them.
+  function inScope(ev, sc) {
+    const l = layerById(ev.layerId);
+    if (!ev.start || !l || l.hidden) return false;
+    const c = sc.chapter && chapterById(sc.chapter);
+    if (c && !overlaps(ev, chapterExtent(c))) return false;
+    if (sc.filter && !filterHit(ev, sc.filter)) return false;
+    return !sc.layer || ev.layerId === sc.layer;
+  }
   function playList(sc) {
     let evs = S.data.events.filter((e) => e.start && layerById(e.layerId) && !layerById(e.layerId).hidden);
     if (sc.chapter) {
@@ -13220,6 +13313,7 @@
     if (!ok || !layerById(l.id)) return;
     S.data.layers = S.data.layers.filter((x) => x.id !== l.id);
     S.data.events = S.data.events.filter((e) => e.layerId !== l.id);
+    if (S.multi.size) setMulti([...S.multi].filter((id) => eventById(id))); // the selection bar counts only what's left
     commit(`Delete the “${l.name}” layer`);
     toast(`Deleted the “${l.name}” layer`, { label: 'Undo', fn: undo });
   }
@@ -14069,7 +14163,8 @@
       const H = axisY + (by != null ? 40 : 24);
       preview.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Your timeline shows ${sy || autoFirst} to ${ey || autoEndText}">${g}</svg>`;
     }
-    new ResizeObserver(() => drawPreview()).observe(preview);
+    const previewRo = new ResizeObserver(() => (preview.isConnected ? drawPreview() : previewRo.disconnect()));
+    previewRo.observe(preview);
 
     function apply() {
       clearTimeout(timer);
@@ -14196,7 +14291,7 @@
         const shown = await Desk.backup.show();
         if (!shown) toast('That backup file isn’t there any more. Is the drive plugged in?');
       } else if (e.target.closest('[data-restore]')) {
-        if (!apply()) return;
+        if (!apply()) return showProblem();
         closeModal(true);
         pickRestoreFile();
       } else if (e.target.closest('[data-about]')) {
@@ -14215,9 +14310,19 @@
       // One toast slot: where the backup went and Undo share it.
       toast(`${ok.backup ? `${ok.backup} · ` : ''}Your timeline is empty again`, { label: 'Undo', fn: undo });
     });
+    // Not saved because of a year or birthday that isn't right: show its page and put the keyboard there.
+    const showProblem = () => {
+      const err = $$('[data-err]', form).find((p) => !p.hidden);
+      const pane = err && err.closest('[data-set-pane]');
+      if (!pane) return;
+      if (pane.hidden) showPane(pane.dataset.setPane);
+      const bad = $('input.bad', pane) || $('input', err.closest('.field, .set-row') || pane);
+      if (bad) bad.focus();
+    };
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       if (apply()) closeModal(true);
+      else showProblem();
     });
   }
 
@@ -16005,6 +16110,10 @@
       toast(importState.running ? `Your ${LLImport.platform(FB.kind).name} posts are still being imported. Close AllMyLife again to stop and quit anyway.` : 'Your photos are still being added. Close AllMyLife again to stop and quit anyway.');
       return false;
     }
+    if (S.uploads) {
+      toast('A photo or video is still being added. Close AllMyLife again to stop and quit anyway.');
+      return false;
+    }
     if (S.popOnClose) closePopover();
     flushPerson();
     for (let i = 0; i < 40 && (Store.dirty || Store.saving) && !Store.blocked; i++) {
@@ -16021,7 +16130,7 @@
   window.addEventListener('beforeunload', (e) => {
     if (S.popOnClose) closePopover(); // save a form that's still open
     flushPerson();
-    if (Store.dirty || Store.saving || S.importing) {
+    if (Store.dirty || Store.saving || S.importing || S.uploads) {
       Store.flush();
       e.preventDefault();
       e.returnValue = '';

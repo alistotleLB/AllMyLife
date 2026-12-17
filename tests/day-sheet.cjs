@@ -543,8 +543,10 @@ async function memoryVideos() {
     await b.waitFor(`!!document.querySelector('#popover .ev-card')`, 3000);
     const card = await b.ev(`(() => { const p = document.querySelector('#popover'); return { hero: (p.querySelector('.card-media img') || {}).src || '', play: !!p.querySelector('.hero-tools [data-peek-video]'), again: !!p.querySelector('.peek-vid'), player: !!p.querySelector('.card-body > video[data-video]') }; })()`);
     expect(card.hero.includes(v.poster) && card.play && !card.again && card.player, `the card should show the video once, with a play button: ${JSON.stringify(card)}`);
+    // play() is watched, so the check holds even where this browser can't decode the clip (focus alone isn't enough).
+    await b.ev(`(() => { window.__played = []; const play = HTMLMediaElement.prototype.play; HTMLMediaElement.prototype.play = function () { window.__played.push(this.getAttribute('src') || ''); return play.call(this); }; return 1; })()`);
     await b.click('#popover .hero-tools [data-peek-video]');
-    await b.waitFor(`(() => { const x = document.querySelector('#popover .card-body > video'); return !!x && (!x.paused || x.currentTime > 0 || document.activeElement === x); })()`, 4000).catch(() => { throw new Error('the card\'s play button did not start the video'); });
+    await b.waitFor(`(() => { const x = document.querySelector('#popover .card-body > video'); return !!x && (!x.paused || x.currentTime > 0 || window.__played.some((s) => s.includes(${JSON.stringify(v.file)}))); })()`, 4000).catch(() => { throw new Error('the card\'s play button did not start the video'); });
     await b.key('Escape');
     await sleep(300);
     // Removing it leaves no empty list behind.

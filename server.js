@@ -964,12 +964,13 @@ function parseRange(header, size) {
   return { start, end };
 }
 
-// GET/HEAD /photos/<video>: in pieces (Range), so the player can seek, and never whole in memory.
-async function handleVideo(req, res, name) {
+// GET/HEAD /photos/<video>, or a photo asked for in a piece: in pieces (Range), so the player can
+// seek and Your photos can read a photo's EXIF from its first bytes, and never whole in memory.
+async function handleRanged(req, res, name) {
   const f = await openFile(path.join(PHOTO_DIR, name));
   if (!f) return send(res, 404, 'Not found');
   const headers = {
-    'Content-Type': MIME[path.extname(name)],
+    'Content-Type': MIME[path.extname(name).toLowerCase()] || 'application/octet-stream',
     'Cache-Control': 'private, max-age=31536000, immutable', // names never change
     'X-Content-Type-Options': 'nosniff',
     'Accept-Ranges': 'bytes',
@@ -986,8 +987,9 @@ async function handleVideo(req, res, name) {
 async function handlePhoto(req, res, name) {
   if (!fromThisMachine(req)) return send(res, 403, 'Forbidden');
   if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method not allowed');
-  if (VIDEO_NAME.test(name)) return handleVideo(req, res, name);
+  if (VIDEO_NAME.test(name)) return handleRanged(req, res, name);
   if (!PHOTO_NAME.test(name)) return send(res, 404, 'Not found');
+  if (req.headers.range !== undefined) return handleRanged(req, res, name);
   let body;
   try {
     body = await fsp.readFile(path.join(PHOTO_DIR, name));

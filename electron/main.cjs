@@ -701,6 +701,9 @@ function setUpPhotoCopies() {
       let out = path.join(dir, `${base}${ext}`);
       for (let n = 2; fs.existsSync(out); n++) out = path.join(dir, `${base} (${n})${ext}`);
       try {
+        // Only a real file of the photos folder: a link there could point anywhere.
+        const st = await fs.promises.lstat(path.join(src, f.file));
+        if (!st.isFile()) throw new Error('not a file');
         await fs.promises.copyFile(path.join(src, f.file), out, fs.constants.COPYFILE_EXCL);
         saved++;
       } catch {
@@ -1314,6 +1317,21 @@ function runSelfTest(port) {
       await js(`window.open('https://github.com/alistotleLB/AllMyLife'); 1`);
       report.checks.linksOpenOutside = opened.slice();
       report.checks.dataDir = server.DATA_DIR;
+      // Your photos → Save copies: only files of the photos folder, under the page's names made safe,
+      // into the folder picked; nothing overwritten (a second copy gets " (2)").
+      if (process.env.ALLMYLIFE_TEST_PICK) {
+        const pdir = path.join(folder.dataDir, 'photos');
+        fs.mkdirSync(pdir, { recursive: true });
+        fs.writeFileSync(path.join(pdir, 'selftestcopy1.jpg'), 'copy-me');
+        report.checks.photoCopies = await js(`(async () => {
+          const d = window.allmylifeDesktop && window.allmylifeDesktop.photos;
+          if (!d) return { error: 'no photos bridge' };
+          const first = await d.saveCopies([{ file: 'selftestcopy1.jpg', name: '2020-01-02 Beach day?.jpg' }, { file: '../allmylife.json', name: 'Sneaky.jpg' }, { file: 'selftestcopy1.jpg', name: 'con' }]);
+          const again = await d.saveCopies([{ file: 'selftestcopy1.jpg', name: '2020-01-02 Beach day?.jpg' }]);
+          const none = await d.saveCopies([{ file: 'nothere99.jpg', name: 'Missing' }]);
+          return { first, again, none };
+        })()`);
+      }
       if (process.env.ALLMYLIFE_TEST_PICK) {
         const st = {};
         st.shown = await js(`(async () => {

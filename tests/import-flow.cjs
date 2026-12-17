@@ -423,6 +423,18 @@ async function failures(browser) {
     })()`);
     expect(twins.already === 5 && twins.added.join() === 'fbp-new1-7,fbp-new6-244,fbp-new7-7,fbp-new8-305' && JSON.stringify(twins.topUp) === '[["fbp-old4-183",["fbm-1000000002"]]]',
       `posts written differently by a newer download: ${JSON.stringify(twins)}`);
+    // Two different X posts (their own addresses differ) a day apart, same seconds in the quarter hour and
+    // the same first 40 letters, are two posts; the same post (same address) is one.
+    const xTwins = await b.ev(`(() => {
+      const words = 'Watching the match with everyone at the club tonight, what a game';
+      const ev = { id: 'xt', start: '2016-03-01', source: { kind: 'x', part: 'posts', day: '2016-03-01' }, photos: [], videos: [],
+        posts: [{ key: 'xp-111-65', time: '2016-03-01T20:01:05', title: '', text: words + ' (first)', url: 'https://x.com/i/web/status/111' }] };
+      const post = (key, time, text, url) => ({ key, time, day: time.slice(0, 10), cat: 'status', title: '', text, links: [], media: [], url });
+      const other = LLImport.plan({ posts: [post('xp-222-65', '2016-03-02T20:16:05', words + ' (second)', 'https://x.com/i/web/status/222')], media: [], byKey: new Map() }, LLImport.index([ev], null));
+      const same = LLImport.plan({ posts: [post('xp-111b-65', '2016-03-02T20:16:05', words + ' (first, edited)', 'https://x.com/i/web/status/111')], media: [], byKey: new Map() }, LLImport.index([ev], null));
+      return { other: [other.posts.length, other.already], same: [same.posts.length, same.already] };
+    })()`);
+    expect(xTwins.other.join() === '1,0' && xTwins.same.join() === '0,1', `X posts with their own addresses: ${JSON.stringify(xTwins)}`);
 
     // A refused video upload reaches the page with its status, not as "no answer" (0).
     const refused = await b.ev(`(async () => {
