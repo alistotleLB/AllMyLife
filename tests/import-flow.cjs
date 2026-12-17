@@ -391,6 +391,39 @@ async function failures(browser) {
     expect(pure.est >= 4000, `the size estimate of 1,000 Arabic letters is ${pure.est} bytes (they take 4,000 in the file)`);
     expect(pure.videos === pure.max && pure.dayFull === 5, `a day with too many videos: ${JSON.stringify(pure)}`);
 
+    // A newer download writes the same posts differently (a headline where there was none, a word
+    // edited, a link post's picture added): the posts are matched as already in, not added again.
+    const twins = await b.ev(`(() => {
+      const long = 'We drove up the coast road all the way to the lighthouse and back before the rain came';
+      const ev = { id: 'tw', start: '2015-06-01', source: { kind: 'facebook', part: 'posts', day: '2015-06-01' }, videos: [],
+        photos: [{ id: 'ph1', key: 'fbm-1000000001' }],
+        posts: [
+          { key: 'fbp-old1-7', time: '2015-06-01T10:00:07', title: '', text: 'Off to the beach' },
+          { key: 'fbp-old2-65', time: '2015-06-01T11:01:05', title: '', text: long + ' (edited)' },
+          { key: 'fbp-old3-122', time: '2015-06-01T12:02:02', title: 'shared a link.', text: '', links: [{ url: 'https://example.com/a', label: '' }] },
+          { key: 'fbp-old4-183', time: '2015-06-01T13:03:03', title: '', text: 'Sunset', photos: ['ph1'] },
+          { key: 'fbp-old5-244', time: '2015-06-01T14:04:04', title: '', text: 'Same words twice' },
+        ] };
+      const ig = { id: 'ig', start: '2015-06-02', source: { kind: 'instagram', part: 'posts', day: '2015-06-02' }, photos: [], videos: [], posts: [{ key: 'igp-x-305', time: '2015-06-02T15:05:05', text: 'Shared everywhere' }] };
+      const post = (key, time, title, text, extra) => ({ key, time, day: time.slice(0, 10), cat: 'status', title, text, links: [], media: [], ...extra });
+      const posts = [
+        post('fbp-new1-7', '2015-06-01T10:00:07', 'updated his status.', 'Off to the beach'),
+        post('fbp-new2-65', '2015-06-01T11:01:05', 'updated his status.', long),
+        post('fbp-new3-122', '2015-06-01T12:02:02', 'updated his status.', '', { links: [{ url: 'https://example.com/a' }] }),
+        post('fbp-new4-183', '2015-06-01T13:03:03', 'added 2 new photos.', 'Sunset', { media: ['fbm-1000000001', 'fbm-1000000002'] }),
+        post('fbp-new5-244', '2015-06-01T14:04:04', 'updated his status.', 'Same words twice'),
+        post('fbp-new6-244', '2015-06-01T14:19:04', 'updated his status.', 'Same words twice'),
+        post('fbp-new7-7', '2015-06-01T10:15:07', 'updated his status.', 'Something else entirely'),
+        post('fbp-new8-305', '2015-06-02T15:05:05', 'updated his status.', 'Shared everywhere'),
+        post('fbp-old1-7', '2015-06-01T10:00:07', '', 'Off to the beach'), // matches by key: new1 can't take it
+      ];
+      const byKey = new Map([['fbm-1000000002', { key: 'fbm-1000000002', type: 'photo', path: 'p2.jpg', size: 1 }]]);
+      const p = LLImport.plan({ posts, media: [], byKey }, LLImport.index([ev, ig], null));
+      return { added: p.posts.map((x) => x.key).sort(), already: p.already, topUp: p.topUp.map((t) => [t.post.key, t.media]) };
+    })()`);
+    expect(twins.already === 5 && twins.added.join() === 'fbp-new1-7,fbp-new6-244,fbp-new7-7,fbp-new8-305' && JSON.stringify(twins.topUp) === '[["fbp-old4-183",["fbm-1000000002"]]]',
+      `posts written differently by a newer download: ${JSON.stringify(twins)}`);
+
     // A refused video upload reaches the page with its status, not as "no answer" (0).
     const refused = await b.ev(`(async () => {
       const status = (p) => p.then(() => 200, (e) => e.status);

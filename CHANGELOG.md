@@ -2,6 +2,11 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. A fix-only release raises the last number, new features raise the middle one, and a big change, such as a new saved-file layout that older versions can't open, raises the first. 1.0.0 is the first Windows app published on GitHub.
 
+## 2.1.1 (17 December 2026)
+
+- Facebook import: a newer Facebook download no longer brings back posts you already imported.
+- General performance and stability improvements.
+
 ## 2.1.0 (16 December 2026)
 
 - Backups of any size: back up and restore a timeline with more than 4 GB of photos and videos.

@@ -32,7 +32,7 @@
 | 16 | The dev source route exists only when server.js is run directly (`node server.js`) with `LIFELINE_IMPORT_DIR` set | The desktop app loads server.js as a module, so it can never serve it; no change to `electron/` needed |
 | 17 | Saved file `version` goes 2 to 3; every new field is optional and left out when empty | Old files stay byte-for-byte the same; old undo steps still apply |
 | 18 | Post words are mirrored into `notes`, under an ownership rule | Search and older builds keep the words (approved plan); text the person typed is never replaced |
-| 19 | A post already in the timeline = same `key` and a day at most 1 apart | The key survives a time-zone change; the day window stops two different short posts years apart from being taken as one |
+| 19 | A post already in the timeline = same `key` and a day at most 1 apart | The key survives a time-zone change; the day window stops two different short posts years apart from being taken as one. Since 2.1.1, when the key misses, a post with the same words at the same seconds within its quarter hour also counts (`twinSlot` in `import.js`): Facebook's later downloads add headlines that the key includes |
 | 20 | A video the browser cannot play (FLV, damaged) is skipped and counted, never stored | Nothing to show; the file stays in the Facebook backup |
 | 21 | New layers are created folded when they will hold more than 200 memories | Unfolded, thousands of moments stack into hundreds of rows until the crowded-layer design exists |
 | 22 | The engine takes an already-read backup (`options.records`) | The guided screen reads once for "LifeLine found…" and again never; builder A can test without the reader |

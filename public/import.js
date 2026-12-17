@@ -407,6 +407,16 @@
   // Every Facebook key a stored picture stands for: the same picture can be in a backup twice, under
   // two numbers (uploaded twice, or in two albums), and is stored once.
   const keysOf = (x) => (x ? [x.key, ...(Array.isArray(x.keys) ? x.keys : [])].filter(Boolean) : []);
+  // A post's twin slot, for when its key no longer matches: the platform (the key's first part) and
+  // the post's seconds within its quarter hour, which are the same in every time zone. A newer
+  // download can write the same post with other words around it (Facebook added "updated his
+  // status." to posts that had no headline), and the headline is part of the key.
+  const twinSlot = (key, time) => {
+    const m = /T\d\d:(\d\d):(\d\d)/.exec(String(time || ''));
+    const kind = String(key || '').split('-')[0];
+    return m && kind ? `${kind}|${(+m[1] % 15) * 60 + +m[2]}` : '';
+  };
+  const oneLine = (s) => String(s == null ? '' : s).normalize('NFC').replace(/\s+/g, ' ').trim();
   // What the timeline already holds: posts by key, this platform's pictures (on any of its days), and
   // each day's home memory by slot (homeSlot); and what you removed from imported days (the file's
   // removedImports), never brought back.
@@ -417,6 +427,7 @@
   function index(events, removed, version = '', kind = 'facebook') {
     const pk = kindOf(kind);
     const posts = new Map();
+    const twins = new Map(); // twinSlot → the posts in it
     const media = new Set();
     const homes = new Map();
     const r = removed && typeof removed === 'object' ? removed : {};
@@ -429,10 +440,14 @@
         if (!p || !p.key) continue;
         if (!posts.has(p.key)) posts.set(p.key, []);
         posts.get(p.key).push({ ev, post: p });
+        const slot = twinSlot(p.key, p.time || ev.start);
+        if (!slot) continue;
+        if (!twins.has(slot)) twins.set(slot, []);
+        twins.get(slot).push({ ev, post: p });
       }
       if (src && src.kind === pk) for (const x of [...(ev.photos || []), ...(ev.videos || [])]) for (const k of keysOf(x)) media.add(k);
     }
-    return { posts, media, homes, gone };
+    return { posts, twins, media, homes, gone };
   }
   // What to add and which files to copy. A post is already in when the timeline holds its key on a day
   // at most 1 away; one that is in but lacks some of its pictures gets only those. A post or picture
@@ -461,6 +476,28 @@
       if (m && m.path && !res.files.has(m.key)) res.files.set(m.key, m);
     };
     const keysIn = (ev, id) => keysOf([...(ev.photos || []), ...(ev.videos || [])].find((y) => y.id === id));
+    const near = (h, p) => Math.abs(dayNum(h.post.time || h.ev.start) - dayNum(p.day)) <= 1;
+    // When the key misses: the same post already in, written differently by a newer download. It is
+    // on a day at most 1 away, in the same twin slot, and has the same words (or was edited after the
+    // first 40 letters); a post without words shares its link or a picture. A post another one in
+    // this backup matches by key, or one already matched, is never taken.
+    const keyHit = (p) => (ex.posts.get(p.key) || []).find((h) => near(h, p));
+    const keyed = new Set(filtered.posts.map(keyHit).filter(Boolean).map((h) => h.post));
+    const claimed = new Set();
+    const sameWords = (h, p) => {
+      const a = oneLine(h.post.text);
+      const b = oneLine(p.text);
+      if (a || b) return a === b || (a.length >= 40 && b.length >= 40 && a.slice(0, 40) === b.slice(0, 40));
+      const link = (x) => cleanUrl(x && x.links && x.links[0] && x.links[0].url);
+      if (link(h.post) && link(h.post) === link(p)) return true;
+      const have = new Set([...(h.post.photos || []), ...(h.post.videos || [])].flatMap((id) => keysIn(h.ev, id)));
+      return (p.media || []).some((k) => have.has(k));
+    };
+    const twinOf = (p) => {
+      const t = ((ex.twins && ex.twins.get(twinSlot(p.key, p.time))) || []).find((h) => !keyed.has(h.post) && !claimed.has(h.post) && near(h, p) && sameWords(h, p));
+      if (t) claimed.add(t.post);
+      return t;
+    };
     for (let p of filtered.posts) {
       if (gone.posts.has(p.key)) {
         res.removed++;
@@ -473,7 +510,7 @@
         p.media.forEach((k) => failed.has(k) && skipped.add(k));
         p = { ...p, media: p.media.filter((k) => !failed.has(k)) };
       }
-      const hit = (ex.posts.get(p.key) || []).find((h) => Math.abs(dayNum(h.post.time || h.ev.start) - dayNum(p.day)) <= 1);
+      const hit = keyHit(p) || twinOf(p);
       if (!hit) {
         res.posts.push(p);
         p.media.forEach((k) => here(k) && need(k));
