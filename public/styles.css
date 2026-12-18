@@ -2233,6 +2233,7 @@ body.fbi-open .lanes-wrap { padding-bottom: 14px; } /* the drawer's rounded top 
 
 /* what kinds */
 .fbi-kind { display: grid; grid-template-columns: 20px minmax(0, 1fr) 72px 52px; align-items: center; gap: 10px; height: 29px; font-size: 14px; margin: 0 -10px; padding: 0 10px; border-radius: 7px; cursor: pointer; position: relative; }
+[role="group"]:has(> .fbi-kind:nth-child(9)) > .fbi-kind { height: 25.5px; } /* all nine kinds fit where eight did */
 .fbi-kind input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
 .fbi-box { width: 18px; height: 18px; border-radius: 5px; border: 1.5px solid var(--not-coming-cap); background: var(--panel); display: grid; place-items: center; }
 .fbi-box svg { width: 12px; height: 12px; fill: none; stroke: var(--accent-ink); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; opacity: 0; }

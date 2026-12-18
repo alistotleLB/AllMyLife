@@ -10065,7 +10065,7 @@
   }
   // What kind of post it was, for the margin, in a few words.
   // A reply, a repost or a post another platform shared says so even with pictures (X's).
-  const POST_KINDS_FIRST = { reply: 'You replied', repost: 'You reposted', facebook: 'Shared from Facebook', instagram: 'Shared from Instagram' };
+  const POST_KINDS_FIRST = { reply: 'You replied', repost: 'You reposted', facebook: 'Shared from Facebook', instagram: 'Shared from Instagram', sticker: 'A sticker you posted' };
   function postKind(p, nPhotos, nVideos) {
     if (Object.prototype.hasOwnProperty.call(POST_KINDS_FIRST, p.cat)) return POST_KINDS_FIRST[p.cat];
     if (nPhotos || nVideos) {

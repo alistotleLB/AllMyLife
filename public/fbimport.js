@@ -28,6 +28,7 @@
     { key: 'status', label: 'Things you wrote', hint: 'Status updates: posts that are just your words', default: true },
     { key: 'link', label: 'Links you shared', hint: 'Web links, with your comment', default: true },
     { key: 'reshare', label: 'Things you shared from other people', hint: 'Their posts, photos, videos, events and "memories". The backup keeps only your comment, not the original', default: false },
+    { key: 'sticker', label: 'Stickers', hint: 'Posts that are only a sticker, such as one of your avatar', default: false },
     { key: 'checkin', label: 'Check-ins', hint: 'Posts that only say where you were', default: false },
     { key: 'app', label: 'Apps, games and automatic posts', hint: 'Quiz results, "added a book", posts made by other apps', default: false },
     { key: 'review', label: 'Recommendations and reviews', hint: 'Places and Pages you recommended or reviewed', default: false },
@@ -286,6 +287,7 @@
   }
   // A file's own Facebook number ends its name (before any extension) and never repeats. Short
   // numbers could repeat, so a name without a long one gets a hash of its path instead.
+  const isSticker = (src) => /(^|\/)stickers_used\//i.test(String(src || ''));
   function mediaKey(src) {
     const suffix = suffixOf(src) || String(src || '');
     const name = suffix.split(/[?#]/)[0].split('/').pop().replace(/\.(?=[a-z0-9]*[a-z])[a-z0-9]{1,5}$/i, '');
@@ -1045,6 +1047,7 @@
   //   post: a Post (title with the owner's name removed). The reader also passes three hints
   //         that a finished Post does not carry: `remote` (videos that are only a web address),
   //         `slots` (empty attachments) and `repeat` (all its media was in an earlier post).
+  //         Stickers are not in `media` here: `stickers` is how many it has.
   //   opts: { english: false } skips the rules that need English titles; layout still decides.
   // These are the rules the counts in the spec were measured with. They are a little finer than
   // the spec's short list in three places, each marked "finer" below.
@@ -1063,6 +1066,12 @@
     if (kind === 'wall') return byTitle('wall'); // 2
     if (kind === 'app') return byTitle('app'); // 3
     if (links.some((l) => /^https?:\/\/apps\.facebook\.com(\/|$)/i.test(String((l && l.url) || '')))) return byLayout('app');
+    // Nothing but a sticker (2.8.2). Facebook titles these "shared a post.", so one with words is a
+    // status, not somebody else's post.
+    if (Number(p.stickers) > 0 && !own && !p.event && !p.item && !links.length) {
+      if (text) return byLayout('status');
+      if (!p.place) return byLayout('sticker');
+    }
     // 4: an old picture of their own, shared again. (Finer: a memory with no picture of their
     // own falls to rule 6, so one with nothing added is not kept.)
     if (media && kind === 'memory') return byTitle('reshare');
@@ -1146,7 +1155,7 @@
       let it = items.get(m.key);
       if (!it) {
         const file = findFile(index, m.src);
-        it = { key: m.key, type: m.type, path: file ? file.path : '', size: file ? file.size : 0, time: at.time, day: at.day, taken: null, album: albumOf(''), caption: '', post: null };
+        it = { key: m.key, type: m.type, path: file ? file.path : '', size: file ? file.size : 0, time: at.time, day: at.day, taken: null, album: albumOf(''), caption: '', post: null, sticker: isSticker(m.src) };
         items.set(m.key, it);
       }
       if (m.type === 'video') it.type = 'video';
@@ -1194,7 +1203,8 @@
     const english = !titles.length || inEnglish >= titles.length / 2;
     if (!english) report.warnings.push({ code: 'titles-not-english', n: titles.length - inEnglish });
     for (const p of posts) {
-      Object.assign(p, categorize({ title: p.title, text: p.text, links: p.links, media: p.keys, place: p.place, item: p.item, event: p.event, remote: p.remote.length, slots: p.slots, repeat: p.repeat }, { english }));
+      const pics = p.keys.filter((k) => !items.get(k).sticker);
+      Object.assign(p, categorize({ title: p.title, text: p.text, links: p.links, media: pics, place: p.place, item: p.item, event: p.event, remote: p.remote.length, slots: p.slots, repeat: p.repeat, stickers: p.keys.length - pics.length }, { english }));
       // The key (spec 2.5). q is the same in every time zone, because zones differ by multiples
       // of 15 minutes; so a backup made somewhere else gives the same key.
       const q = (+p.time.slice(14, 16) % 15) * 60 + +p.time.slice(17, 19);
@@ -1214,12 +1224,12 @@
         a.count++;
         albums.set(a.key, a);
       }
-      return { key: it.key, type: it.type, path: it.path, size: it.size, time: it.time, day: it.day, taken: it.taken, album: it.album, caption, story: stories.has(it.key), postKey: it.post ? it.post.key : null };
+      return { key: it.key, type: it.type, path: it.path, size: it.size, time: it.time, day: it.day, taken: it.taken, album: it.album, caption, story: stories.has(it.key), postKey: it.post ? it.post.key : null, ...(it.sticker ? { sticker: true, postOnly: true } : {}) };
     });
     // Files in the media folders that no page mentions have no date anywhere: counted, left out.
     const used = new Set(media.map((m) => m.path).filter(Boolean));
     for (const [key, f] of index) {
-      if (/^(posts\/media|photos_and_videos)\//.test(key) && !/\.(html|json)$/.test(key) && !key.includes('/stickers_used/') && !used.has(f.path)) report.undated++;
+      if (/^(posts\/media|photos_and_videos)\//.test(key) && !/\.(html|json)$/.test(key) && !isSticker(key) && !used.has(f.path)) report.undated++;
     }
 
     return {

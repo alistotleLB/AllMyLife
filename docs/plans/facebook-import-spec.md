@@ -158,6 +158,7 @@ Facebook's class names change between exports, so they are hints only. The class
 | `status` | Things you wrote | Status updates: posts that are just your words | on | 2,151 |
 | `link` | Links you shared | Web links, with your comment | on | 1,000 |
 | `reshare` | Things you shared from other people | Their posts, photos, videos, events and "memories". The backup keeps only your comment, not the original | off | 251 |
+| `sticker` | Stickers | Posts that are only a sticker, such as one of your avatar (added in 2.8.2) | off | 0 |
 | `checkin` | Check-ins | Posts that only say where you were | off | 6 |
 | `app` | Apps, games and automatic posts | Quiz results, "added a book", posts made by other apps | off | 63 |
 | `review` | Recommendations and reviews | Places and Pages you recommended or reviewed | off | 90 |

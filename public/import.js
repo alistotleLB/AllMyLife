@@ -367,7 +367,9 @@
     }
     const inRange = (d) => typeof d === 'string' && !!d && (!range.a || d >= range.a) && (!range.b || d <= range.b);
     const want = wantedCats(o.categories, o.kind);
-    const kindOn = (m) => (m.type === 'video' ? o.videos : o.photos);
+    // A sticker comes only when stickers are asked for: without them, a post with words comes without its sticker.
+    const stickers = !want || want.has('sticker');
+    const kindOn = (m) => (!m.sticker || stickers) && (m.type === 'video' ? o.videos : o.photos);
     const media = Array.isArray(records && records.media) ? records.media : [];
     for (const m of media) if (m && typeof m.key === 'string') out.byKey.set(m.key, m);
     for (const p of Array.isArray(records && records.posts) ? records.posts : []) {
@@ -388,7 +390,7 @@
       // A picture of a post that comes in goes with its post (Facebook also keeps it in an album).
       const inPost = new Set(out.posts.flatMap((p) => p.media));
       for (const m of media) {
-        // postOnly: a picture that is only part of a post (Instagram's), never on the photos layer by itself.
+        // postOnly: a picture that is only part of a post (Instagram's, a Facebook sticker), never on the photos layer by itself.
         if (!m || m.postOnly || inPost.has(m.key) || !inRange(m.day) || !kindOn(m) || (m.story && !o.stories)) continue;
         const a = m.album || {};
         if (albums && a.kind !== 'none' && a.key && !albums.has(a.key)) continue; // items in no album always come

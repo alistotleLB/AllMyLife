@@ -97,6 +97,14 @@ const EXTRA_PAGE = `<html><head><title>Your posts</title></head><body><div><div 
   item('posted something via Facebook for Android.', [attach(deep('<div></div>')), text('Back online.')], 'Jun 13, 2019 9:00:00am', 'https://facebook.example.com/dyi/l/?l=x'),
   item('started a new job.', [attach(deep('<div></div>')), text('')], 'Jun 14, 2019 9:00:00am', 'javascript:alert(1)'),
 ].join('\n')}</div></div></body></html>`;
+// Stickers, as the December 2026 downloads write them: a post of its own, titled "shared a post.".
+const sticker = (n) => { const f = `${HOME}posts/media/stickers_used/52950937171${n}.webp`; return attach(deep(`<div><a target="_blank" href="${f}"><img src="${f}" /></a><div></div></div>`)); };
+const STICKER_PAGE = `<html><head><title>Your posts</title></head><body><div><div role="main">${[
+  item('shared a post.', [sticker(8973), text('')], 'Jun 01, 2019 9:00:00am'),
+  item('shared a post.', [sticker(8973), text('')], 'Jun 02, 2019 9:00:00am'),
+  item('shared a post.', [sticker(8974), text('Good night, everyone.')], 'Jun 03, 2019 9:00:00am'),
+  item('', [attach(`<div><div class="_a7nf"><div class="_a7ng"><div>${cell(1, 'Timeline photos', '')}</div></div></div></div>`), sticker(8975), text('At the lagoon.')], 'Jun 04, 2019 9:00:00am'),
+].join('\n')}</div></div></body></html>`;
 
 // ───────────────────────────────────────────── the page side
 // Installed once: keeps the fixture's files as Blobs and builds a plain Source (spec 2.1) from them.
@@ -171,7 +179,7 @@ async function check() {
 
     // ── the categories a screen lists
     const list = await b.ev('LLFacebook.CATEGORIES');
-    expect(list.map((c) => c.key).join() === 'photos,status,link,reshare,checkin,app,review,wall', `the categories are ${list.map((c) => c.key).join()}`);
+    expect(list.map((c) => c.key).join() === 'photos,status,link,reshare,sticker,checkin,app,review,wall', `the categories are ${list.map((c) => c.key).join()}`);
     expect(list.filter((c) => c.default).map((c) => c.key).join() === 'photos,status,link' && list.every((c) => c.label && c.hint), 'the categories’ defaults, labels or hints are wrong');
 
     // ── 1. the HTML backup
@@ -337,6 +345,16 @@ async function check() {
     // A title that says nothing, over an empty slot, is a status; a title over an empty slot with no words is nothing.
     expect(phoneStatus.cat === 'status' && lifeEvent.cat === 'empty', `titles over an empty slot sorted as ${phoneStatus.cat} and ${lifeEvent.cat}`);
     expect(bareLinks.cat === 'link' && viaFacebook.cat === 'status' && viaFacebook.title === 'posted something via Facebook for Android.' && appLink.cat === 'app' && memory.cat === 'reshare' && memory.by === 'title' && shareOnly.cat === 'empty', `other layouts sorted as ${x.posts.map((p) => p.cat).join()}`);
+
+    // ── stickers (2.8.2): a kind of their own, off by default, and never loose photos
+    const sk = (await read({ pages: { [POSTS_PAGE]: STICKER_PAGE } })).result;
+    const stuck = sk.media.filter((m) => m.sticker);
+    expect(sk.ok && sk.posts.map((p) => p.cat).join() === 'sticker,sticker,status,photos' && stuck.length === 3 && stuck.every((m) => m.postOnly), `stickers sorted as ${sk.posts.map((p) => p.cat).join()}, ${stuck.length} of them marked`);
+    const chosen = (opts) => b.ev(`(() => { const f = LLImport.filter(${JSON.stringify(sk)}, LLImport.options(${JSON.stringify(opts)})); return { posts: f.posts.map((p) => p.cat + ':' + p.media.length).join(), loose: f.media.filter((m) => m.sticker).length }; })()`);
+    const off = await chosen({});
+    const on = await chosen({ categories: ['photos', 'status', 'link', 'sticker'] });
+    const only = await chosen({ categories: ['sticker'] });
+    expect(off.posts === 'status:0,photos:1' && on.posts === 'sticker:1,sticker:1,status:1,photos:2' && only.posts === 'sticker:1,sticker:1' && !off.loose && !on.loose && !only.loose, `stickers off, on and alone: ${JSON.stringify([off, on, only])}`);
 
     // ── cases found in review (each once read wrongly)
     const STORIES = `${HOME}stories/archived_stories.html`;
