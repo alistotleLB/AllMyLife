@@ -2,6 +2,11 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. A fix-only release raises the last number, new features raise the middle one, and a big change, such as a new saved-file layout that older versions can't open, raises the first. 1.0.0 is the first Windows app published on GitHub.
 
+## 2.8.0 (18 December 2026)
+
+- Photos and videos for movies, series, songs and games: add your own to any of them, from its card or while you edit it, and see them all in Your photos.
+- General performance and stability improvements.
+
 ## 2.7.1 (18 December 2026)
 
 - What’s new: see everything that changed since the version you had, however many updates you skipped.

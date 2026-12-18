@@ -19,6 +19,7 @@ const { stub, TMDB_KEY } = require('./titles.cjs');
 
 const ROOT = path.join(__dirname, '..');
 const VERSION = require('../package.json').version;
+const MP4 = path.join(__dirname, 'fixtures', 'facebook-html', 'your_activity_across_facebook', 'posts', 'media', 'videos', '53400018_10150000000000201.mp4');
 function expect(cond, msg) {
   if (!cond) throw new Error(msg);
 }
@@ -201,6 +202,79 @@ async function app(api, shots) {
     await openCard(ev.id);
     expect(await b.ev(`document.querySelector('#popover .ev-card').classList.contains('item-card')`), 'after reopening the movie opened an ordinary memory card');
     await b.key('Escape');
+
+    // 9b. Photos and videos of your own (2.8.0): in the form, then from the card.
+    const VID = fs.readFileSync(MP4).toString('base64');
+    const give = (input, { photos = 0, video = false, from = 0 }) => b.ev(`(async () => {
+      const t = new DataTransfer();
+      for (let i = 0; i < ${photos}; i++) {
+        const c = document.createElement('canvas'); c.width = 640; c.height = 420;
+        const x = c.getContext('2d'); const g = x.createLinearGradient(0, 0, 640, 420);
+        const h = (${from} + i) * 67; g.addColorStop(0, 'hsl(' + h + ' 55% 62%)'); g.addColorStop(1, 'hsl(' + (h + 50) + ' 50% 28%)');
+        x.fillStyle = g; x.fillRect(0, 0, 640, 420);
+        const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.8));
+        t.items.add(new File([blob], 'night ' + (${from} + i) + '.jpg', { type: 'image/jpeg' }));
+      }
+      if (${video}) t.items.add(new File([Uint8Array.from(atob('${VID}'), (c) => c.charCodeAt(0))], 'lobby.mp4', { type: 'video/mp4' }));
+      const i = document.querySelector('${input}'); i.files = t.files; i.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
+    const own = (x) => x.events.find((e) => e.id === ev.id) || {};
+    await openCard(ev.id);
+    expect(await b.ev(`!!document.querySelector('#popover [data-pics-add]') && !document.querySelector('#popover .item-pics')`), 'a movie card with no photos has no way to add them, or shows an empty row');
+    await b.click('#popover [data-edit]');
+    await b.waitFor(`document.querySelector('#popover form.item-form [data-photos] [data-add]')`, 3000).catch(() => { throw new Error('the movie form has no place for photos and videos'); });
+    await give('#popover [data-file]', { photos: 2 });
+    d = await waitSaved((x) => (own(x).photos || []).length === 2, 'two photos on the movie');
+    expect(own(d).cover === null && own(d).photos.every((p) => fs.existsSync(path.join(dir, 'photos', p.file)) && fs.existsSync(path.join(dir, 'photos', p.thumb))), `the movie's photos saved as ${JSON.stringify(own(d))}`);
+    expect(await b.ev(`!document.querySelector('#popover .ph.is-cover') && /shows the poster/.test(document.querySelector('[data-photo-hint]').textContent)`), 'a movie with a poster has a starred photo before you star one');
+    if (shots) await b.shot(path.join(shots, 'items-5-form-photos.png'));
+    const mark = () => b.ev(`(document.querySelector('#lanes [data-ev="${ev.id}"] image') || { getAttribute: () => '' }).getAttribute('href')`);
+    const second = own(d).photos[1];
+    const star = `#popover .ph[data-id="${second.id}"] [data-cover]`;
+    expect(/^https:/.test(await mark()), `with photos of your own the movie's mark shows ${await mark()}, not its poster`);
+    await b.ev(`(document.querySelector('${star}').click(), 1)`);
+    await waitSaved((x) => own(x).cover === second.id, 'the starred photo');
+    await sleep(150);
+    expect((await mark()) === `photos/${second.thumb}`, `with a starred photo the mark shows ${await mark()}`);
+    await b.ev(`(document.querySelector('${star}').click(), 1)`);
+    await waitSaved((x) => own(x).cover === null, 'the star taken off');
+    await sleep(150);
+    expect(/^https:/.test(await mark()), 'with the star taken off the mark did not go back to the poster');
+    await b.click('.item-form button[type="submit"]');
+    await b.waitFor(`document.querySelector('#popover').hidden`, 3000);
+
+    // From the card: three more photos and a video, one Undo step; the viewer plays the video.
+    await openCard(ev.id);
+    await give('#popover [data-pics-file]', { photos: 3, video: true, from: 2 });
+    d = await waitSaved((x) => (own(x).photos || []).length === 5 && (own(x).videos || []).length === 1, 'photos and a video added from the card', 15000);
+    await b.waitFor(`document.querySelector('#popover .item-pics .peek-plus')`, 3000).catch(() => { throw new Error('the card did not show its new photos'); });
+    let pc = await b.ev(`(() => { const c = document.querySelector('#popover .ev-card'); return { up: c.querySelectorAll('.item-pics .peek-thumb').length, plus: c.querySelector('.peek-plus').textContent, all: c.querySelectorAll('.card-body .card-photos button').length, still: !!c.querySelector('.card-body .peek-vid img'), more: !c.querySelector('.item-more').hidden, arrow: c.querySelector('[data-card-more]').hidden, fits: c.querySelector('.card-hero').offsetHeight <= c.querySelector('.card-stage').clientHeight + 1 }; })()`);
+    expect(pc.up === 4 && pc.plus === '+3' && pc.all === 6 && pc.still && pc.more && pc.arrow && pc.fits, `the card's photos read ${JSON.stringify(pc)}`);
+    expect((await b.ev('__allmylifeUndo.labels()')).slice(-1)[0] === 'Add 3 photos and 1 video to “Paddington 2”', `adding from the card made the step ${JSON.stringify((await b.ev('__allmylifeUndo.labels()')).slice(-1))}`);
+    if (shots) await b.shot(path.join(shots, 'items-6-card-photos.png'));
+    await b.ev(`(document.querySelector('#popover .card-body .peek-vid').click(), 1)`);
+    expect(await b.ev(`!document.querySelector('#lightbox').hidden && !document.querySelector('#lbVid').hidden && /6 of 6/.test(document.querySelector('#lbCap').textContent)`), 'the video did not open in the viewer');
+    await b.key('Escape');
+    expect(await b.ev(`document.querySelector('#lightbox').hidden && !document.querySelector('#popover').hidden`), 'Esc in the viewer closed the card too, or not the viewer');
+    await b.key('Escape');
+
+    // Closing the form during an upload: the photo still arrives, and what you typed since stays.
+    await openCard(ev.id);
+    await b.click('#popover [data-edit]');
+    await b.waitFor(`document.querySelector('#popover form.item-form [data-file]')`, 3000);
+    await b.ev(`(() => { const f = window.fetch; window.fetch = (u, o) => (o && o.method === 'PUT' && /photos/.test(String(u)) ? new Promise((r) => setTimeout(r, 700)).then(() => f(u, o)) : f(u, o)); window.__oldFetch = f; return 1; })()`);
+    await give('#popover [data-file]', { photos: 1, from: 6 });
+    await b.key('Escape');
+    expect(await b.ev(`document.querySelector('#popover').hidden`), 'the form did not close during an upload');
+    await waitSaved((x) => (own(x).photos || []).length === 6 && own(x).notes === 'Saw it twice with Dad.', 'the photo that arrived after the form closed', 10000);
+    await b.ev('(window.fetch = window.__oldFetch, 1)');
+    await b.key('z', { ctrl: true });
+    await waitSaved((x) => (own(x).photos || []).length === 5, 'Undo of the late photo');
+
+    // Your photos shows them, under the movie's name.
+    const pho = await b.ev(`(() => { document.querySelector('#photosBtn').click(); return [...document.querySelectorAll('#phoPanel [data-pho-open]')].filter((x) => /^Paddington 2, /.test(x.getAttribute('aria-label'))).length; })()`);
+    expect(pho === 6, `Your photos shows ${pho} of the movie's 6 pictures`);
+    if (shots) { await sleep(400); await b.shot(path.join(shots, 'items-7-your-photos.png')); }
+    await b.ev(`(document.querySelector('#photosBtn').click(), 1)`);
 
     // 10. No date: a movie kept in Your library only, not on the timeline or under Unplaced.
     await b.click('#addBtn');
