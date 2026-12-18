@@ -73,6 +73,9 @@ It was made by a TV producer who spends his days on edit timelines and wanted on
 
 <table>
   <tr>
+    <td colspan="2"><img src="docs/img/08-your-photos.png" alt="Your photos beside the timeline: every photo by year and month, with a line on the timeline marking when they were taken"><br><sub><b>Your photos.</b> Every photo and video in your memories, right beside your timeline.</sub></td>
+  </tr>
+  <tr>
     <td width="50%"><img src="docs/img/02-memory-card.png" alt="A memory card for Grandma's 80th, with people, place, a note and a linked memory"><br><sub><b>Every memory tells its story.</b> People, place, notes, photos and linked memories.</sub></td>
     <td width="50%"><img src="docs/img/03-your-map.png" alt="Your map: Lisbon picked on the world map, with its 20 memories as cards under a line of years"><br><sub><b>Your map.</b> Every place your life has been, and what happened there.</sub></td>
   </tr>
@@ -119,7 +122,7 @@ The full list of everything you can do, with shortcuts, is in the **[user guide]
 
 **Is it really free?** Yes. It's open source under the MIT license.
 
-**Do I need an account or the internet?** Neither. Everything works offline, the world map included. Only looking up a song needs the internet.
+**Do I need an account or the internet?** Neither. Everything works offline, the world map included. Only looking up a song, movie, series or game needs the internet.
 
 **How do I move to a new computer?** Choose **Settings → Back up now** for one `.zip` file, then **Settings → Restore from backup…** on the new computer.
 

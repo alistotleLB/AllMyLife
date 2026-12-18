@@ -38,6 +38,13 @@ async function main() {
   PORT = await freePort();
   DEBUG_PORT = await freePort();
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'allmylife-shots-'));
+  // Made-up photos for the demo life (demo/photos; index.json says which memory each belongs to).
+  const PICS = path.join(ROOT, 'demo', 'photos');
+  const pics = JSON.parse(fs.readFileSync(path.join(PICS, 'index.json'), 'utf8'));
+  const demo = JSON.parse(fs.readFileSync(path.join(ROOT, 'demo', 'demo-timeline.json'), 'utf8'));
+  for (const e of demo.events) if (pics[e.id]) { e.photos = [{ id: `ph_${e.id}`, ...pics[e.id] }]; e.cover = `ph_${e.id}`; }
+  fs.mkdirSync(path.join(dataDir, 'photos'), { recursive: true });
+  for (const f of fs.readdirSync(PICS)) if (f.endsWith('.jpg')) fs.copyFileSync(path.join(PICS, f), path.join(dataDir, 'photos', f));
   const server = guard(spawn(process.execPath, [path.join(ROOT, 'server.js')], {
     // The made-up Facebook backup (Maya Okafor) is the import source for the day sheet screens.
     env: { ...process.env, ALLMYLIFE_PORT: String(PORT), ALLMYLIFE_DATA_DIR: dataDir, ALLMYLIFE_IMPORT_DIR: path.join(ROOT, 'tests', 'fixtures', 'facebook-html') },
@@ -86,7 +93,7 @@ async function main() {
       await fetch(`http://127.0.0.1:${PORT}/api/data`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Host: `localhost:${PORT}`, 'x-allmylife-force': '1' },
-        body: fs.readFileSync(path.join(ROOT, 'demo', 'demo-timeline.json')),
+        body: JSON.stringify(demo),
       });
       await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: shot.dark ? 'dark' : 'light' }] });
       await cdp('Emulation.setDeviceMetricsOverride', { width: shot.small ? 1100 : W, height: shot.small ? 700 : H, deviceScaleFactor: 1, mobile: false });

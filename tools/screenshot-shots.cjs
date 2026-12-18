@@ -94,6 +94,17 @@ module.exports = [
     await t.ev(`[...document.querySelectorAll('#pplPanel [data-pp-open]')].find((x) => x.textContent.includes('Chidinma')).click(), 1`);
     await t.sleep(900);
   } },
+  { name: '08-your-photos', steps: async (t) => {
+    // Fuller months: the Cape Town wedding and the Lisbon spring get a few of the other photos.
+    await t.ev(`(__allmylifeUndo.change((d) => {
+      const e = (id) => d.events.find((x) => x.id === id);
+      const give = (to, from) => from.forEach((id) => { e(to).photos.push(...e(id).photos); e(id).photos = []; e(id).cover = null; });
+      give('e75', ['e14', 'e74']); give('e45', ['e65', 'e53']);
+    }), 1)`);
+    await t.key('f');
+    await t.click('#photosBtn', { wait: 1200 });
+    await t.ev('document.activeElement.blur(), 1');
+  } },
   // Check-only screens (taken with --out, never in the README).
   { name: '11-country-card', check: true, dark: true, steps: async (t) => { await t.key('f'); await t.ev(`(() => { const el = [...document.querySelectorAll('#lanes [data-ev]')].find((g) => /^United Kingdom/.test(g.getAttribute('aria-label') || '')); el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); return 1; })()`); await t.sleep(700); } },
   { name: '12-help-menu', check: true, steps: async (t) => { await t.click('#menuBtn'); await t.click('#menu [data-sub]'); } },

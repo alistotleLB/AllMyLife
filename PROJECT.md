@@ -1,10 +1,11 @@
 # AllMyLife (called LifeLine up to 1.15.0): where things stand
 
-*Updated 18 December 2026 (everything since 2.1.0 gathered as one release, 2.8.0; not published)*
+*Updated 18 December 2026 (2.8.0 released)*
 
 ## Now
 
-- **One release, 2.8.0, for everything since 2.1.0 (Ali, 18 Dec 2026).** Users get one version and one What's new list, not several version jumps. 2.1.1, 2.2.0 to 2.7.0 and 2.7.1 were internal numbers that were never published: code comments, ARCHITECTURE and the entries below still use them, but `CHANGELOG.md` has a single 2.8.0 section (the server check holds it to that). What's new still lists every *published* version since the one you had. On main; pushing and publishing wait for Ali's yes.
+- **2.8.0 RELEASED 18 Dec 2026** (https://github.com/alistotleLB/AllMyLife/releases/tag/v2.8.0). All 50 checks passed on a clean copy, and the built app passed the desktop check. **Not checked:** an installed 2.1.0 taking the update; the first real read of What's new from GitHub is the update after this one. The homepage has new screenshots with AI-made sample photos (`demo/photos/`).
+- **One release, 2.8.0, for everything since 2.1.0 (Ali, 18 Dec 2026).** Users get one version and one What's new list, not several version jumps. 2.1.1, 2.2.0 to 2.7.0 and 2.7.1 were internal numbers that were never published: code comments, ARCHITECTURE and the entries below still use them, but `CHANGELOG.md` has a single 2.8.0 section (the server check holds it to that). What's new still lists every *published* version since the one you had.
 
 - **Photos and videos on movies, series, songs and games, 18 Dec 2026 (Ali's request; built on branch `item-photos`, part of 2.8.0).** The short form has the memory form's "Photos and videos" field, the card has a photo button beside its × and a row of small pictures, and Your photos shows them (they can also be added to from there). No change to the saved file. Choices made: the poster stays the timeline picture until you star a photo (★ again goes back); dropping a day's photos on the timeline offers to add them to a movie or game only when they go to its own layer. Details in ARCHITECTURE, "Movies, series, songs and games on their own". Looked at in light, dark and a small window, with long text and with no poster. The card, form and Your photos were looked at in the desktop app on 18 Dec. **Not looked at:** a real TMDB poster (a stand-in picture was used).
 

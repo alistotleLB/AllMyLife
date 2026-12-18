@@ -18,7 +18,7 @@ npx electron-builder --win nsis --publish never -c.extraMetadata.name=allmylife-
 powershell -File tools/installer-check.ps1 -Installer release-test/AllMyLife-InstallTest.exe -Out <folder>
 ```
 
-How it fits together is in [ARCHITECTURE.md](ARCHITECTURE.md). The README screenshots come from a made-up life (`demo/demo-timeline.json`): run `node tools/screenshots.cjs` to retake them with headless Edge.
+How it fits together is in [ARCHITECTURE.md](ARCHITECTURE.md). The README screenshots come from a made-up life (`demo/demo-timeline.json`, with AI-made sample photos in `demo/photos/`): run `node tools/screenshots.cjs` to retake them with headless Edge.
 
 ## Files
 
