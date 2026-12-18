@@ -53,10 +53,11 @@ It was made by a TV producer who spends his days on edit timelines and wanted on
 ## What you can do
 
 - **See your life in layers.** Home, Countries, Education, Work, Relationships, Travel, or any layer you invent, each on its own track and lined up in time.
-- **Keep the details.** A memory can be a moment or a stretch of years, with photos, people, places, tags, notes and links. A year on its own is enough.
+- **Keep the details.** A memory can be a moment or a stretch of years, with photos, videos, people, places, tags, notes and links. A year on its own is enough.
 - **Name your chapters.** "Childhood in Lagos", "The London years". Click a chapter to zoom straight to it.
 - **Zoom from a lifetime to a single day.** Scroll, drag, or type `2011`, `age 15` or `June 2011` in the search box.
-- **Follow the people.** Click a person and everything you shared lights up.
+- **Keep your people close.** Give someone a profile with their picture, how you met and how to reach them. Open it to see your story together, while everything you shared lights up on the timeline.
+- **See all your photos in one place.** Your photos gathers every photo and video by year and month. Search it for things like "Mum 2025", or pick a few to make a new memory.
 - **See where life took you.** Your map pins every place you've added, from home towns to weekend trips. Pick one to see its memories along the years you were there.
 - **Feel the scale of it.** Life in numbers shows your life in weeks, where the time went, and your busiest years.
 - **Take a picture of your whole life.** Snapshot makes one image you can print, frame or send to someone.
@@ -80,7 +81,8 @@ It was made by a TV producer who spends his days on edit timelines and wanted on
     <td width="50%"><img src="docs/img/05-snapshot.png" alt="Snapshot of your life: the whole timeline as one image"><br><sub><b>Snapshot.</b> Your whole life as one picture, ready to download or copy.</sub></td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/img/06-dark-mode.png" alt="The timeline in dark mode"><br><sub><b>Dark mode.</b> It follows your Windows setting.</sub></td>
+    <td width="50%"><img src="docs/img/07-people.png" alt="Chidinma's profile beside the timeline: how they met, how to reach her, and every memory they share"><br><sub><b>Your people.</b> How you met, and your whole story together.</sub></td>
+    <td width="50%"><img src="docs/img/06-dark-mode.png" alt="The timeline in dark mode"><br><sub><b>Dark mode.</b> It follows your Windows setting.</sub></td>
   </tr>
 </table>
 
@@ -110,7 +112,7 @@ The full list of everything you can do, with shortcuts, is in the **[user guide]
 ## Your memories are yours
 
 - **Nothing leaves your computer.** No account, no cloud and no tracking. AllMyLife only goes online to check for a new version, and when you look something up: for a song, only the words you type go to Apple, and the song's name, artist and length to MusicBrainz; for a movie, series or game, only the words you type go to TMDB or RAWG, with your own free key.
-- **Plain files you own, where you want them.** Your timeline is one JSON file with your photos in a folder next to it. **⋯ → Settings** shows where, and **Change folder…** moves everything to a folder you choose, such as OneDrive or a USB drive.
+- **Plain files you own, where you want them.** Your timeline is one JSON file with your photos in a folder next to it. **⋯ → Settings → Keeping your memories safe** shows where, and **Move to another folder…** moves everything to a folder you choose, such as OneDrive or a USB drive.
 - **Backups built in.** A copy is kept for each of the last 30 days you used AllMyLife. **Settings → Back up now** makes one `.zip` with all your memories and photos.
 
 ## FAQ

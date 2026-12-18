@@ -86,6 +86,14 @@ module.exports = [
   { name: '04-life-in-numbers', steps: async (t) => menu(t, 'stats') },
   { name: '05-snapshot', steps: async (t) => t.click('#snapBtn', { wait: 1800 }) },
   { name: '06-dark-mode', dark: true, steps: async (t) => t.key('f') },
+  // Chidinma's profile: made-up details, as in the rest of the demo life.
+  { name: '07-people', steps: async (t) => {
+    await t.ev(`(__allmylifeUndo.change((d) => { Object.assign(d.people.find((p) => p.name === 'Chidinma'), { rel: 'friend', met: '2001-09', cc: 'NG', country: 'Nigeria', how: 'First week at Queen’s College Ibadan. We were put at the same desk and argued about jollof for a whole term.', phone: '+234 803 555 0142', email: 'chidinma@example.com', notes: 'Birthday 14 March. Prefers voice notes to texts.' }); }), 1)`);
+    await t.key('f');
+    await t.click('#peopleBtn', { wait: 700 });
+    await t.ev(`[...document.querySelectorAll('#pplPanel [data-pp-open]')].find((x) => x.textContent.includes('Chidinma')).click(), 1`);
+    await t.sleep(900);
+  } },
   // Check-only screens (taken with --out, never in the README).
   { name: '11-country-card', check: true, dark: true, steps: async (t) => { await t.key('f'); await t.ev(`(() => { const el = [...document.querySelectorAll('#lanes [data-ev]')].find((g) => /^United Kingdom/.test(g.getAttribute('aria-label') || '')); el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); return 1; })()`); await t.sleep(700); } },
   { name: '12-help-menu', check: true, steps: async (t) => { await t.click('#menuBtn'); await t.click('#menu [data-sub]'); } },
