@@ -5,7 +5,7 @@
  * then shows it in a window. Memories live in %APPDATA%\AllMyLife\data, or in the folder
  * the user chose in Settings (electron/storage.cjs).
  */
-const { app, BrowserWindow, Menu, shell, ipcMain, screen, dialog, nativeTheme } = require('electron');
+const { app, BrowserWindow, Menu, shell, ipcMain, screen, dialog, nativeTheme, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const quiet = require('./quiet.cjs');
@@ -860,13 +860,14 @@ function setUpUpdates() {
   });
   autoUpdater.on('update-available', (info) => {
     checkedAt = Date.now();
-    const found = { version: info.version, changes: changesFromNotes(info.releaseNotes, info.version) };
+    const found = { version: info.version, changes: knownChanges(info) };
+    readAllChanges(info.version);
     if (autoUpdater.autoDownload) setUpdate({ ...found, status: 'downloading', percent: 0 });
     else setUpdate({ ...found, status: 'available' });
   });
   autoUpdater.on('download-progress', (p) => setUpdate({ ...update, status: 'downloading', percent: Math.round(p.percent || 0) }));
   autoUpdater.on('update-downloaded', (info) => {
-    const changes = changesFromNotes(info.releaseNotes, info.version);
+    const changes = knownChanges(info);
     setUpdate({ status: 'ready', version: info.version, changes: changes.length ? changes : update.changes || [] });
     if (installWhenReady) restartToUpdate();
   });
@@ -880,7 +881,24 @@ function setUpUpdates() {
   setInterval(checkForUpdates, 6 * 60 * 60 * 1000); // and every 6 hours while open
 }
 
-// Every version since this one, newest first: [{ version, items }].
+// Every version since this one, whatever was released or skipped in between: from the new version's own
+// CHANGELOG.md on GitHub. The release notes alone miss versions that never had a release of their own,
+// and GitHub's feed lists only the last 10 releases; they are what shows until it's read, or offline.
+let allChanges = null; // { version, changes }, once read
+const knownChanges = (info) => (allChanges && allChanges.version === info.version ? allChanges.changes : changesFromNotes(info.releaseNotes, info.version));
+async function readAllChanges(version) {
+  if (!/^\d+\.\d+\.\d+$/.test(version) || (allChanges && allChanges.version === version)) return;
+  try {
+    const r = await net.fetch(`https://raw.githubusercontent.com/alistotleLB/AllMyLife/v${version}/CHANGELOG.md`, { signal: AbortSignal.timeout(15000) });
+    if (!r.ok) return;
+    const changes = server.changesSince(await r.text(), app.getVersion(), version);
+    if (!changes.length) return;
+    allChanges = { version, changes };
+    if (update.version === version) setUpdate({ ...update, changes });
+  } catch {}
+}
+
+// The same from the release notes, newest first: [{ version, items }].
 // With fullChangelog, electron-updater gives [{ version, note }]; otherwise one note for the newest.
 function changesFromNotes(notes, version) {
   if (Array.isArray(notes)) return notes.map((n) => ({ version: String(n.version || ''), items: whatsNewFromNotes(n.note) })).filter((c) => c.version);
@@ -1064,7 +1082,7 @@ function runSelfTest(port) {
         fs.writeFileSync(path.join(process.env.ALLMYLIFE_TEST_SHOTS, `${name}.png`), (await win.webContents.capturePage()).toPNG());
       };
       await shot('whats-new-after-update');
-      report.checks.whatsNewOnStart = await js(`(() => { const h = document.querySelector('#modal:not([hidden]) h2'); const t = h ? h.textContent : ''; const c = document.querySelector('#modal [data-close]'); if (c) c.click(); return t; })()`);
+      report.checks.whatsNewOnStart = await js(`(() => { const h = document.querySelector('#modal:not([hidden]) h2'); const t = h ? document.querySelector('#modal').innerText : ''; const c = document.querySelector('#modal [data-close]'); if (c) c.click(); return t; })()`);
       // The window turns opaque once it has been sent behind the others (a PowerShell step, ~1-2 s).
       for (let i = 0; i < 100 && quiet.QUIET && win.getOpacity() !== 1; i++) await new Promise((r) => setTimeout(r, 100));
       report.checks.quiet = { quietMode: quiet.QUIET, focusable: win.isFocusable(), opacity: win.getOpacity(), focused: win.isFocused() };
@@ -1093,6 +1111,7 @@ function runSelfTest(port) {
           fs.writeFileSync(path.join(shots, `about-${state.status}.png`), img.toPNG());
         }
       }
+      report.checks.whatsNewFromAbout = await js(`(async () => { document.querySelector('#modal [data-whatsnew]').click(); await new Promise(r => setTimeout(r, 500)); return document.querySelector('#modal').innerText; })()`);
       // "Update available" beside ⋯ opens every change since this version, newest first.
       const notes = [
         { version: '9.9.9', note: '<h2>What&#39;s new</h2><ul><li><strong>Test item:</strong> it works</li></ul><h2>Download</h2><ul><li>not this</li></ul>' },

@@ -901,25 +901,34 @@ async function saveBackup(file) {
   }
 }
 
-// GET /api/whats-new?v=1.2.0 -> { version, items } from that version's CHANGELOG.md section
-// (the current version when v is missing). Items are the "- Name: what it does" lines.
+// What changed after version `since`, up to and including `upTo`, newest first: [{ version, items }],
+// from the text of CHANGELOG.md ("## 1.2.0 (date)" headings, "- Name: what it does" lines). Without a
+// `since`, only upTo's own section. The desktop app reads a newer version's CHANGELOG.md with it too.
+const VERSION_OK = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
+function changesSince(text, since, upTo) {
+  const num = (v) => v.split('.').reduce((n, x) => n * 10000 + Number(x), 0);
+  if (!VERSION_OK.test(upTo)) return [];
+  const from = VERSION_OK.test(since || '') ? num(since) : null;
+  const all = [];
+  for (const l of String(text).split(/\r?\n/)) {
+    const h = l.match(/^## (\d{1,4}\.\d{1,4}\.\d{1,4})(?:\s|$)/);
+    if (h) all.push({ version: h[1], items: [] });
+    else if (l.startsWith('## ')) all.push({ version: '', items: [] });
+    else if (l.startsWith('- ') && all.length) all[all.length - 1].items.push(l.slice(2).trim());
+  }
+  return all
+    .filter((c) => c.version && c.items.length && (from === null ? c.version === upTo : num(c.version) > from && num(c.version) <= num(upTo)))
+    .sort((a, b) => num(b.version) - num(a.version));
+}
+// GET /api/whats-new?since=1.2.0 -> { version, changes }: every version after 1.2.0 up to this one;
+// only this version's without since.
 async function handleWhatsNew(req, res, query) {
   if (!fromThisMachine(req)) return send(res, 403, 'Forbidden');
-  const version = query.get('v') || VERSION;
-  let items = [];
+  let changes = [];
   try {
-    const text = await fsp.readFile(path.join(__dirname, 'CHANGELOG.md'), 'utf8');
-    const lines = text.split(/\r?\n/);
-    const start = lines.findIndex((l) => l.startsWith(`## ${version} `) || l.trim() === `## ${version}`);
-    if (start >= 0) {
-      for (const l of lines.slice(start + 1)) {
-        if (l.startsWith('## ')) break;
-        if (l.startsWith('- ')) items.push(l.slice(2).trim());
-      }
-    }
+    changes = changesSince(await fsp.readFile(path.join(__dirname, 'CHANGELOG.md'), 'utf8'), query.get('since'), VERSION);
   } catch {}
-  items = items.slice(0, 6);
-  send(res, 200, JSON.stringify({ version, items }), MIME['.json']);
+  send(res, 200, JSON.stringify({ version: VERSION, changes }), MIME['.json']);
 }
 
 // Opens a regular file for reading: { fh, size }, or null when it is missing or not a file.
@@ -1841,7 +1850,7 @@ async function whenIdle(ms = 5000) {
   }
 }
 
-module.exports = { start, whenIdle, freeze, saveBackup, offerFile, tidyPhotos, setSongCountry, DATA_DIR };
+module.exports = { changesSince, start, whenIdle, freeze, saveBackup, offerFile, tidyPhotos, setSongCountry, DATA_DIR };
 
 if (require.main === module) runFromCommandLine();
 

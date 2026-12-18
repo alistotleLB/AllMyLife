@@ -1402,9 +1402,10 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .btn.update-btn { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 .btn.update-btn:hover { background: var(--accent-soft); filter: brightness(1.06); }
 .update-since { margin: -4px 0 12px; font-size: 14px; color: var(--muted); }
-.update-changes { max-height: min(52vh, 420px); overflow: auto; max-width: 480px; }
+.update-changes { max-height: min(52vh, 420px); overflow: auto; max-width: 480px; padding-right: 14px; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--muted) 45%, transparent) transparent; }
 .update-changes .whatsnew-list:last-child { margin-bottom: 8px; }
 .update-ver { margin: 4px 0 6px; font-size: 14px; font-weight: 700; }
+.update-general { margin: 0 0 8px; font-size: 14px; color: var(--muted); }
 .update-note { margin: 6px 0 0; font-size: 12px; color: var(--faint); }
 .update-row.update-row-left { justify-content: flex-start; margin: 6px 0 0; font-size: 13px; }
 .update-auto { align-items: flex-start; margin: 10px 0 0; color: var(--text); }
@@ -2937,6 +2938,13 @@ body.scrubbing, body.scrubbing * { cursor: col-resize !important; user-select: n
 .item-syn.is-notes { font-style: italic; }
 .item-card .item-syn-more { margin-top: 8px; padding-left: 0; color: var(--accent); }
 .item-syn-more[hidden], .item-card [data-full-syn][hidden] { display: none; }
+/* Your photos and videos: a row under the text, with "More ›" at its end; all of them below when there are over 4. */
+.item-pics { margin-top: 12px; }
+.item-pics .peek-thumbs { flex: 0 1 auto; flex-wrap: wrap; min-width: 0; }
+.item-pics .item-more { color: var(--accent); }
+.card-photos .peek-vid { cursor: pointer; }
+.hero-btn .spin { margin: 0; }
+.hero-btn:disabled { cursor: default; }
 .item-facts { display: flex; flex-wrap: wrap; gap: 0 7px; margin: 8px 0 0; font-size: 15px; font-weight: 600; color: rgba(241, 238, 233, 0.92); text-shadow: 0 1px 8px rgba(0, 0, 0, 0.55); }
 .item-facts .dot { opacity: 0.6; }
 @media (max-width: 500px) {

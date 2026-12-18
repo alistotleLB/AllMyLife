@@ -160,7 +160,15 @@ async function server() {
     expect((await request(port, 'GET', '/')).status === 200, 'home page not served');
     expect(JSON.parse((await request(port, 'GET', '/api/version')).body).version === VERSION, 'wrong version');
     const wn = JSON.parse((await request(port, 'GET', '/api/whats-new')).body);
-    expect(wn.version === VERSION && wn.items.length >= 1 && wn.items.length <= 6, `What's new for ${VERSION} missing in CHANGELOG.md: ${JSON.stringify(wn)}`);
+    expect(wn.version === VERSION && wn.changes.length === 1 && wn.changes[0].version === VERSION && wn.changes[0].items.length >= 1 && wn.changes[0].items.length <= 6, `What's new for ${VERSION} missing in CHANGELOG.md: ${JSON.stringify(wn)}`);
+    // Since an older version: every version after it, none left out, newest first.
+    const headings = [...fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8').matchAll(/^## (\S+)/gm)].map((m) => m[1]);
+    const since = JSON.parse((await request(port, 'GET', '/api/whats-new?since=2.1.0')).body).changes.map((c) => c.version);
+    expect(since.join() === headings.slice(0, headings.indexOf('2.1.0')).join() && since.includes('2.2.0'), `What's new since 2.1.0 lists ${since.join()}`);
+    expect(JSON.parse((await request(port, 'GET', `/api/whats-new?since=${VERSION}`)).body).changes.length === 0, `What's new since ${VERSION} should be empty`);
+    const { changesSince } = require('../server.js');
+    const log = '# x\n- no\n## 1.10.0 (a)\n- A: a\n## 1.9.0\n- B: b\n- C: c\n## Notes\n- no\n## 1.2.0 (b)\n- D: d\n';
+    expect(JSON.stringify(changesSince(log, '1.2.0', '1.10.0')) === JSON.stringify([{ version: '1.10.0', items: ['A: a'] }, { version: '1.9.0', items: ['B: b', 'C: c'] }]) && changesSince(log, '1.2.0', '1.9.0').length === 1 && changesSince(log, '<b>', '1.9.0')[0].version === '1.9.0' && !changesSince(log, '', 'x').length, 'changesSince mixed up the versions');
     expect((await request(port, 'GET', '/api/data')).status === 204, 'new data folder should be empty');
     const t1 = { updatedAt: 'a', layers: [], events: [] };
     expect((await request(port, 'PUT', '/api/data', { body: JSON.stringify(t1), headers: { ...json, 'x-allmylife-base': '' } })).status === 200, 'first save failed');
@@ -648,7 +656,10 @@ async function desktop() {
   expect(c.page.safeClose, 'save-before-close step missing');
   expect(c.page.updateState && c.page.updateState.status === 'dev', `update state: ${JSON.stringify(c.page.updateState)}`);
   expect(c.page.updateRowInAbout, 'About shows no update row');
-  expect(c.whatsNewOnStart === `What’s new in AllMyLife ${VERSION}`, `What's new after updating: "${c.whatsNewOnStart}"`);
+  // Everything since 1.0.0, which this timeline was last opened in, version by version; About opens the same again.
+  const wnText = c.whatsNewOnStart || '';
+  expect(wnText.startsWith(`What’s new in AllMyLife ${VERSION}`) && /Everything that’s changed since 1\.0\.0:/.test(wnText) && [VERSION, '2.2.0', '1.15.0', '1.2.0'].every((v) => wnText.includes(`AllMyLife ${v}\n`)) && !/AllMyLife 1\.0\.0\n/.test(wnText) && wnText.split('General performance and stability improvements.').length === 2, `What's new after updating: "${wnText}"`);
+  expect(c.whatsNewFromAbout === wnText, `What's new from About: "${c.whatsNewFromAbout}"`);
   const d = c.updateDialog || '';
   expect(/AllMyLife 9\.9\.9 is available/.test(d) && d.includes(`You have ${VERSION}`) && /AllMyLife 9\.9\.9\s+Test item: it works/.test(d) && /AllMyLife 9\.8\.0\s+Older item: also listed/.test(d) && !/not this/.test(d) && /Update later/.test(d) && /Update now/.test(d), `Update dialog: "${d}"`);
   expect(/Downloading in the background… 60%/.test(c.updateDialogDownloading || ''), `Update dialog while downloading: "${c.updateDialogDownloading}"`);

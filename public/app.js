@@ -200,7 +200,8 @@
       return url;
     }
   }
-  const coverOf = (ev) => (ev.photos && ev.photos.length && !ev.noCover ? ev.photos.find((p) => p.id === ev.cover) || ev.photos[0] : null);
+  // A movie, series, song or game on its own keeps its poster (soloCover) until you star one of its photos.
+  const coverOf = (ev) => (ev.photos && ev.photos.length && !ev.noCover ? ev.photos.find((p) => p.id === ev.cover) || (ev.solo ? null : ev.photos[0]) : null);
   // No photo but a video: its still stands in as the timeline thumbnail (2.4.0).
   const videoStill = (ev) => {
     const v = !ev.noCover && !(ev.photos && ev.photos.length) && (ev.videos || []).find((x) => x.poster);
@@ -581,7 +582,7 @@
   // opening and saving a file never loses them. Known fields are always checked, never copied raw.
   const KNOWN = {
     top: ['app', 'version', 'settings', 'layers', 'colors', 'chapters', 'people', 'events', 'songs', 'titles', 'removedImports', 'createdAt', 'updatedAt', 'profiles'],
-    settings: ['name', 'birth', 'theme', 'startYear', 'endYear', 'tourDone', 'seenVersion', 'socialLayers', 'photoPosts', 'oneLayer'],
+    settings: ['name', 'birth', 'theme', 'startYear', 'endYear', 'tourDone', 'seenVersion', 'updatedFrom', 'socialLayers', 'photoPosts', 'oneLayer'],
     event: ['id', 'layerId', 'title', 'start', 'end', 'ongoing', 'approx', 'locked', 'colorId', 'hex', 'notes', 'photos', 'cover', 'noCover', 'links', 'people', 'tags', 'related', 'place', 'createdAt', 'updatedAt', 'source', 'posts', 'videos', 'songs', 'degree', 'titles', 'solo', 'rating'],
     song: ['id', 'title', 'versionTitle', 'artist', 'album', 'year', 'length', 'kind', 'ids', 'cover', 'link', 'byHand', 'idsChecked'],
     person: ['id', 'name', 'photo', 'cover', 'rel', 'met', 'cc', 'country', 'how', 'phone', 'email', 'notes'],
@@ -624,6 +625,8 @@
     if (typeof st.tourDone === 'boolean') out.settings.tourDone = st.tourDone;
     // The last version whose What's new was shown (or skipped on a fresh start).
     if (fits(/^\d+\.\d+\.\d+$/, st.seenVersion)) out.settings.seenVersion = st.seenVersion;
+    // The version before that one, so About can show everything since it again.
+    if (fits(/^\d+\.\d+\.\d+$/, st.updatedFrom)) out.settings.updatedFrom = st.updatedFrom;
     // Imported social media memories: on layers of their own ('own', also when missing), sharing two
     // layers ('shared'; added in 1.10.0) or all on one ('one'; added in 1.15.0).
     if (['own', 'shared', 'one'].includes(st.socialLayers)) out.settings.socialLayers = st.socialLayers;
@@ -1575,7 +1578,7 @@
   // file that doesn't fit, or would bring back an unsafe id, is refused.
   function stepTo(e, back) {
     const tourDone = S.data.settings.tourDone; // Undo never brings the tour back
-    const seenVersion = S.data.settings.seenVersion; // …or What's new
+    const { seenVersion, updatedFrom } = S.data.settings; // …or What's new
     const photoPosts = S.data.settings.photoPosts; // …or the start-up move of posts with pictures (it'd run again)
     let data;
     let s;
@@ -1592,6 +1595,8 @@
     S.data = data;
     if (tourDone !== undefined) S.data.settings.tourDone = tourDone;
     if (seenVersion !== undefined) S.data.settings.seenVersion = seenVersion;
+    if (updatedFrom !== undefined) S.data.settings.updatedFrom = updatedFrom;
+    else delete S.data.settings.updatedFrom;
     if (photoPosts === true) S.data.settings.photoPosts = true;
     if (S.filter && S.filter.type === 'color' && !colorById(S.filter.id)) S.filter = null;
     S.multi = new Set([...S.multi].filter((id) => eventById(id)));
@@ -1923,7 +1928,7 @@
     const color = evColor(ev);
     const code = evCode(ev);
     const dim = dimOk && isDimmed(ev);
-    const cover = coverOf(ev) || videoStill(ev) || soloCover(ev);
+    const cover = coverOf(ev) || soloCover(ev) || (ev.solo && (ev.photos || [])[0]) || videoStill(ev);
     // A degree goes under the name, before the dates; a layer with room for one line shows it after the name.
     const deg = ev.degree || '';
     const sub = M.two ? [deg, whenText(ev)].filter(Boolean).join(' · ') : '';
@@ -3960,12 +3965,18 @@
     }
   }
 
-  // The dialog behind "Update available": every change since the running version, newest first.
+  // What changed, version by version, newest first: the dialog behind "Update available" (since the
+  // running version) and What's new after updating (since the version you had). The "General…" line
+  // that ends most versions is said once, at the end.
+  const GENERAL_LINE = /^General performance and stability improvements\.?$/i;
   function changesHtml(changes) {
     const list = (changes || []).filter((c) => c && c.items && c.items.length);
     if (!list.length) return `<p class="whatsnew-empty">See what changed <a href="${REPO_URL}/releases" target="_blank" rel="noopener noreferrer">on GitHub</a>.</p>`;
     if (list.length === 1) return whatsNewListHtml(list[0].items);
-    return list.map((c) => `<h3 class="update-ver">AllMyLife ${esc(c.version)}</h3>${whatsNewListHtml(c.items)}`).join('');
+    const named = list.map((c) => ({ ...c, items: c.items.filter((t) => !GENERAL_LINE.test(t)) })).filter((c) => c.items.length);
+    const general = list.some((c) => c.items.some((t) => GENERAL_LINE.test(t)));
+    if (!named.length) return whatsNewListHtml([list[0].items[0]]);
+    return named.map((c) => `<h3 class="update-ver">AllMyLife ${esc(c.version)}</h3>${whatsNewListHtml(c.items)}`).join('') + (general ? '<p class="update-general">General performance and stability improvements.</p>' : '');
   }
   function openUpdateDialog() {
     if (!updateFound(updateState)) return;
@@ -5316,7 +5327,10 @@
     // Only a memory on one exact day, or a short span (7 days at most) with exact days, is offered:
     // never a long period (a home), an ongoing one, an undated one, a year/month-only date or a country.
     // A locked memory is offered too: a lock only stops dragging.
+    // A movie, series, song or game on its own only when the photos go to its layer: a day's photos
+    // aren't about the film you saw that evening.
     const offerable = (ev) => {
+      if (ev.solo && ev.layerId !== layer.id) return false;
       const s = parseD(ev.start);
       if (!s || !s.d || ev.ongoing) return false;
       const l = layerById(ev.layerId);
@@ -5538,7 +5552,7 @@
           continue;
         }
         ev.photos = [...(Array.isArray(ev.photos) ? ev.photos : []), ...a.photos];
-        if (!ev.noCover && !(ev.cover && ev.photos.some((p) => p.id === ev.cover))) ev.cover = ev.photos[0].id;
+        if (!ev.solo && !ev.noCover && !(ev.cover && ev.photos.some((p) => p.id === ev.cover))) ev.cover = ev.photos[0].id;
         ev.updatedAt = nowIso();
         grew.set(ev, (grew.get(ev) || 0) + a.photos.length);
       }
@@ -5607,6 +5621,184 @@
     const ln = S.layout && laneAtY(e.clientY - lanesSvg.getBoundingClientRect().top);
     openPhotoImport(Array.from(e.dataTransfer.files || []), ln && ln.layer.id);
   });
+
+  // Uploads photos and videos one after the other. photo(p, meta) and video(v) take each one as it is
+  // stored (a throw says why it can't go in), done() follows every file. Closing the app waits for the whole
+  // batch, the photo facts read between uploads too. Returns how many files it tried.
+  async function uploadPictures(files, { photo, video, start = () => {}, done = () => {} }) {
+    const imgs = files.filter((f) => f.type.startsWith('image/') || /\.(heic|heif)$/i.test(f.name));
+    const vids = files.filter((f) => !imgs.includes(f) && (/^video\//.test(f.type) || /\.(mp4|m4v|webm)$/i.test(f.name)));
+    const n = imgs.length + vids.length;
+    if (!n) return 0;
+    S.uploads++;
+    start(n);
+    try {
+      for (const f of [...imgs, ...vids]) {
+        try {
+          if (imgs.includes(f)) {
+            const m = await readPhotoMeta(f);
+            photo(withTime(await uploadPhoto(f), m), m);
+          } else video(await uploadVideo(f));
+        } catch (err) {
+          toast(`Couldn’t add “${f.name}”: ${err.message}`);
+        } finally {
+          done();
+        }
+      }
+    } finally {
+      S.uploads--;
+    }
+    return n;
+  }
+  // Puts pictures that finished uploading into a memory as it is now: its form may have closed, or an Undo
+  // may have changed it, meanwhile. One Undo step. Returns how many went in.
+  function addUploaded(id, photos, videos) {
+    const ev = eventById(id);
+    if (!ev) return 0;
+    const have = new Set([...(ev.photos || []), ...(ev.videos || [])].map((x) => x.id));
+    const ph = photos.filter((p) => !have.has(p.id));
+    const fresh = videos.filter((v) => !have.has(v.id));
+    const vs = fresh.slice(0, Math.max(0, DAY_VIDEOS - (ev.videos || []).length));
+    if (vs.length < fresh.length) toast(`${plural(fresh.length - vs.length, 'video', 'videos')} didn’t fit: a memory holds at most ${fmtInt(DAY_VIDEOS)} videos`);
+    const n = ph.length + vs.length;
+    if (!n) return 0;
+    if (ph.length) ev.photos = [...(ev.photos || []), ...ph];
+    if (vs.length) ev.videos = [...(ev.videos || []), ...vs];
+    ev.updatedAt = nowIso();
+    commit(`Add ${picturesText(ph.length, vs.length)} to “${shortName(ev.title)}”`);
+    return n;
+  }
+  const picturesText = (np, nv) => [np ? plural(np, 'photo', 'photos') : '', nv ? plural(nv, 'video', 'videos') : ''].filter(Boolean).join(' and ');
+
+  // The "Photos and videos" grid of the memory form and of a movie's, series', song's or game's short form:
+  // add (the + tile, drop on the form, paste), remove, ★ and see large.
+  // o: get() and set({ photos, videos, cover }), stars() (★ shown at all), starred() (the marked photo's id),
+  // unstar (★ again takes the mark off), hint(), videoCount(), holder(), title(), save({ photos, videos }) with
+  // what a finished upload brought (nothing for other changes), added(meta) with a photo's facts.
+  const PHOTO_GRID = `<div class="photo-grid" data-photos></div><p class="photo-hint" data-photo-hint hidden></p>
+        <input type="file" accept="image/*,video/mp4,video/webm,.mp4,.m4v,.webm" multiple hidden data-file>`;
+  function photoGrid(form, o) {
+    const canStore = Store.mode === 'server';
+    const grid = $('[data-photos]', form);
+    const fileIn = $('[data-file]', form);
+    let uploading = 0;
+    const isOpen = () => !pop.hidden && pop.contains(form);
+    function render() {
+      const { photos, videos } = o.get();
+      const star = o.stars() ? o.starred() : null;
+      grid.innerHTML =
+        photos
+          .map((p) => {
+            const on = p.id === star;
+            const what = !on ? 'Use as the timeline thumbnail' : o.unstar && o.unstar() ? 'This is the timeline thumbnail. Click to stop using it' : 'This is the timeline thumbnail';
+            return `<div class="ph${on ? ' is-cover' : ''}" data-id="${p.id}">
+            <img src="${photoUrl(p.thumb)}" alt="" data-view title="See it large">
+            ${o.stars() ? `<button type="button" class="ph-star" data-cover aria-pressed="${on}" aria-label="${what}" title="${what}">★</button>` : ''}
+            <button type="button" class="ph-x" data-remove title="Remove this photo" aria-label="Remove this photo">×</button>
+          </div>`;
+          })
+          .join('') +
+        videos
+          .map(
+            (v) => `<div class="ph vid" data-id="${v.id}" data-video>
+            ${v.poster ? `<img src="${photoUrl(v.poster)}" alt="">` : ''}<span class="ph-play" aria-hidden="true">${DS_IC.play}</span>${clipLength(v.dur) ? `<span class="ph-len">${clipLength(v.dur)}</span>` : ''}
+            <button type="button" class="ph-x" data-remove title="Remove this video" aria-label="Remove this video">×</button>
+          </div>`
+          )
+          .join('') +
+        '<div class="ph loading"><span class="spin"></span></div>'.repeat(uploading) +
+        (canStore
+          ? `<button type="button" class="ph add" data-add aria-label="Add photos or videos" title="Add photos or videos">${ICON.plus}</button>`
+          : '<p class="hint">Photos and videos need AllMyLife to be started with <b>Start AllMyLife.cmd</b>.</p>');
+      const hint = $('[data-photo-hint]', form);
+      hint.textContent = o.hint();
+      hint.hidden = !hint.textContent;
+      if (isOpen()) positionPopover();
+    }
+    const change = (next) => {
+      o.set(next);
+      render();
+      o.save();
+    };
+    grid.addEventListener('click', (e) => {
+      if (e.target.closest('[data-add]')) {
+        fileIn.click();
+        return;
+      }
+      const tile = e.target.closest('[data-id]');
+      if (!tile) return;
+      const id = tile.dataset.id;
+      const { photos, videos, cover } = o.get();
+      const remove = e.target.closest('[data-remove]');
+      if (tile.hasAttribute('data-video')) {
+        if (remove) change({ videos: videos.filter((v) => v.id !== id) });
+      } else if (remove) change({ photos: photos.filter((p) => p.id !== id), cover: cover === id ? null : cover });
+      else if (e.target.closest('[data-cover]')) change({ cover: o.unstar && o.unstar() && o.starred() === id ? null : id });
+      else if (e.target.closest('[data-view]')) openLightbox({ title: o.title() || 'Photo', photos }, id);
+    });
+    fileIn.addEventListener('change', () => {
+      const files = Array.from(fileIn.files || []);
+      fileIn.value = '';
+      addFiles(files);
+    });
+    async function addFiles(files) {
+      if (!canStore) {
+        toast('Photos and videos need AllMyLife started with “Start AllMyLife.cmd”.');
+        return;
+      }
+      let meta = null;
+      const got = { photos: [], videos: [] };
+      const n = await uploadPictures(files, {
+        start: (count) => {
+          uploading += count;
+          render();
+        },
+        photo: (p, m) => {
+          o.set({ photos: [...o.get().photos, p] });
+          got.photos.push(p);
+          if (!meta && (m.date || m.lat != null)) meta = m;
+        },
+        video: (v) => {
+          const { videos } = o.get();
+          if (videos.some((x) => x.id === v.id)) return; // the same video twice: once is enough
+          if (o.videoCount() >= DAY_VIDEOS) throw new Error(`${o.holder()} holds at most ${DAY_VIDEOS} videos`);
+          o.set({ videos: [...videos, v] });
+          got.videos.push(v);
+        },
+        done: () => {
+          uploading--;
+          render();
+        },
+      });
+      if (!n) return;
+      o.save(got);
+      if (meta && o.added && isOpen()) o.added(meta);
+    }
+    form.addEventListener('dragover', (e) => {
+      if (Array.from(e.dataTransfer.types).includes('Files')) {
+        e.preventDefault();
+        form.classList.add('drop');
+      }
+    });
+    form.addEventListener('dragleave', (e) => {
+      if (!form.contains(e.relatedTarget)) form.classList.remove('drop');
+    });
+    form.addEventListener('drop', (e) => {
+      e.preventDefault();
+      form.classList.remove('drop');
+      if (o.ready && !o.ready()) return;
+      addFiles(Array.from(e.dataTransfer.files || []));
+    });
+    form.addEventListener('paste', (e) => {
+      const files = Array.from((e.clipboardData && e.clipboardData.files) || []).filter((f) => f.type.startsWith('image/'));
+      if (files.length) {
+        e.preventDefault();
+        if (o.ready && !o.ready()) return;
+        addFiles(files);
+      }
+    });
+    return { render };
+  }
 
   // ═══════════════════════════════════════════════════════════ form pieces
   // today: a Today button after the boxes, which fills them with today's date.
@@ -5801,7 +5993,6 @@
     // A post isn't drawn on the timeline by itself, so it takes a color code but no fill color.
     const sel = src && src.hex && !dp ? `x:${src.hex}` : src && src.colorId && colorById(src.colorId) ? `c:${src.colorId}` : 'layer';
     const customHex = src && src.hex && !dp ? src.hex : '#7d8796';
-    const serverMode = Store.mode === 'server';
 
     let target = ev || null; // the saved memory — created as soon as it has a title
     const pick = (ids, list) => (ids || []).map((id) => (list || []).find((x) => x.id === id)).filter(Boolean);
@@ -5828,7 +6019,6 @@
     const pendingTitles = new Map();
     const formTitle = (id) => titleById(id) || pendingTitles.get(id) || null;
     let titlesUi = null;
-    let uploading = 0;
     let lastErr = '';
     let applyTimer = 0;
     let discarded = false; // Discard was pressed: an upload that finishes later saves nothing
@@ -5903,8 +6093,7 @@
         <div class="date-row has-today" role="group" aria-labelledby="${histGroup.replace(':', '-')}-until">${dateInputs('e', end, true)}</div></div>
       <p class="form-note" data-note hidden></p>
       <label class="field"><span>Notes</span><textarea name="notes" rows="2" data-grow placeholder="${countryMode ? 'Where you lived, what life was like there…' : 'Who was there, where it was, how it felt…'}">${esc(ev ? ev.notes : '')}</textarea></label>`}
-      <div class="field"><span>Photos and videos</span><div class="photo-grid" data-photos></div><p class="photo-hint" data-photo-hint hidden>★ marks the thumbnail shown on your timeline. Click a photo to see it large.</p>
-        <input type="file" accept="image/*,video/mp4,video/webm,.mp4,.m4v,.webm" multiple hidden data-file></div>
+      <div class="field"><span>Photos and videos</span>${PHOTO_GRID}</div>
       ${songsHere || titlesHere ? `<div class="field song-field media-field" role="group" aria-label="${songsHere && titlesHere ? 'Songs, movies, series and games' : songsHere ? 'Songs' : 'Movies, series and games'}"><span>${songsHere && titlesHere ? 'Songs, movies, series and games' : songsHere ? 'Songs' : 'Movies, series and games'}</span><div data-media></div></div>` : ''}
       <div class="field"${countryMode ? ' hidden' : extraAttr('place')}><span>Place</span><div class="place-field" data-place-field></div></div>
       <div class="field"${extraAttr('people')}><span>People</span>${chipBox('people', 'Who was there? Add someone…')}</div>
@@ -6576,119 +6765,19 @@
       if (b) reveal(b.dataset.reveal, true);
     });
 
-    // Photos
-    const dayVideoCount = () => (dp ? new Set([...(target.videos || []), ...videos].map((v) => v.id)).size : videos.length);
-    const grid = $('[data-photos]', form);
-    const fileIn = $('[data-file]', form);
-    function renderPhotos() {
-      const coverId = photos.some((p) => p.id === cover) ? cover : photos[0] && photos[0].id;
-      // A post has no thumbnail of its own (its day does), so no ★ there.
-      grid.innerHTML =
-        photos
-          .map(
-            (p) => `<div class="ph${p.id === coverId && !dp ? ' is-cover' : ''}" data-id="${p.id}">
-            <img src="${photoUrl(p.thumb)}" alt="" data-view title="See it large">
-            ${dp ? '' : `<button type="button" class="ph-star" data-cover title="${p.id === coverId ? 'This is the timeline thumbnail' : 'Use as the timeline thumbnail'}">★</button>`}
-            <button type="button" class="ph-x" data-remove title="Remove this photo" aria-label="Remove this photo">×</button>
-          </div>`
-          )
-          .join('') +
-        (videos || [])
-          .map(
-            (v) => `<div class="ph vid" data-id="${v.id}" data-video>
-            ${v.poster ? `<img src="${photoUrl(v.poster)}" alt="">` : ''}<span class="ph-play" aria-hidden="true">${DS_IC.play}</span>${clipLength(v.dur) ? `<span class="ph-len">${clipLength(v.dur)}</span>` : ''}
-            <button type="button" class="ph-x" data-remove title="Remove this video" aria-label="Remove this video">×</button>
-          </div>`
-          )
-          .join('') +
-        '<div class="ph loading"><span class="spin"></span></div>'.repeat(uploading) +
-        (serverMode
-          ? `<button type="button" class="ph add" data-add aria-label="Add photos or videos" title="Add photos or videos">${ICON.plus}</button>`
-          : '<p class="hint">Photos and videos need AllMyLife to be started with <b>Start AllMyLife.cmd</b>.</p>');
-      $('[data-photo-hint]', form).hidden = photos.length < 2 || !!dp;
-      if (!pop.hidden && pop.contains(form)) positionPopover();
-    }
-    grid.addEventListener('click', (e) => {
-      if (e.target.closest('[data-add]')) {
-        fileIn.click();
-        return;
-      }
-      const tile = e.target.closest('[data-id]');
-      if (!tile) return;
-      const id = tile.dataset.id;
-      if (tile.hasAttribute('data-video')) {
-        if (e.target.closest('[data-remove]')) {
-          videos = videos.filter((v) => v.id !== id);
-          renderPhotos();
-          apply();
-        }
-        return;
-      }
-      if (e.target.closest('[data-remove]')) {
-        photos = photos.filter((p) => p.id !== id);
-        if (cover === id) cover = null;
-        renderPhotos();
-        apply();
-      } else if (e.target.closest('[data-cover]')) {
-        cover = id;
-        renderPhotos();
-        apply();
-      } else if (e.target.closest('[data-view]')) {
-        openLightbox({ title: field('title').value.trim() || 'Photo', photos }, id);
-      }
+    // Photos and videos. A post has no thumbnail of its own (its day does), so no ★ there.
+    const { render: renderPhotos } = photoGrid(form, {
+      get: () => ({ photos, videos, cover }),
+      set: (next) => ({ photos, videos, cover } = { photos, videos, cover, ...next }),
+      stars: () => !dp,
+      starred: () => (photos.some((p) => p.id === cover) ? cover : photos[0] && photos[0].id),
+      hint: () => (photos.length > 1 && !dp ? '★ marks the thumbnail shown on your timeline. Click a photo to see it large.' : ''),
+      videoCount: () => (dp ? new Set([...(target.videos || []), ...videos].map((v) => v.id)).size : videos.length),
+      holder: () => (detailsOnly ? 'a day' : 'a memory'),
+      title: () => field('title').value.trim(),
+      save: () => apply(),
+      added: (meta) => offerPhotoFacts(meta),
     });
-    fileIn.addEventListener('change', () => {
-      const files = Array.from(fileIn.files || []);
-      fileIn.value = '';
-      addFiles(files);
-    });
-    async function addFiles(files) {
-      if (!serverMode) {
-        toast('Photos and videos need AllMyLife started with “Start AllMyLife.cmd”.');
-        return;
-      }
-      const imgs = files.filter((f) => f.type.startsWith('image/') || /\.(heic|heif)$/i.test(f.name));
-      const vids = files.filter((f) => !imgs.includes(f) && (/^video\//.test(f.type) || /\.(mp4|m4v|webm)$/i.test(f.name)));
-      if (!imgs.length && !vids.length) return;
-      S.uploads++; // closing waits for the whole batch, the photo facts read between uploads too
-      try {
-        await addNow(imgs, vids);
-      } finally {
-        S.uploads--;
-      }
-    }
-    async function addNow(imgs, vids) {
-      uploading += imgs.length + vids.length;
-      renderPhotos();
-      let meta = null;
-      for (const f of imgs) {
-        try {
-          const m = await readPhotoMeta(f);
-          photos.push(withTime(await uploadPhoto(f), m));
-          if (!meta && (m.date || m.lat != null)) meta = m;
-        } catch (err) {
-          toast(`Couldn’t add “${f.name}”: ${err.message}`);
-        } finally {
-          uploading--;
-          renderPhotos();
-        }
-      }
-      for (const f of vids) {
-        try {
-          const v = await uploadVideo(f);
-          if (videos.some((x) => x.id === v.id)) continue; // the same video twice: once is enough
-          if (dayVideoCount() >= DAY_VIDEOS) throw new Error(`${detailsOnly ? 'a day' : 'a memory'} holds at most ${DAY_VIDEOS} videos`);
-          videos.push(v);
-        } catch (err) {
-          toast(`Couldn’t add “${f.name}”: ${err.message}`);
-        } finally {
-          uploading--;
-          renderPhotos();
-        }
-      }
-      apply();
-      if (meta && !pop.hidden && pop.contains(form)) offerPhotoFacts(meta);
-    }
     // A photo knows when (and maybe where) it was taken: offer to use that.
     async function offerPhotoFacts(meta) {
       const offer = $('[data-offer]', form);
@@ -6729,27 +6818,6 @@
       apply();
       if (placeBox) placeBox.draw();
     };
-    form.addEventListener('dragover', (e) => {
-      if (Array.from(e.dataTransfer.types).includes('Files')) {
-        e.preventDefault();
-        form.classList.add('drop');
-      }
-    });
-    form.addEventListener('dragleave', (e) => {
-      if (!form.contains(e.relatedTarget)) form.classList.remove('drop');
-    });
-    form.addEventListener('drop', (e) => {
-      e.preventDefault();
-      form.classList.remove('drop');
-      addFiles(Array.from(e.dataTransfer.files || []));
-    });
-    form.addEventListener('paste', (e) => {
-      const files = Array.from((e.clipboardData && e.clipboardData.files) || []).filter((f) => f.type.startsWith('image/'));
-      if (files.length) {
-        e.preventDefault();
-        addFiles(files);
-      }
-    });
 
     // Links
     const linkList = $('[data-links]', form);
@@ -9049,7 +9117,6 @@
     let photos = 0;
     let videos = 0;
     for (const ev of evs) {
-      if (ev.solo) continue;
       const plat = ev.source && window.LLPlatforms ? LLPlatforms.platform(ev.source.kind, ev.start) : null;
       const src = !plat ? 'own' : plat.key === 'twitter' ? 'x' : plat.key;
       const pics = [...(ev.photos || []).map((p) => [p, false]), ...(ev.videos || []).map((v) => [v, true])];
@@ -9636,9 +9703,9 @@
   });
 
   // What the picked photos can do. Every change is one Undo step.
-  // A memory can take pictures unless it is a movie, series, song or game on its own, a country, or an
+  // A memory (or a movie, series, song or game on its own) can take pictures unless it is a country or an
   // imported day (those hold what the backup brought).
-  const phoCanTake = (ev) => !!ev && !ev.solo && !ev.source && !isCountryLayer(layerById(ev.layerId));
+  const phoCanTake = (ev) => !!ev && !ev.source && !isCountryLayer(layerById(ev.layerId));
   function phoAct(act, btn) {
     const picked = phoPicked();
     if (act === 'clear') return phoUnpick();
@@ -9688,7 +9755,7 @@
     if (!photos.length && !videos.length) return { n: 0, full };
     ev.photos = [...(ev.photos || []), ...photos];
     if (videos.length) ev.videos = [...(ev.videos || []), ...videos];
-    if (!ev.noCover && !(ev.cover && ev.photos.some((p) => p.id === ev.cover)) && ev.photos.length) ev.cover = ev.photos[0].id;
+    if (!ev.solo && !ev.noCover && !(ev.cover && ev.photos.some((p) => p.id === ev.cover)) && ev.photos.length) ev.cover = ev.photos[0].id;
     ev.updatedAt = nowIso();
     return { n: photos.length + videos.length, full };
   }
@@ -9698,7 +9765,7 @@
     const most = `a memory holds at most ${fmtInt(DAY_VIDEOS)} videos`;
     if (!n) return toast(full ? `“${shortName(ev.title)}” has no room for more videos: ${most}.` : `“${shortName(ev.title)}” already has ${picked.length === 1 ? 'it' : 'them'}.`);
     const l = layerById(ev.layerId);
-    if (l) l.hidden = false;
+    if (l && !libOnly(ev)) l.hidden = false;
     phoUnpick();
     commit(`Add ${n} ${what} to “${shortName(ev.title)}”`);
     toast(`Added ${n} ${what} to “${ev.title}”${full ? `. ${plural(full, 'video', 'videos')} didn’t fit: ${most}` : ''}`, { label: 'Undo', fn: undo });
@@ -9717,7 +9784,7 @@
       const s = q.value.trim().toLowerCase();
       const hits = (s ? evs.filter((e) => phoFindText(e).includes(s)) : evs).slice(0, 60);
       listEl.innerHTML = hits.length
-        ? hits.map((e) => `<button type="button" role="option" class="ml-mem pho-pick-row" data-pp-ev="${e.id}"><i style="background:${evColor(e)}"></i><span dir="auto">${esc(e.title)}</span><small>${esc(e.start ? whenText(e) : 'Unplaced')}</small></button>`).join('')
+        ? hits.map((e) => `<button type="button" role="option" class="ml-mem pho-pick-row" data-pp-ev="${e.id}"><i style="background:${evColor(e)}"></i><span dir="auto">${esc(e.title)}</span><small>${esc(e.start ? whenText(e) : e.solo ? 'No date yet' : 'Unplaced')}</small></button>`).join('')
         : `<p class="lib-none">${s ? `No memory matches “${esc(s)}”.` : 'No memories can take photos yet.'}</p>`;
     };
     draw();
@@ -10468,10 +10535,10 @@
   // that layer, opens a short form (openItemForm); its card shows the artwork, the facts and, for movies
   // and series, TMDB's synopsis (openItemCard). Older versions show it as a memory with the record in it.
   const ITEM_KINDS = {
-    movie: { name: 'Movie', a: 'a movie', layer: 'Movies', glyph: 'film', color: '#5468c4', verb: 'Watched', tab: 'movies' },
-    series: { name: 'Series', a: 'a series', layer: 'Series', glyph: 'tv', color: '#d65aa6', verb: 'Watched', tab: 'series' },
-    song: { name: 'Song', a: 'a song', layer: 'Music', glyph: 'music', color: '#a35fd0', verb: 'Listened to', tab: 'songs' },
-    game: { name: 'Game', a: 'a game', layer: 'Games', glyph: 'game', color: '#8fb53a', verb: 'Played', tab: 'games' },
+    movie: { name: 'Movie', a: 'a movie', layer: 'Movies', glyph: 'film', color: '#5468c4', verb: 'Watched', tab: 'movies', art: 'poster' },
+    series: { name: 'Series', a: 'a series', layer: 'Series', glyph: 'tv', color: '#d65aa6', verb: 'Watched', tab: 'series', art: 'poster' },
+    song: { name: 'Song', a: 'a song', layer: 'Music', glyph: 'music', color: '#a35fd0', verb: 'Listened to', tab: 'songs', art: 'album cover' },
+    game: { name: 'Game', a: 'a game', layer: 'Games', glyph: 'game', color: '#8fb53a', verb: 'Played', tab: 'games', art: 'game’s picture' },
   };
   // A movie, series, song or game with no date: it shows in Your library only (not on the timeline or in Unplaced).
   const libOnly = (e) => e.solo === true && !e.start;
@@ -10586,6 +10653,9 @@
     let picked = was ? was.rec : null; // the record (maybe not on the timeline yet)
     let target = ev || null;
     const histGroup = `item:${uid()}`;
+    let photos = ((ev && ev.photos) || []).map((p) => ({ ...p }));
+    let videos = ((ev && ev.videos) || []).map((v) => ({ ...v }));
+    let cover = ev ? ev.cover : null; // a photo you starred; without one the poster is its picture
     const now = new Date();
     // No date unless one is given (Ali, 15 Dec 2026: "Add date" instead); a click on the layer gives one.
     const start = ev ? (ev.start ? parseD(ev.start) : null) : preset.start ? parseD(preset.start) : preset.t != null ? parseD(msToD(preset.t, clickPrecision())) : null;
@@ -10603,6 +10673,7 @@
           <button type="button" class="x small" data-end-remove aria-label="Remove end date" title="Remove end date">×</button></div>
         <div class="date-row has-today" role="group" aria-labelledby="${gid}-until">${dateInputs('e', end, true)}</div></div>
       <label class="field item-when"><span>Notes</span><textarea name="notes" rows="2" data-grow placeholder="What you thought of it, who you were with…">${esc(ev ? ev.notes || '' : '')}</textarea></label>
+      <div class="field item-when"><span>Photos and videos</span>${PHOTO_GRID}</div>
       <p class="form-err" hidden></p>
       <div class="pop-actions">
         <button type="button" class="btn ghost danger" data-del>${isNew ? 'Discard' : 'Delete'}</button>
@@ -10637,7 +10708,15 @@
           endS = en.s || '';
         }
       }
-      return { start: s.s, end: endS, ongoing, notes: field('notes').value.trim() };
+      return {
+        start: s.s,
+        end: endS,
+        ongoing,
+        notes: field('notes').value.trim(),
+        photos: photos.map((p) => ({ ...p })),
+        videos: videos.length ? videos.map((v) => ({ ...v })) : undefined, // left out when there are none
+        cover: photos.some((p) => p.id === cover) ? cover : null,
+      };
     }
     // Saves the form; true when everything is saved.
     function apply() {
@@ -10650,12 +10729,12 @@
       showErr('');
       const list = isSong ? 'songs' : 'titles';
       const have = (S.data[list] || []).find((x) => x.id === picked.id);
-      const rec = { title: picked.title, start: r.start, end: r.end, ongoing: r.ongoing, notes: r.notes, solo: true, [list]: [picked.id] };
+      const rec = { title: picked.title, ...r, solo: true, [list]: [picked.id] };
       if (!have && (S.data[list] || []).length >= (isSong ? SONGS_MAX : TITLES_MAX)) {
         showErr(`A timeline holds at most ${fmtInt(isSong ? SONGS_MAX : TITLES_MAX)} ${isSong ? 'songs' : 'movies, series and games'}.`);
         return false;
       }
-      if (target && ['title', 'start', 'end', 'ongoing', 'notes'].every((k) => (target[k] ?? '') === (rec[k] ?? '')) && (target[list] || [])[0] === picked.id) return true;
+      if (target && ['title', 'start', 'end', 'ongoing', 'notes'].every((k) => (target[k] ?? '') === (rec[k] ?? '')) && ['photos', 'videos', 'cover'].every((k) => JSON.stringify(target[k] || null) === JSON.stringify(rec[k] || null)) && (target[list] || [])[0] === picked.id) return true;
       if (!have) (S.data[list] = S.data[list] || []).push(picked);
       const fresh = !have;
       // On its kind's layer once it has a date (made then); with no date it waits on that layer if there is one.
@@ -10671,6 +10750,7 @@
         Object.assign(target, rec, { updatedAt: nowIso() });
         if (r.start && !dated && (layerById(target.layerId) || {}).holds !== kind) target.layerId = home.id;
       }
+      if (!target.videos) delete target.videos;
       const lay = layerById(target.layerId);
       if (lay && lay.hidden) lay.hidden = false;
       commit(`${isNew ? 'Add' : 'Edit'} “${shortName(target.title)}”`, histGroup);
@@ -10699,6 +10779,26 @@
         toast(lay ? `Added “${added.title}” to ${lay.name}` : `Added “${added.title}”`, inView ? { label: 'Undo', fn: undo } : { label: 'Show me', fn: () => focusEvent(added.id) });
       }
     }
+
+    const hasArt = () => !!(picked && itemCoverSrc({ kind, rec: picked }));
+    const pictures = photoGrid(form, {
+      get: () => ({ photos, videos, cover }),
+      set: (next) => ({ photos, videos, cover } = { photos, videos, cover, ...next }),
+      stars: () => true,
+      starred: () => (photos.some((p) => p.id === cover) ? cover : !hasArt() && photos[0] ? photos[0].id : null),
+      unstar: hasArt,
+      hint: () => (!photos.length ? '' : hasArt() ? (photos.some((p) => p.id === cover) ? `Your timeline shows the starred photo. Click ★ again to go back to the ${K.art}.` : `Your timeline shows the ${K.art}. Click ★ on a photo to show that instead.`) : photos.length > 1 ? '★ marks the thumbnail shown on your timeline. Click a photo to see it large.' : ''),
+      videoCount: () => videos.length,
+      holder: () => K.a,
+      title: () => (picked ? picked.title : ''),
+      ready: () => {
+        if (!picked) showErr(`Find ${K.a} first, then add its photos.`);
+        return !!picked;
+      },
+      // An upload that ends after the form closed adds just its pictures to the item as it is then.
+      save: (got) => (got && (pop.hidden || !pop.contains(form)) ? target && addUploaded(target.id, got.photos, got.videos) : apply()),
+    });
+    pictures.render();
 
     // The one box, for this kind only. Its list is the pick (with ×); the search hides while there is one.
     const host = $('[data-media]', form);
@@ -10856,19 +10956,30 @@
     // The text under the title: the synopsis, or (with none: games, songs) your notes.
     const syn = story || String(ev.notes || '').trim();
     const notesUp = !story && !!syn;
+    // Your photos and videos: up to four small ones under the text, each opening the viewer, which steps
+    // through them all; with more, the last says how many and the details below show every one.
+    const pics = [...(ev.photos || []).map((p) => ({ file: p.file, thumb: p.thumb, ev })), ...(ev.videos || []).map((v) => ({ file: v.file, thumb: v.poster, video: true, poster: v.poster, dur: v.dur, ev }))];
+    const picBtn = (x, i, cls) => `<button type="button" class="${cls}${x.video ? ' peek-vid' : ''}" data-pic="${i}" aria-label="${x.video ? `Play the video${clipLength(x.dur) ? `, ${clipLength(x.dur)}` : ''}` : `See photo ${i + 1} large`}" title="${x.video ? 'Play it' : 'See it large'}">${x.thumb ? `<img src="${photoUrl(x.thumb)}" alt="">` : ''}${x.video ? `<span class="peek-play" aria-hidden="true">${DS_IC.play}</span>` : ''}</button>`;
+    const nUp = pics.length > 4 ? 3 : pics.length;
+    const moreLink = (cls, attr) => `<button type="button" class="peek-more ${cls}" ${attr} hidden>More<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 5 5 5-5 5"/></svg></button>`;
+    const picsRow = pics.length
+      ? `<div class="peek-row item-pics"><div class="peek-thumbs">${pics.slice(0, nUp).map((x, i) => picBtn(x, i, 'peek-thumb')).join('')}${pics.length > nUp ? `<button type="button" class="peek-thumb peek-plus" data-pic="${nUp}" aria-label="See ${pics.length - nUp} more" title="See them">+${pics.length - nUp}</button>` : ''}</div>${moreLink('item-more', 'data-syn-more')}</div>`
+      : '';
+    const canAdd = Store.mode === 'server';
     const thumb = isSongRec(it) ? songCover(cover, 'l') : titleCover(t, 'l');
     const locked = isLocked(ev);
     const IC = {
       close: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15"/></svg>',
       lock: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4.5" y="9" width="11" height="8" rx="2"/><path d="M7 9V6.8a3 3 0 0 1 6 0V9"/></svg>',
       cal: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3.5" y="4.5" width="13" height="12" rx="2"/><path d="M3.5 8.5h13M7 3v3M13 3v3"/></svg>',
+      photo: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2"/><circle cx="7.5" cy="8.5" r="1.5"/><path d="m3.5 14.5 4-4 3 3 2-2 4 4"/></svg>',
     };
     const year = itemYear(it);
     const html = `<div class="ev-card item-card hero-${fill ? 'photo' : 'color'}${soft ? ' soft' : ''} k-${it.kind}" style="--ev:${color}">
       <button type="button" class="hero-btn card-x" data-close aria-label="Close" title="Close">${IC.close}</button>
       <div class="card-stage"><div class="card-hero">
         <div class="card-media" aria-hidden="true">${fill ? `<img src="${esc(fill)}" alt="" referrerpolicy="no-referrer">` : ''}</div>
-        <div class="hero-tools"><div class="hero-row">${locked ? `<button type="button" class="hero-btn lock" data-unlock aria-label="Locked in place. Click to unlock." title="Locked in place. Click to unlock.">${IC.lock}</button>` : ''}</div></div>
+        <div class="hero-tools"><div class="hero-row">${locked ? `<button type="button" class="hero-btn lock" data-unlock aria-label="Locked in place. Click to unlock." title="Locked in place. Click to unlock.">${IC.lock}</button>` : ''}${canAdd ? `<button type="button" class="hero-btn" data-pics-add aria-label="Add photos or videos" title="Add photos or videos">${IC.photo}</button>` : ''}</div></div>
         <div class="hero-text">
           <div class="hero-main item-main">
             <div class="item-top">
@@ -10879,12 +10990,13 @@
             </div>
             <div class="item-head">${thumb}<div class="item-titles">
               <p class="card-when">${IC.cal}<span>${esc(when)}</span></p>
-              ${syn ? `<p class="item-syn${notesUp ? ' is-notes' : ''}" dir="auto">${esc(syn)}</p><button type="button" class="peek-more item-syn-more" data-syn-more hidden>More<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 5 5 5-5 5"/></svg></button>` : ''}
+              ${syn ? `<p class="item-syn${notesUp ? ' is-notes' : ''}" dir="auto">${esc(syn)}</p>${pics.length ? '' : moreLink('item-syn-more', 'data-syn-more')}` : ''}
+              ${picsRow}
             </div></div>
           </div>
         </div>
         <button type="button" class="card-more" data-card-more hidden aria-label="Show the details" title="The synopsis and more"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5.5 8 4.5 4.5L14.5 8"/></svg></button></div>
-        <div class="card-body">${syn ? `<p class="notes" dir="auto" data-full-syn>${esc(syn)}</p>` : ''}${ev.notes && !notesUp ? `<p class="notes" dir="auto">${esc(ev.notes)}</p>` : ''}</div>
+        <div class="card-body">${syn ? `<p class="notes" dir="auto" data-full-syn>${esc(syn)}</p>` : ''}${ev.notes && !notesUp ? `<p class="notes" dir="auto">${esc(ev.notes)}</p>` : ''}${pics.length > nUp ? `<div class="card-photos">${pics.map((x, i) => picBtn(x, i, '')).join('')}</div>` : ''}</div>
       </div>
       <div class="card-actions">
         <button type="button" class="btn ghost danger" data-del title="Delete (Del key)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6h12M8 6V4.5h4V6M5.5 6l.8 10a1.5 1.5 0 0 0 1.5 1.4h4.4a1.5 1.5 0 0 0 1.5-1.4l.8-10M8.5 9v5M11.5 9v5"/></svg>Delete</button>
@@ -10892,6 +11004,7 @@
         ${ev.start ? '<button type="button" class="btn outline" data-zoom><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5"/><path d="m12.3 12.3 4.2 4.2"/></svg>Zoom in</button>' : ''}
         <button type="button" class="btn primary" data-edit>${ICON.pencil}Edit</button>
       </div>
+      <input type="file" accept="image/*,video/mp4,video/webm,.mp4,.m4v,.webm" multiple hidden data-pics-file>
     </div>`;
     openPopover(html, anchor, 'pop-card pop-dark pop-item-card');
     S.sel = ev.id;
@@ -10899,6 +11012,30 @@
     $('[data-close]', pop).addEventListener('click', closePopover);
     $('[data-del]', pop).addEventListener('click', () => deleteEvent(ev.id));
     $('[data-edit]', pop).addEventListener('click', () => openItemForm(it.kind, ev, {}, S.popAnchor));
+    $$('[data-pic]', pop).forEach((b) => b.addEventListener('click', () => openLightboxList(pics, Number(b.dataset.pic))));
+    const addBtn = $('[data-pics-add]', pop);
+    const picsIn = $('[data-pics-file]', pop);
+    if (addBtn) addBtn.addEventListener('click', () => picsIn.click());
+    picsIn.addEventListener('change', async () => {
+      const files = Array.from(picsIn.files || []);
+      picsIn.value = '';
+      const got = { photos: [], videos: [] };
+      const tried = await uploadPictures(files, {
+        start: () => {
+          addBtn.disabled = true;
+          addBtn.innerHTML = '<span class="spin"></span>';
+        },
+        photo: (p) => got.photos.push(p),
+        video: (v) => got.videos.push(v),
+      });
+      if (!tried) return;
+      const n = addUploaded(ev.id, got.photos, got.videos);
+      const now = eventById(ev.id);
+      const shown = !!now && addBtn.isConnected && !pop.hidden;
+      if (shown) openItemCard(now, S.popAnchor); // the card shows them, so no message
+      if (n && !shown) toast(`Added ${n === 1 ? (got.photos.length ? 'a photo' : 'a video') : `${n} ${!got.videos.length ? 'photos' : !got.photos.length ? 'videos' : 'photos and videos'}`} to “${now.title}”`, { label: 'Undo', fn: undo });
+      else if (!n && now && got.videos.length) toast(`“${shortName(now.title)}” already has ${got.videos.length === 1 ? 'that video' : 'those videos'}.`);
+    });
     const z = $('[data-zoom]', pop);
     if (z) {
       z.addEventListener('click', () => {
@@ -10932,12 +11069,13 @@
     const synEl = $('.item-syn', pop);
     const fullSyn = $('[data-full-syn]', pop);
     const hasBody = () => [...body.children].some((c) => !c.hidden);
-    // At most 3 lines of synopsis (or notes), fewer when a small window leaves less room; cut short, it
-    // ends with "More ›" and is in full below.
+    // At most 3 lines of synopsis (or notes), 2 above your photos, fewer when a small window leaves less
+    // room; cut short, it ends with "More ›" and is in full below. With photos, "More ›" ends their row.
+    const maxLines = pics.length ? 2 : 3;
+    const synMore = $('[data-syn-more]', pop);
     const fitSyn = () => {
       let cut = false;
       if (synEl) {
-        const moreLink = $('[data-syn-more]', pop);
         const clampTo = (n) => {
           synEl.style.webkitLineClamp = n ? String(n) : 'none';
           synEl.classList.toggle('cut', !!n);
@@ -10945,23 +11083,23 @@
         clampTo(0);
         const lh = parseFloat(getComputedStyle(synEl).lineHeight) || 20;
         const total = Math.round(synEl.scrollHeight / lh);
-        let lines = Math.min(3, total);
-        cut = total > 3;
-        moreLink.hidden = !cut;
+        let lines = Math.min(maxLines, total);
+        cut = total > maxLines;
+        synMore.hidden = !cut;
         clampTo(cut ? lines : 0);
         const heroEl = $('.card-hero', pop); // the card's face (the details below it scroll in separately)
         while (lines > 1 && heroEl.offsetHeight > stage.clientHeight + 1) {
           lines -= 1;
           cut = true;
-          moreLink.hidden = false;
+          synMore.hidden = false;
           clampTo(lines);
         }
         fullSyn.hidden = !cut;
       }
       // One way down to the rest: "More ›" when the text is cut, else the arrow when there are notes below.
-      more.hidden = cut || !hasBody();
+      if (pics.length) synMore.hidden = !hasBody();
+      more.hidden = cut || !!pics.length || !hasBody();
     };
-    const synMore = $('[data-syn-more]', pop);
     if (synMore) synMore.addEventListener('click', toDetails);
     fitSyn();
     const ro = new ResizeObserver(() => (stage.isConnected ? fitSyn() : ro.disconnect()));
@@ -14447,8 +14585,10 @@
   }
 
   // ---- What's new ----
-  // Before updating: openUpdateDialog (above), from the GitHub release notes.
-  // After updating: once, the first time a new version opens, from CHANGELOG.md (/api/whats-new).
+  // Always everything since the version you had, however many versions were skipped (Ali's rule, 18 Dec 2026).
+  // Before updating: openUpdateDialog (above), from the new version's CHANGELOG.md on GitHub.
+  // After updating: once, the first time a new version opens, from CHANGELOG.md (/api/whats-new);
+  // About opens the same again (settings.updatedFrom).
   function whatsNewListHtml(items) {
     return `<ul class="whatsnew-list">${items
       .map((t) => {
@@ -14457,24 +14597,28 @@
       })
       .join('')}</ul>`;
   }
-  function openWhatsNew({ version, items }) {
-    const link = `${REPO_URL}/releases/tag/v${encodeURIComponent(version || '')}`;
+  function openWhatsNew({ version, changes }, since) {
     openModal(`<div class="snap-head"><h2>What’s new in AllMyLife ${esc(version || '')}</h2><button type="button" class="x" data-close aria-label="Close">×</button></div>
-      ${items && items.length ? whatsNewListHtml(items) : `<p class="whatsnew-empty">See what changed <a href="${link}" target="_blank" rel="noopener noreferrer">on GitHub</a>.</p>`}
+      ${changes.length > 1 ? `<p class="update-since">Everything that’s changed since ${esc(since)}:</p>` : ''}
+      <div class="update-changes">${changesHtml(changes)}</div>
       <div class="modal-actions"><span class="sp"></span><button type="button" class="btn primary" data-close>Done</button></div>`);
   }
-  async function fetchWhatsNew(v) {
+  async function fetchWhatsNew(since) {
     try {
-      const r = await fetch(`api/whats-new${v ? `?v=${encodeURIComponent(v)}` : ''}`, { cache: 'no-store' });
-      return r.ok ? await r.json() : null;
+      const r = await fetch(`api/whats-new${since ? `?since=${encodeURIComponent(since)}` : ''}`, { cache: 'no-store' });
+      const wn = r.ok ? await r.json() : null;
+      return wn && wn.version && Array.isArray(wn.changes) ? wn : null;
     } catch {
       return null;
     }
   }
   const versionNum = (v) => String(v || '0.0.0').split('.').reduce((n, x) => n * 1000 + (Number(x) || 0), 0);
   function setSeenVersion(v) {
-    if (!S.data || S.data.settings.seenVersion === v) return;
-    S.data.settings.seenVersion = v;
+    const st = S.data && S.data.settings;
+    if (!st || st.seenVersion === v) return;
+    if (st.seenVersion && versionNum(st.seenVersion) < versionNum(v)) st.updatedFrom = st.seenVersion;
+    else delete st.updatedFrom;
+    st.seenVersion = v;
     S.data.updatedAt = nowIso();
     histSync(); // not an Undo step
     Store.schedule();
@@ -14482,20 +14626,21 @@
   // fresh: a brand-new timeline (welcome screen), so there is nothing "new" to show yet.
   async function maybeShowWhatsNew(fresh) {
     if (Store.mode !== 'server' || !S.data) return;
-    const wn = await fetchWhatsNew();
-    if (!wn || !wn.version) return;
     const seen = S.data.settings.seenVersion;
+    const wn = await fetchWhatsNew(seen);
+    if (!wn || !S.data) return;
     if (seen === wn.version) return;
     setSeenVersion(wn.version);
     if (fresh || (seen && versionNum(seen) > versionNum(wn.version))) return;
-    if (!wn.items.length || T.on || S.data.settings.tourDone === false || !modal.hidden) return;
-    openWhatsNew(wn);
+    if (!wn.changes.length || T.on || S.data.settings.tourDone === false || !modal.hidden) return;
+    openWhatsNew(wn, seen);
   }
   document.addEventListener('click', (e) => {
     const a = e.target.closest('[data-whatsnew]');
     if (!a) return;
     e.preventDefault();
-    fetchWhatsNew().then((wn) => wn && openWhatsNew(wn));
+    const since = S.data && S.data.settings.updatedFrom;
+    fetchWhatsNew(since).then((wn) => wn && openWhatsNew(wn, since));
   });
 
   function openHelp() {
@@ -18186,7 +18331,7 @@
       `<h2>LifeLine is now AllMyLife</h2>
       <p>Your timeline came across: ${esc(lifelineWhat(st))}.</p>
       <p class="hint">LifeLine’s own folder is still on this computer, untouched, as a backup.</p>
-      <div class="modal-actions"><span class="sp"></span><button type="button" class="btn primary" data-close>Show my timeline</button></div>`
+      <div class="modal-actions"><button type="button" class="link-btn" data-whatsnew>See what’s new</button><span class="sp"></span><button type="button" class="btn primary" data-close>Show my timeline</button></div>`
     );
     $('[data-close]', modalCard).focus();
     Desk.lifeline.welcomed().catch(() => {});
