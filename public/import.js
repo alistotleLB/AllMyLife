@@ -493,8 +493,10 @@
       const have = new Set([...(h.post.photos || []), ...(h.post.videos || [])].flatMap((id) => keysIn(h.ev, id)));
       return (p.media || []).some((k) => have.has(k));
     };
-    // Two posts that each have their own permanent address (X, Instagram) are different posts when the addresses differ.
+    // Two posts that each have their own permanent address (X, Instagram) are different posts when the
+    // addresses differ. Facebook's say nothing: it writes another address for the same post in every download.
     const otherPost = (h, p) => {
+      if (String(p.key || '').startsWith('fbp-')) return false;
       const a = postUrl(h.post.url);
       const b = postUrl(p.url);
       return !!(a && b && a !== b);

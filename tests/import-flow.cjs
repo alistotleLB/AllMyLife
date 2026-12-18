@@ -395,6 +395,8 @@ async function failures(browser) {
     // edited, a link post's picture added): the posts are matched as already in, not added again.
     const twins = await b.ev(`(() => {
       const long = 'We drove up the coast road all the way to the lighthouse and back before the rain came';
+      // Facebook writes another address for the same post in every download.
+      const at = (n, key) => 'https://www.facebook.com/maya.okafor/l/?l=' + n + key + '&s=518';
       const ev = { id: 'tw', start: '2015-06-01', source: { kind: 'facebook', part: 'posts', day: '2015-06-01' }, videos: [],
         photos: [{ id: 'ph1', key: 'fbm-1000000001' }],
         posts: [
@@ -405,7 +407,8 @@ async function failures(browser) {
           { key: 'fbp-old5-244', time: '2015-06-01T14:04:04', title: '', text: 'Same words twice' },
         ] };
       const ig = { id: 'ig', start: '2015-06-02', source: { kind: 'instagram', part: 'posts', day: '2015-06-02' }, photos: [], videos: [], posts: [{ key: 'igp-x-305', time: '2015-06-02T15:05:05', text: 'Shared everywhere' }] };
-      const post = (key, time, title, text, extra) => ({ key, time, day: time.slice(0, 10), cat: 'status', title, text, links: [], media: [], ...extra });
+      const post = (key, time, title, text, extra) => ({ key, time, day: time.slice(0, 10), cat: 'status', title, text, links: [], media: [], url: at('second', key), ...extra });
+      for (const p of ev.posts) p.url = at('first', p.key);
       const posts = [
         post('fbp-new1-7', '2015-06-01T10:00:07', 'updated his status.', 'Off to the beach'),
         post('fbp-new2-65', '2015-06-01T11:01:05', 'updated his status.', long),

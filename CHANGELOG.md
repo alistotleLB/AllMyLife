@@ -2,6 +2,11 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. A fix-only release raises the last number, new features raise the middle one, and a big change, such as a new saved-file layout that older versions can't open, raises the first. 1.0.0 is the first Windows app published on GitHub.
 
+## 2.8.1 (18 December 2026)
+
+- Facebook import: a newer Facebook download no longer counts posts you already have as new.
+- General performance and stability improvements.
+
 ## 2.8.0 (18 December 2026)
 
 - Your photos: every photo and video in your memories in one place, by year and month. Search it for things like “Mum 2025”. Press P or click Photos.

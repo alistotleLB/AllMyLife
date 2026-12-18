@@ -1,9 +1,10 @@
 # AllMyLife (called LifeLine up to 1.15.0): where things stand
 
-*Updated 18 December 2026 (2.8.0 released)*
+*Updated 18 December 2026 (2.8.0 released; 2.8.1 ready, not released)*
 
 ## Now
 
+- **2.8.1, 18 Dec 2026 (on branch `fix-2.8.1`, not released): the Facebook re-import fix works again.** Ali tried his 17 Dec download in 2.8.0 and 3,605 posts counted as new, as before 2.1.1. Cause: the review fix in 2.7.0 that keeps two X posts with different addresses apart also ran for Facebook, which writes a new address for every post in each download, so all 2,503 twins were refused. Now Facebook's addresses are ignored there. On a copy of his timeline: 1,099 new (571 after his last import of 21 Jan 2024, 528 older ones that download lacked: none has the same picture or words near its date; mostly "shared a post." and links put on friends' timelines or in groups). Nothing had been imported twice. The test's Facebook posts now have another address in each download; it fails without the fix. **Possible next step:** "shared a post." comes in under Photos, and "shared a link to X's timeline" under Links, though Reshares and Posts on friends' timelines are off by default.
 - **2.8.0 RELEASED 18 Dec 2026** (https://github.com/alistotleLB/AllMyLife/releases/tag/v2.8.0). All 50 checks passed on a clean copy, and the built app passed the desktop check. **Not checked:** an installed 2.1.0 taking the update; the first real read of What's new from GitHub is the update after this one. The homepage has new screenshots with AI-made sample photos (`demo/photos/`).
 - **One release, 2.8.0, for everything since 2.1.0 (Ali, 18 Dec 2026).** Users get one version and one What's new list, not several version jumps. 2.1.1, 2.2.0 to 2.7.0 and 2.7.1 were internal numbers that were never published: code comments, ARCHITECTURE and the entries below still use them, but `CHANGELOG.md` has a single 2.8.0 section (the server check holds it to that). What's new still lists every *published* version since the one you had.
 
