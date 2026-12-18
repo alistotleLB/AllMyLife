@@ -164,7 +164,9 @@ async function server() {
     // Since an older version: every version after it, none left out, newest first.
     const headings = [...fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8').matchAll(/^## (\S+)/gm)].map((m) => m[1]);
     const since = JSON.parse((await request(port, 'GET', '/api/whats-new?since=2.1.0')).body).changes.map((c) => c.version);
-    expect(since.join() === headings.slice(0, headings.indexOf('2.1.0')).join() && since.includes('2.2.0'), `What's new since 2.1.0 lists ${since.join()}`);
+    expect(since.join() === headings.slice(0, headings.indexOf('2.1.0')).join() && since.includes('2.8.0'), `What's new since 2.1.0 lists ${since.join()}`);
+    // 2.1.1 to 2.7.1 were internal numbers, never published: everything in them is under 2.8.0 (Ali, 18 Dec 2026).
+    expect(!headings.some((v) => /^2\.(1\.1|[2-7]\.\d+)$/.test(v)), `CHANGELOG.md lists a version that was never published: ${headings.join()}`);
     expect(JSON.parse((await request(port, 'GET', `/api/whats-new?since=${VERSION}`)).body).changes.length === 0, `What's new since ${VERSION} should be empty`);
     const { changesSince } = require('../server.js');
     const log = '# x\n- no\n## 1.10.0 (a)\n- A: a\n## 1.9.0\n- B: b\n- C: c\n## Notes\n- no\n## 1.2.0 (b)\n- D: d\n';
@@ -658,7 +660,7 @@ async function desktop() {
   expect(c.page.updateRowInAbout, 'About shows no update row');
   // Everything since 1.0.0, which this timeline was last opened in, version by version; About opens the same again.
   const wnText = c.whatsNewOnStart || '';
-  expect(wnText.startsWith(`What’s new in AllMyLife ${VERSION}`) && /Everything that’s changed since 1\.0\.0:/.test(wnText) && [VERSION, '2.2.0', '1.15.0', '1.2.0'].every((v) => wnText.includes(`AllMyLife ${v}\n`)) && !/AllMyLife 1\.0\.0\n/.test(wnText) && wnText.split('General performance and stability improvements.').length === 2, `What's new after updating: "${wnText}"`);
+  expect(wnText.startsWith(`What’s new in AllMyLife ${VERSION}`) && /Everything that’s changed since 1\.0\.0:/.test(wnText) && [VERSION, '2.1.0', '1.15.0', '1.2.0'].every((v) => wnText.includes(`AllMyLife ${v}\n`)) && !/AllMyLife 1\.0\.0\n/.test(wnText) && wnText.split('General performance and stability improvements.').length === 2, `What's new after updating: "${wnText}"`);
   expect(c.whatsNewFromAbout === wnText, `What's new from About: "${c.whatsNewFromAbout}"`);
   const d = c.updateDialog || '';
   expect(/AllMyLife 9\.9\.9 is available/.test(d) && d.includes(`You have ${VERSION}`) && /AllMyLife 9\.9\.9\s+Test item: it works/.test(d) && /AllMyLife 9\.8\.0\s+Older item: also listed/.test(d) && !/not this/.test(d) && /Update later/.test(d) && /Update now/.test(d), `Update dialog: "${d}"`);

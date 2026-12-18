@@ -4,56 +4,11 @@ Version numbers follow MAJOR.MINOR.PATCH. A fix-only release raises the last num
 
 ## 2.8.0 (18 December 2026)
 
-- Photos and videos for movies, series, songs and games: add your own to any of them, from its card or while you edit it, and see them all in Your photos.
-- General performance and stability improvements.
-
-## 2.7.1 (18 December 2026)
-
-- What’s new: see everything that changed since the version you had, however many updates you skipped.
-- General performance and stability improvements.
-
-## 2.7.0 (17 December 2026)
-
-- Your photos: every photo and video in your memories in one place beside your timeline, by year and month. Press P or click Photos.
-- Search your photos: combine people, places, countries, months and years, like “Mum 2025” or “USA January”.
-- Photos on your timeline: point at a photo to see its memory and month, or open it large and step through them all.
-- Select photos: make a new memory from them, add them to a memory, or drag them onto one.
-- General performance and stability improvements.
-
-## 2.6.0 (17 December 2026)
-
-- Memories on the map: pick a place on Your map to see its memories as photo cards along the years you were there, then show them on the timeline.
-- General performance and stability improvements.
-
-## 2.5.0 (17 December 2026)
-
-- Settings, reorganised: You, Your timeline, Keeping your memories safe, Search keys and The app each have their own page, listed on the left.
-- Years shown: a small picture of your own timeline shows which years you'll see, and how old you were at each end.
-- Problems first: a backup that failed or an update that's ready is marked in the list, and Settings opens on it.
-- General performance and stability improvements.
-
-## 2.4.0 (17 December 2026)
-
-- Videos in memories: add videos to any memory next to its photos, and play them from the memory’s card.
-- General performance and stability improvements.
-
-## 2.3.0 (17 December 2026)
-
-- People: add someone on their own with Add person, and give them a profile with a profile picture and a header photo, how you know them, when and how you met, their country, phone, email and notes.
-- Your story together: open someone’s profile to see every memory you share, in order, while the timeline lights them up.
-- General performance and stability improvements.
-
-## 2.2.0 (17 December 2026)
-
-- Move layers: drag a layer's name up or down to change its place, or right-click it to delete it.
-- Move forms: drag a form by its title to see what's behind it.
-- Scrubbing: click anywhere outside the card to close it.
-- Movies, series, songs and games: a layer made for them now starts at the bottom, and their rows are simpler, without links to TMDB or RAWG.
-- General performance and stability improvements.
-
-## 2.1.1 (17 December 2026)
-
-- Facebook import: a newer Facebook download no longer brings back posts you already imported.
+- Your photos: every photo and video in your memories in one place, by year and month. Search it for things like “Mum 2025”. Press P or click Photos.
+- People: give anyone a profile with pictures, how you met and how to reach them, and see every memory you share.
+- Videos and more photos: add videos to any memory, and your own photos and videos to movies, series, songs and games.
+- Memories on the map: pick a place on Your map to see its memories as photo cards along the years you were there.
+- Settings, reorganised: each group has its own page, and anything that needs you is marked.
 - General performance and stability improvements.
 
 ## 2.1.0 (16 December 2026)

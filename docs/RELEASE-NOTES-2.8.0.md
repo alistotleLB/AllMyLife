@@ -1,17 +1,15 @@
-# AllMyLife 2.7.1
+# AllMyLife 2.8.0
 
 ## What's new
 
-- Your photos: every photo and video in your memories in one place beside your timeline, by year and month. Press P or click Photos.
-- People: give someone a profile with pictures, how you met and how to reach them, and see every memory you share.
-- Videos in memories: add videos to any memory next to its photos, and play them from the memory's card.
+- Your photos: every photo and video in your memories in one place, by year and month. Search it for things like "Mum 2025". Press P or click Photos.
+- People: give anyone a profile with pictures, how you met and how to reach them, and see every memory you share.
+- Videos and more photos: add videos to any memory, and your own photos and videos to movies, series, songs and games.
 - Memories on the map: pick a place on Your map to see its memories as photo cards along the years you were there.
 - Settings, reorganised: each group has its own page, and anything that needs you is marked.
-- And more: see the full list below, or What's new once you've updated.
+- General performance and stability improvements.
 
-This is the first release since 2.1.0, so it brings everything from the versions in between.
-
-## Everything since 2.1.0
+## More in this version
 
 **Photos and videos**
 
@@ -41,12 +39,11 @@ This is the first release since 2.1.0, so it brings everything from the versions
 **Fixes**
 
 - Facebook import: a newer Facebook download no longer brings back posts you already imported.
-- General performance and stability improvements.
 
 ## Download
 
-- **AllMyLife-Setup.exe** (the same file as AllMyLife-Setup-2.7.1.exe): installs AllMyLife and keeps it up to date. Recommended.
-- **AllMyLife-2.7.1-portable.exe:** runs without installing. It doesn't update itself.
+- **AllMyLife-Setup.exe** (the same file as AllMyLife-Setup-2.8.0.exe): installs AllMyLife and keeps it up to date. Recommended.
+- **AllMyLife-2.8.0-portable.exe:** runs without installing. It doesn't update itself.
 
 Already have AllMyLife or LifeLine? It updates itself.
 
