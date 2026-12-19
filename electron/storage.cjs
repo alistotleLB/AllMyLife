@@ -132,7 +132,7 @@ function listFiles(dir, base = dir) {
  * backups the target already has (replace mode keeps the other timeline's history).
  */
 async function copyData(from, to, { onProgress = () => {}, keepExisting = false } = {}) {
-  let files = listFiles(from).filter((f) => /^(allmylife|undo-history)\.json$/i.test(f) || /^(photos|backups)[\\/]/i.test(f));
+  let files = listFiles(from).filter((f) => /^(allmylife|undo-history|list-import)\.json$/i.test(f) || /^(photos|backups)[\\/]/i.test(f));
   if (keepExisting) files = files.filter((f) => !(/^backups[\\/]/i.test(f) && fs.existsSync(path.join(to, f))));
   files.sort((a, b) => (/^allmylife\.json$/i.test(a) ? 1 : 0) - (/^allmylife\.json$/i.test(b) ? 1 : 0));
   const total = files.reduce((n, f) => n + fs.statSync(path.join(from, f)).size, 0);
@@ -180,7 +180,10 @@ async function switchTo({ from, to, mode, onProgress, allowEmpty = false }) {
     await fsp.mkdir(path.join(to, 'backups'), { recursive: true });
     await fsp.copyFile(path.join(to, 'allmylife.json'), path.join(to, 'backups', `replaced-${stamp}.json`));
   }
-  return copyData(from, to, { onProgress, keepExisting: mode === 'replace' });
+  const done = await copyData(from, to, { onProgress, keepExisting: mode === 'replace' });
+  // A list half added to the timeline that was there before isn't this timeline's.
+  if (!fs.existsSync(path.join(from, 'list-import.json'))) await fsp.rm(path.join(to, 'list-import.json'), { force: true });
+  return done;
 }
 
 /*

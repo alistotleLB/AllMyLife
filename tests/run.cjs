@@ -6,7 +6,7 @@
  *   npm test -- --only server        one check (syntax, server, tidy, storage, missing, safety, undo, tour, flags,
  *                                    add, memform, dates, drag, undokeys, unsaved, keyboard, view, focus, search, startover, backup, bigbackup,
  *                                    reader, media, import, daysheet, daylayer, importscreen, instagram, x, desktop, health, lifeline, dblclick, card, photoimport,
- *                                    bigsave, songs, titles, items, onthisday, people, scrub, map, photos)
+ *                                    bigsave, songs, titles, items, list, onthisday, people, scrub, map, photos)
  *   node tests/import-reader.cjs     the Facebook reader, the media server and the import also run alone
  *   node tests/server-media.cjs      (import-flow.cjs --alone skips the part that needs the fixture)
  *   node tests/import-flow.cjs
@@ -14,6 +14,7 @@
  *   node tests/import-x.cjs           the X (Twitter) reader, layer and screen
  *   node tests/songs.cjs [--shots <dir>]  songs in memories, against a local stub of Apple and MusicBrainz
  *   node tests/titles.cjs [--shots <dir>] movies, series and games, and Your library, against a stub of TMDB and RAWG
+ *   node tests/list-import.cjs [--shots <dir>] adding a list of games from a text file, against a stub of RAWG
  *   node tests/items.cjs [--shots <dir>]  movies, series, songs and games on their own, against the same stub
  *   npm test -- --only tour --shots <folder>
  *                                    also save a picture of each tour step
@@ -44,7 +45,7 @@ function expect(cond, msg) {
 
 // ---------- syntax ----------
 async function syntax() {
-  for (const f of ['server.js', 'electron/main.cjs', 'electron/preload.cjs', 'electron/quiet.cjs', 'electron/storage.cjs', 'electron/health.cjs', 'public/app.js', 'public/fbimport.js', 'public/igimport.js', 'public/ximport.js', 'public/import.js', 'public/platforms.js', 'public/songs.js', 'public/titles.js', 'scripts/publish.cjs', 'tools/make-fb-fixture.cjs', 'tools/make-fb-stress.cjs', 'tools/stress-import.cjs', 'tools/bench-save.cjs', 'tools/bench-page.cjs', 'tests/browser.cjs', 'tests/edge.cjs', 'tests/import-reader.cjs', 'tests/server-media.cjs', 'tests/import-flow.cjs', 'tests/day-sheet.cjs', 'tests/day-layer.cjs', 'tests/import-screen.cjs', 'tests/import-instagram.cjs', 'tests/import-x.cjs', 'tests/songs.cjs', 'tests/titles.cjs', 'tests/items.cjs', 'tests/big-backup.cjs', 'tests/photos.cjs', 'tools/screenshot-shots.cjs']) {
+  for (const f of ['server.js', 'electron/main.cjs', 'electron/preload.cjs', 'electron/quiet.cjs', 'electron/storage.cjs', 'electron/health.cjs', 'public/app.js', 'public/fbimport.js', 'public/igimport.js', 'public/ximport.js', 'public/import.js', 'public/platforms.js', 'public/songs.js', 'public/titles.js', 'public/listimport.js', 'public/listui.js', 'scripts/publish.cjs', 'tools/make-fb-fixture.cjs', 'tools/make-fb-stress.cjs', 'tools/stress-import.cjs', 'tools/bench-save.cjs', 'tools/bench-page.cjs', 'tests/browser.cjs', 'tests/edge.cjs', 'tests/import-reader.cjs', 'tests/server-media.cjs', 'tests/import-flow.cjs', 'tests/day-sheet.cjs', 'tests/day-layer.cjs', 'tests/import-screen.cjs', 'tests/import-instagram.cjs', 'tests/import-x.cjs', 'tests/songs.cjs', 'tests/titles.cjs', 'tests/items.cjs', 'tests/big-backup.cjs', 'tests/photos.cjs', 'tools/screenshot-shots.cjs']) {
     execFileSync(process.execPath, ['--check', path.join(ROOT, f)], { stdio: 'pipe' });
   }
   // Two functions with the same name in one scope pass --check, but the later one silently replaces the
@@ -207,6 +208,12 @@ async function server() {
     const zip = (await request(port, 'GET', '/api/backup.zip')).body;
     expect(zip.includes('photos/keep01.jpg') && zip.includes('photos/keep01.thumb.jpg'), 'a photo in use is missing from the backup');
     expect(!zip.includes('gone01'), 'a photo no memory uses went into the backup');
+    // Photos that can't be read stop a backup: one without them must never look complete.
+    fs.renameSync(path.join(dir, 'photos'), path.join(dir, 'photos-away'));
+    fs.writeFileSync(path.join(dir, 'photos'), 'not a folder');
+    expect((await request(port, 'GET', '/api/backup.zip?check=1')).status === 500, 'a backup went ahead without the photos it could not read');
+    fs.rmSync(path.join(dir, 'photos'));
+    fs.renameSync(path.join(dir, 'photos-away'), path.join(dir, 'photos'));
   } finally {
     child.kill();
   }
@@ -407,7 +414,9 @@ async function storageCheck() {
     refused = true;
   }
   expect(refused && JSON.parse(fs.readFileSync(path.join(other, 'allmylife.json'), 'utf8')).updatedAt === 'theirs', 'move overwrote a timeline');
+  fs.writeFileSync(path.join(other, 'list-import.json'), '{}'); // a list half added to the timeline that was there
   await st.switchTo({ from: cur, to: other, mode: 'replace' });
+  expect(!fs.existsSync(path.join(other, 'list-import.json')), 'a replaced timeline left its unfinished list behind');
   expect(fs.readFileSync(path.join(other, 'backups', 'allmylife-2026-11-30.json'), 'utf8') === 'their backup', 'replace overwrote their daily backup');
   expect(JSON.parse(fs.readFileSync(path.join(other, 'allmylife.json'), 'utf8')).updatedAt === 'x', 'replace did not copy ours');
   const kept = fs.readdirSync(path.join(other, 'backups')).filter((n) => n.startsWith('replaced-'));
@@ -3893,6 +3902,8 @@ async function mapCheck() {
     // Movies, series and games: the keys, the search through the server (stub), the form, Undo, the card, Your library.
     titles: () => require('./titles.cjs').check({ shots: SHOTS }),
     items: () => require('./items.cjs').check({ shots: SHOTS }),
+    // A list of titles from a text file: reading it, matching (stub), the wall, the questions, adding, carrying on.
+    list: () => require('./list-import.cjs').check({ shots: SHOTS }),
     // On this day: what matches a day, the panel, its keys and ways in, and that it never saves.
     onthisday: onThisDayCheck,
     // People: everyone, + Add person, profiles (saving, the story, the highlight, the outline), deleting.

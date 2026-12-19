@@ -23,6 +23,7 @@
       </div>
     </div>
     <button class="save-pill" id="savePill" type="button" aria-live="polite"></button>
+    <button class="list-pill" id="listPill" type="button" title="Open the list" hidden></button>
 
     <div class="search">
       <svg class="search-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5" /><path d="m13.2 13.2 3.3 3.3" /></svg>
@@ -63,6 +64,7 @@
         <div class="menu" id="menu" role="menu" hidden>
           <button type="button" role="menuitem" data-act="photos">Add photos to the timeline…</button>
           <button type="button" role="menuitem" data-act="social">Import from social media…</button>
+          <button type="button" role="menuitem" data-act="list">Add a list of games…</button>
           <button type="button" role="menuitem" data-act="export">Back up…</button>
           <button type="button" role="menuitem" data-act="map">Your map</button>
           <button type="button" role="menuitem" data-act="library">Your library</button>
@@ -177,6 +179,8 @@
   <script src="platforms.js"></script>
   <script src="songs.js"></script>
   <script src="titles.js"></script>
+  <script src="listimport.js"></script>
+  <script src="listui.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

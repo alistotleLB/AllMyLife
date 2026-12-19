@@ -7508,7 +7508,7 @@
         <button type="button" class="btn" data-tk-save>Save</button>${known[s] ? '<button type="button" class="btn" data-tk-remove>Remove</button>' : ''}</div>
       <p class="tk-msg" data-tk-msg role="status" aria-live="polite"></p>
     </section>`;
-  const TK_PRIVATE = 'Your keys stay on this computer. They’re never saved in your timeline or your backups. Only the words you type are sent with them.';
+  const TK_PRIVATE = 'Your keys stay on this computer. They’re never saved in your timeline or your backups. Only the titles you look up are sent with them.';
   // Makes the parts inside `root` work: a key is checked with its service before it is kept.
   function mountTitleKeys(root) {
     const say = (sec, text, bad) => {
@@ -8225,6 +8225,7 @@
         <div class="song-box lib-find"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="m13 13 4 4"/></svg><input type="search" data-lib-q placeholder="Find in your library" aria-label="Find in your library" autocomplete="off" spellcheck="false"></div>
       </div>
       <div class="ds-page lib-page" tabindex="-1" data-lib-list></div>
+      <div class="lib-more" data-lib-more></div>
       <p class="song-credit lib-credit"><span>${TITLE_CREDIT}</span></p>`;
     renderLibrary();
     requestRender();
@@ -8270,6 +8271,11 @@
       const it = all.find((x) => x.key === LB.sel);
       if (S.filter && S.filter.type === 'lib') S.filter = libFilter(it);
     }
+    // A whole list at once (listui.js), and details for games that have only a name. Only where games are shown.
+    const bare = LB.kind === 'all' || LB.kind === 'game' ? LLListUI.plainGames().length : -1;
+    const more = $('[data-lib-more]', libEl);
+    more.hidden = bare < 0;
+    more.innerHTML = bare < 0 ? '' : `<button type="button" class="link-btn" data-lib-add="list">Add a list of games…</button>${bare ? `<button type="button" class="link-btn" data-lib-add="plain">Look up ${plural(bare, 'game', 'games')} without details</button>` : ''}`;
     // Nothing yet: the kinds and the find box would do nothing, so they wait until there is something.
     $('.lib-kinds', libEl).hidden = !all.length;
     $('.lib-find', libEl).hidden = !all.length;
@@ -8325,6 +8331,8 @@
   }
   libEl.addEventListener('click', (e) => {
     if (e.target.closest('[data-lib-close]')) return closeLibrary();
+    const la = e.target.closest('[data-lib-add]');
+    if (la) return la.dataset.libAdd === 'plain' ? LLListUI.upgrade() : LLListUI.open();
     const k = e.target.closest('[data-lib-kind]');
     if (k) {
       LB.kind = k.dataset.libKind;
@@ -14482,6 +14490,7 @@
       S.data = freshData(S.data.settings);
       syncBornEvent('');
       commit('Start over');
+      LLListUI.forget();
       fitLife(false);
       // One toast slot: where the backup went and Undo share it.
       toast(`${ok.backup ? `${ok.backup} · ` : ''}Your timeline is empty again`, { label: 'Undo', fn: undo });
@@ -14517,7 +14526,7 @@
       };
       openModal(
         `<h2>Start over with an empty timeline?</h2>
-        <p class="erase-warn"><b>Everything on your timeline will be deleted:</b> ${n ? `all ${plural(n, 'memory', 'memories')}` : 'your layers'}${extra}, and your layers and color codes go back to the starting set. Only your name, birthday and timeline years are kept.</p>
+        <p class="erase-warn"><b>Everything on your timeline will be deleted:</b> ${n ? `all ${plural(n, 'memory', 'memories')}` : 'your layers'}${extra}, and your layers and color codes go back to the starting set. Only your name, birthday and timeline years are kept.${LLListUI.state().list ? ' The list of games you haven’t finished adding is forgotten too.' : ''}</p>
         ${keep ? `<label class="check erase-backup"><input type="checkbox" data-backup checked><span>Save a backup file first <em>(recommended)</em><small>You can bring everything back later with Settings → Restore from backup.</small></span></label>` : ''}
         <p class="form-err erase-msg" data-erase-msg role="alert" hidden></p>
         <div class="modal-actions"><span class="sp"></span>
@@ -16252,6 +16261,7 @@
     else if (act === 'stats') openStats();
     else if (act === 'otd') openOnThisDay();
     else if (act === 'library') openLibrary();
+    else if (act === 'list') LLListUI.open();
     else if (act === 'yourphotos') (PH.open ? closePhotos() : openPhotos());
     else if (act === 'scrub') openScrubFromMenu();
     else if (act === 'map') openMap({});
@@ -16307,6 +16317,10 @@
     const ok = !Store.dirty && !Store.saving;
     if (!ok) toast('Your last change isn’t saved yet. Close AllMyLife again to quit anyway.');
     else await HistFile.flush();
+    if (!(await LLListUI.flush()) && ok) {
+      toast('Your newest answers for the list of games aren’t saved yet. Close AllMyLife again to quit anyway.');
+      return false;
+    }
     return ok;
   };
 
@@ -18363,6 +18377,29 @@
     const first = !raw && !loadErr;
     if (first) S.data = freshData();
     histReset();
+    // Adding a list of titles (listui.js): what it shares with the app. A list half done carries on.
+    const listHost = {
+      clean: () => !(Store.dirty || Store.saving || Store.blocked),
+      data: () => S.data, esc, uid, nowIso, fmtInt, commit, toast, undo: () => undo(), confirmBox, openModal, closeModal, TITLES_MAX,
+      titleKeys, keyPart: tkPart, mountKeys: mountTitleKeys, KEY_NOTE: TK_PRIVATE,
+      server: () => Store.mode === 'server',
+      blocked: () => Store.blocked,
+      fits: (more) => dataBytes() + more <= 0.9 * MAX_SAVE,
+      // True once everything up to now is in the file (however long that takes).
+      saved: async () => {
+        while (!listHost.clean()) await new Promise((r) => setTimeout(r, 250));
+        return true;
+      },
+      tour: () => T.on,
+      homeLayer: (kind) => (itemLayer(kind, false) || S.data.layers.find((l) => !isCountryLayer(l)) || S.data.layers[0]).id,
+      openLibrary: (kind) => {
+        openLibrary();
+        LB.kind = kind;
+        LB.q = ''; // an old search would hide what was just added
+        renderLibrary();
+      },
+    };
+    LLListUI.init(listHost);
     if (raw && !loadErr) await HistFile.load(); // Undo carries on from the last time
     applyTheme();
     const v = loadView() || lifeRange();

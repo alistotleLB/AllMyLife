@@ -34,6 +34,7 @@ const DATA_FILE = path.join(DATA_DIR, 'allmylife.json');
 const BACKUP_DIR = path.join(DATA_DIR, 'backups');
 const PHOTO_DIR = path.join(DATA_DIR, 'photos');
 const HISTORY_FILE = path.join(DATA_DIR, 'undo-history.json'); // Undo's steps, so it works after closing
+const LIST_FILE = path.join(DATA_DIR, 'list-import.json'); // a list of titles being looked up, so it carries on after closing
 const KEEP_BACKUPS = 30; // one backup per day, last 30 days
 const MAX_JSON = 50 * 1024 * 1024; // the timeline and the Undo history (also in public/import.js and app.js)
 const MAX_PHOTO = 40 * 1024 * 1024;
@@ -573,6 +574,10 @@ function crc32Js(buf, crc = 0) {
 }
 const crc32 = typeof zlib.crc32 === 'function' ? (buf, crc = 0) => zlib.crc32(buf, crc) : crc32Js;
 const STREAM_OVER = 8 * 1024 * 1024; // bigger files go into a backup in pieces, never whole in memory
+// A backup reads this many photos ahead, up to this much memory. Windows' antivirus checks a file when
+// the app first opens it (3 to 8 ms each); one at a time, 70,000 files waited 10 minutes for that.
+const READ_AHEAD = 8;
+const READ_AHEAD_BYTES = 32 * 1024 * 1024;
 // A plain zip tops out at 4 GB and 65,535 files; past either, the backup adds ZIP64 records (as
 // Windows, 7-Zip and macOS read them), so a timeline of any size fits in one file.
 const ZIP32 = 0xffffffff;
@@ -684,8 +689,9 @@ async function backupContents() {
     names = (await fsp.readdir(PHOTO_DIR))
       .filter((n) => (PHOTO_NAME.test(n) || VIDEO_NAME.test(n)) && (!used || used.has(n)))
       .sort();
-  } catch {
-    names = [];
+  } catch (err) {
+    // No photos folder: nothing was ever added. One that can't be read stops the backup, or it would miss them all.
+    if (err.code !== 'ENOENT') throw Object.assign(new Error(`the photos folder can’t be read (${err.code})`), { code: err.code });
   }
   let bytes = json.length;
   const sizes = new Map(); // writeZip streams the big ones with these sizes
@@ -812,10 +818,30 @@ async function writeZip(c, day, rawWrite) {
     await addFile('allmylife.json', c.json, true);
     await addFile('README.txt', Buffer.from(README_TXT(day), 'utf8'), true);
     // Photos and videos are already compressed, so they are stored as they are.
+    const ahead = new Map(); // name -> its bytes, being read
+    let aheadBytes = 0;
+    let next = 0;
+    const readAhead = () => {
+      while (next < c.names.length && (!ahead.size || (ahead.size < READ_AHEAD && aheadBytes < READ_AHEAD_BYTES))) {
+        const n = c.names[next++];
+        if (c.sizes.get(n) > STREAM_OVER) continue;
+        const bytes = fsp.readFile(path.join(PHOTO_DIR, n));
+        bytes.catch(() => {}); // a failed read stops the backup at its turn, below
+        ahead.set(n, bytes);
+        aheadBytes += c.sizes.get(n);
+      }
+    };
     for (const n of c.names) {
-      const file = path.join(PHOTO_DIR, n);
-      if (c.sizes.get(n) > STREAM_OVER) await addBigFile(`photos/${n}`, file, c.sizes.get(n));
-      else await addFile(`photos/${n}`, await fsp.readFile(file), false);
+      const size = c.sizes.get(n);
+      if (size > STREAM_OVER) {
+        await addBigFile(`photos/${n}`, path.join(PHOTO_DIR, n), size);
+        continue;
+      }
+      readAhead();
+      const data = await ahead.get(n);
+      ahead.delete(n);
+      aheadBytes -= size;
+      await addFile(`photos/${n}`, data, false);
     }
     // The table of contents, in pieces of about 1 MB (70,000 entries are a few MB).
     const cdStart = offset;
@@ -888,15 +914,32 @@ async function saveBackup(file) {
   await queue.catch(() => {});
   const c = await backupContents();
   const part = `${file}.part`;
-  const out = fs.createWriteStream(part);
-  const write = (buf) => new Promise((resolve, reject) => out.write(buf, (err) => (err ? reject(err) : resolve())));
+  const out = fs.createWriteStream(part, { highWaterMark: 1024 * 1024 });
+  let failed = null;
+  out.on('error', (err) => (failed = failed || err));
+  // Waits only when 1 MB is queued: a wait for each small piece would queue behind the photos being read.
+  const write = (buf) =>
+    new Promise((resolve, reject) => {
+      if (failed) return reject(failed);
+      if (out.write(buf)) return resolve();
+      const onDrain = () => (out.off('error', onError), resolve());
+      const onError = (err) => (out.off('drain', onDrain), reject(err));
+      out.once('drain', onDrain);
+      out.once('error', onError);
+    });
   try {
     await writeZip(c, localDay(), write);
-    await new Promise((resolve, reject) => out.end((err) => (err ? reject(err) : resolve())));
+    // Saved only once the file is closed without an error: a drive can still refuse the last of it then.
+    if (failed) throw failed;
+    const closed = new Promise((resolve) => out.once('close', resolve));
+    out.end();
+    await closed;
+    if (failed) throw failed;
     await fsp.rename(part, file);
   } catch (err) {
     out.destroy();
-    await fsp.rm(part, { force: true });
+    if (!out.closed) await new Promise((r) => out.once('close', r)); // Windows can't delete an open file
+    await fsp.rm(part, { force: true }).catch(() => {}); // the reason it failed matters more
     throw err;
   }
 }
@@ -1779,6 +1822,110 @@ async function handleTitleKeys(req, res) {
   return sendJson(res, 200, Object.fromEntries(TITLE_SERVICES.map((s) => [s, !!next[s]])));
 }
 
+// One title of a list (listui.js): RAWG's first 20 games for it, with how many people have each (`added`),
+// which tells a known game from its namesakes. Its own limit, apart from the search box's: a list asks for
+// hundreds in a row. RAWG took 6 a second without trouble (19 Dec 2026).
+const LIST_PER_MINUTE = Number(process.env.ALLMYLIFE_LIST_PER_MINUTE) || 360;
+const listStamps = [];
+async function handleTitleList(req, res, query) {
+  if (!songCaller(req)) return send(res, 403, 'Forbidden');
+  if (req.method !== 'GET') return send(res, 405, 'Method not allowed');
+  const term = String(query.get('term') || '').trim().replace(/\s+/g, ' ').slice(0, 200).replace(/\p{Surrogate}/gu, '');
+  if (term.length < 1) return sendJson(res, 400, { error: 'short' });
+  const keys = await readKeys();
+  if (!keys.rawg) return sendJson(res, 200, { missing: ['rawg'] });
+  const now = Date.now();
+  while (listStamps.length && now - listStamps[0] > 60000) listStamps.shift();
+  if (listStamps.length >= LIST_PER_MINUTE) return sendJson(res, 429, { error: 'slow', retryIn: 60000 - (now - listStamps[0]) + 50 });
+  listStamps.push(now);
+  const r = await titleCall(() => rawgAsk(keys.rawg, '/games', `&page_size=20&search=${encodeURIComponent(term)}${query.get('precise') === '1' ? '&search_precise=true' : ''}`));
+  if (r.fail) return sendJson(res, r.fail === 'busy' ? 503 : 502, { error: r.fail });
+  if (!Array.isArray(r.data && r.data.results)) return sendJson(res, 502, { error: 'server' });
+  const games = r.data.results.map((g) => {
+    const x = rawgResult(g);
+    return x && { ...x, added: Number.isInteger(g.added) && g.added > 0 ? g.added : 0 };
+  }).filter(Boolean).slice(0, 20);
+  return sendJson(res, 200, { games });
+}
+
+// GET/PUT/DELETE /api/list-import: the list of titles being looked up, as the page wrote it (the page checks
+// it when it reads it back). Not part of the timeline, Undo or a backup.
+// Every list has an id, and a revision that goes up with each save: a window that has fallen behind (the
+// list was finished, thrown away or carried on in another one) gets 409 instead of bringing it back.
+// The window that saved last (`by`) may be behind by its own save, when the answer to it got lost.
+// PUT ?id=&rev=&by= (&start=1 for a new list) · DELETE ?id=&rev=&by= (its own list) or without an id (Start over: any list).
+const LIST_MAX = 24 * 1024 * 1024; // 5,000 titles with five choices each are about 9 MB
+// The file: { id, rev, by, list }, or the bare list (a file from before 2.9.0 was finished; its revision is 0).
+let listNow; // { id, rev, by } of the file, null without one; undefined until read
+const listsGone = new Set(); // ids deleted since the server started: a save still on its way doesn't bring one back
+async function listHeld() {
+  if (listNow !== undefined) return listNow;
+  try {
+    const f = JSON.parse(await fsp.readFile(LIST_FILE, 'utf8'));
+    listNow = typeof f.id === 'string' && f.id ? { id: f.id, rev: Number.isSafeInteger(f.rev) ? f.rev : 0, by: typeof f.by === 'string' ? f.by : '' } : null;
+  } catch (err) {
+    if (err.code && err.code !== 'ENOENT') throw err;
+    listNow = null; // no file, or one that can't be used
+  }
+  return listNow;
+}
+async function handleListImport(req, res, query) {
+  if (!fromThisMachine(req)) return send(res, 403, 'Forbidden');
+  const id = String(query.get('id') || '');
+  if (req.method === 'GET') {
+    const read = queue.then(async () => {
+      const held = await listHeld();
+      return held && { rev: held.rev, text: await fsp.readFile(LIST_FILE, 'utf8') };
+    });
+    queue = read.catch(() => {}); // a file that can't be read holds up nothing else
+    const got = await read;
+    if (got) {
+      const f = JSON.parse(got.text);
+      return sendJson(res, 200, { rev: got.rev, list: f.list || f });
+    }
+    res.writeHead(204, { 'Cache-Control': 'no-store' });
+    return res.end();
+  }
+  if (req.method !== 'PUT' && req.method !== 'DELETE') return send(res, 405, 'Method not allowed');
+  if (frozen) return send(res, 503, 'AllMyLife is moving your memories to another folder');
+  let buf = null;
+  if (req.method === 'PUT') {
+    if (!/^[\w-]{1,60}$/.test(id)) return send(res, 400, 'Which list?');
+    if (!String(req.headers['content-type'] || '').includes('application/json')) return send(res, 415, 'Expected JSON');
+    try {
+      buf = await readBody(req, LIST_MAX);
+    } catch (err) {
+      return send(res, err.status || 400, err.message);
+    }
+    if (buf[0] !== 0x7b || buf[buf.length - 1] !== 0x7d) return send(res, 400, 'Not a list');
+  }
+  const rev = Math.max(0, Number(query.get('rev')) || 0);
+  const by = String(query.get('by') || '').slice(0, 40);
+  const job = queue.then(async () => {
+    const held = await listHeld().catch((err) => {
+      if (buf || id) throw err;
+      return null; // Start over deletes a file it can't read too
+    });
+    const current = held && held.id === id && (held.rev === rev || (!!by && held.by === by));
+    if (!buf) {
+      if (id && held && !current) return false;
+      await fsp.rm(LIST_FILE, { force: true });
+      if (held) listsGone.add(held.id);
+      if (id) listsGone.add(id);
+      listNow = null;
+      return true;
+    }
+    if (held ? !current : query.get('start') !== '1' || listsGone.has(id)) return false;
+    const next = { id, rev: Math.max(rev, held ? held.rev : 0) + 1, by };
+    await writeAtomic(LIST_FILE, Buffer.concat([Buffer.from(`${JSON.stringify(next).slice(0, -1)},"list":`), buf, Buffer.from('}')]));
+    listNow = next;
+    return true;
+  });
+  queue = job.catch(() => {});
+  if (!(await job)) return send(res, 409, 'Another list, or a newer version of this one, is there');
+  return sendJson(res, 200, { ok: true, rev: listNow ? listNow.rev : 0 });
+}
+
 let active = 0; // requests still being answered (the desktop app waits for these before quitting)
 const server = http.createServer(async (req, res) => {
   // Photo and video requests only read, and a paused video keeps its request open for as long as
@@ -1796,6 +1943,8 @@ const server = http.createServer(async (req, res) => {
     else if (pathname === '/api/songs/search') await handleSongSearch(req, res, searchParams);
     else if (pathname === '/api/songs/ids') await handleSongIds(req, res, searchParams);
     else if (pathname === '/api/titles/search') await handleTitleSearch(req, res, searchParams);
+    else if (pathname === '/api/titles/list') await handleTitleList(req, res, searchParams);
+    else if (pathname === '/api/list-import') await handleListImport(req, res, searchParams);
     else if (pathname === '/api/titles/details') await handleTitleDetails(req, res, searchParams);
     else if (pathname === '/api/titles/keys') await handleTitleKeys(req, res);
     else if (pathname === '/api/backup.zip') await handleBackup(req, res, searchParams);
