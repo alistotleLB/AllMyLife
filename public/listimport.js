@@ -1,6 +1,7 @@
 /* AllMyLife: reading a plain list of titles and matching it (window.LLList).
- * Turns a text file (one title per line) into titles, and decides which of RAWG's answers a title means:
- * sure (one game), unsure (ask, with the likely ones first) or nothing close. It never guesses quietly.
+ * Turns a text file (one title per line) into titles, for every kind, and decides which of RAWG's answers a game's
+ * title means: sure (one game), unsure (ask, with the likely ones first) or nothing close. It never guesses quietly.
+ * Movies and series have their own rules, in listfilms.js, which compares names with the ones here.
  * Pure: no page, no network, no timeline (listui.js does those), so the tests run it in Node.
  * The rules come from a test on a real list of 560 games: docs/mockups/title-import/plan.md. */
 (function () {
@@ -23,31 +24,95 @@
     try {
       return new TextDecoder('utf-8', { fatal: true }).decode(b);
     } catch {
-      return new TextDecoder('windows-1252').decode(b);
+      // Windows' own letters: Western, unless the letters past A to Z come as whole Arabic words.
+      const arabic = new TextDecoder('windows-1256').decode(b);
+      const runs = arabic.match(/[^\x00-\x7f]{3,}/g) || [];
+      const letters = runs.join('');
+      return letters && (letters.match(/\p{Script=Arabic}/gu) || []).length >= 0.9 * letters.length ? arabic : new TextDecoder('windows-1252').decode(b);
     }
+  }
+
+  // A table saved by another app (Letterboxd, IMDb, a spreadsheet) as a plain list: its titles, with their years.
+  // Only with a first row that names the columns, the title and another usual one ("Game, The" is a title); anything
+  // else comes back as it is.
+  const COLUMN = { title: /^(title|name|movie|film|game|show|series|(movie|film|game|series|show) (title|name)|primary ?title)$/i, year: /^(year|release ?year|year released|release ?date|released|first air date)$/i, type: /^(title ?type|type|kind|media ?type)$/i };
+  const OTHER = /^(#|no\.?|id|const|position|.*\b(date|rating|ur[il]|votes|score)|genres?|directors?|developers?|publishers?|platforms?|consoles?|systems?|stores?|formats?|status|notes?|comments?|tags?|review|watched|rewatch|played|owned|hours|runtime.*|seasons?|episodes?|country|language)$/i;
+  function table(text) {
+    const first = /^\ufeff?[^\r\n]*/.exec(text)[0];
+    const sep = [',', ';', '\t'].find((s) => first.includes(s));
+    if (!sep) return text;
+    const rows = [[]];
+    let cell = '';
+    let quoted = false;
+    const s = text.replace(/^\ufeff/, '');
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (quoted) {
+        if (c !== '"') cell += c;
+        else if (s[i + 1] === '"') cell += s[++i];
+        else quoted = false;
+      } else if (c === '"' && !cell.trim()) {
+        quoted = true;
+        cell = '';
+      } else if (c === sep || c === '\n') {
+        rows[rows.length - 1].push(tidy(cell));
+        cell = '';
+        if (c === '\n') rows.push([]);
+      } else cell += c;
+    }
+    rows[rows.length - 1].push(tidy(cell));
+    const at = Object.fromEntries(Object.entries(COLUMN).map(([k, re]) => [k, rows[0].findIndex((x) => re.test(x))]));
+    if (at.title < 0 || quoted || !rows[0].some((x, i) => i !== at.title && (COLUMN.year.test(x) || COLUMN.type.test(x) || OTHER.test(x)))) return text;
+    // The rows under it have those columns too.
+    const under = rows.slice(1).filter((r) => r.some(Boolean));
+    if (under.filter((r) => r.length === rows[0].length).length < 0.8 * under.length) return text;
+    const groups = { '': [], Movies: [], Series: [] };
+    for (const r of rows.slice(1)) {
+      const title = r[at.title];
+      if (!title) continue;
+      const y = at.year < 0 ? null : /(?:19|20)\d\d/.exec(r[at.year] || '');
+      const type = at.type < 0 ? '' : r[at.type] || '';
+      const of = /episode|game/i.test(type) ? '' : /series|show|^tv$/i.test(type) ? 'Series' : /movie|film/i.test(type) ? 'Movies' : '';
+      groups[of].push(y && !/\((?:19|20)\d\d\)$/.test(title) ? `${title} (${y[0]})` : title);
+    }
+    // Headings only when the table holds both.
+    const both = groups.Movies.length && groups.Series.length;
+    return Object.entries(groups).flatMap(([k, list]) => (k && both && list.length ? [k, ...list] : list)).join('\n');
   }
 
   const tidy = (s) => String(s).replace(/\p{Surrogate}/gu, '').replace(/[™®©\u200b\ufeff]/g, '').replace(/[’‘]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, ' ').trim();
   const clip = (s) => String(s).slice(0, LINE).replace(/\p{Surrogate}/gu, ''); // never half an emoji: it can't be searched for
   // { titles: [{ line, year, n }], lines, repeats, cut }. `n`: how often the title is on the list.
-  // Bullets go. Numbers in front go only when the whole list is numbered ("13 Sentinels" stays).
+  // Bullets and tick boxes go, and lines that only divide ("---"); a title of signs ("$") stays. Numbers in front go
+  // only when the whole list is numbered, give or take a missing one ("13 Sentinels" stays).
   // A year in brackets at the end is the release year, used to choose between versions.
-  function parse(text) {
-    let rows = String(text || '').split(/\r\n|\r|\n/).map((s) => tidy(s).replace(/^[-*•–—·]\s+/, '')).filter((s) => /[\p{L}\p{N}]/u.test(s));
-    const numbered = rows.map((s) => /^(\d{1,4})\s*[.):]\s+(?=\S)/.exec(s));
-    if (rows.length > 1 && numbered.every(Boolean) && numbered.every((m, i) => !i || +m[1] === +numbered[i - 1][1] + 1)) rows = rows.map((s, i) => s.slice(numbered[i][0].length));
+  // `heading(row)`: a row that says what comes under it ('' for nothing in particular), or null; each part may be numbered by itself.
+  function parse(text, { heading = null } = {}) {
+    const all = String(text || '').split(/\r\n|\r|\n/).map((s) => tidy(s).replace(/^[-*•–—·]\s+/, '').replace(/^(?:\[[ xX✓✔]?\]\s+|[☐☑☒✓✔✅]\s*)/u, '')).filter((s) => s && !/^[-–—=_*~.…·•#+|\\/<>:;,'"`\s]+$/.test(s));
+    const parts = [{ kind: '', rows: [] }];
+    for (const s of all) {
+      const kind = heading ? heading(s) : null;
+      if (kind === null) parts[parts.length - 1].rows.push(s);
+      else parts.push({ kind, rows: [] });
+    }
+    let rows = parts.flatMap(({ kind, rows: own }) => {
+      const numbered = own.map((s) => /^(\d{1,4})\s*[.):-]\s+(?=\S)/.exec(s));
+      const strip = own.length > 1 && numbered.every(Boolean) && numbered.every((m, i) => !i || (+m[1] > +numbered[i - 1][1] && +m[1] <= +numbered[i - 1][1] + 3));
+      return own.map((s, i) => ({ raw: strip ? s.slice(numbered[i][0].length) : s, kind }));
+    });
     const cut = Math.max(0, rows.length - TITLES);
     rows = rows.slice(0, TITLES);
     const seen = new Map();
-    for (const raw of rows) {
+    for (const { raw, kind } of rows) {
       const y = /^(.*\S)\s*[([]((?:19|20)\d\d)[)\]]$/.exec(raw);
-      const line = clip(y ? y[1] : raw);
-      const k = `${line.toLowerCase()}|${y ? y[2] : ''}`;
+      const full = y ? y[1] : raw;
+      const line = clip(full);
+      const k = `${full.toLowerCase()}|${y ? y[2] : ''}|${kind}`; // the whole line: two long ones may only start the same
       if (seen.has(k)) seen.get(k).n++;
-      else seen.set(k, { line, year: y ? y[2] : '', n: 1 });
+      else seen.set(k, { line, year: y ? y[2] : '', n: 1, ...(kind ? { kind } : {}) });
     }
     const titles = [...seen.values()];
-    return { titles, lines: rows.length, repeats: titles.filter((t) => t.n > 1).length, cut };
+    return { titles, lines: rows.length, repeats: titles.filter((t) => t.n > 1).length, cut, headings: parts.length - 1 };
   }
 
   // ── Comparing names ────────────────────────────────────────────────────
@@ -68,6 +133,11 @@
   const likeNames = (a, b) => nameKey(a) === nameKey(b) || `${nameKey(a)} i` === nameKey(b) || (!!loose(a) && loose(a) === loose(b));
   const noNumber = (s) => words(s).filter((w) => !/^\d{1,2}$/.test(w)).join(' ');
 
+  // A year at the end without brackets: "Doom 2016". Not one still to come ("Battlefield 2042").
+  const endYear = (s) => {
+    const m = /^(.*\S)[\s,]+((?:19|20)\d\d)$/.exec(s);
+    return m && Number(m[2]) <= new Date().getFullYear() + 2 ? { line: m[1].replace(/,$/, ''), year: m[2] } : null;
+  };
   // Other ways to ask for a title that is still unsure: numerals swapped, no punctuation, each side of the colon.
   function variants(title) {
     const s = tidy(title);
@@ -81,6 +151,7 @@
       out.push(p[0]);
     }
     out.push(s.replace(/^(Disney's|Marvel's|Marvel) /i, ''));
+    if (endYear(s)) out.push(endYear(s).line);
     return [...new Set(out)].filter((x) => x.length > 1 && x.toLowerCase() !== s.toLowerCase());
   }
 
@@ -114,6 +185,18 @@
   // versions (the same name, other years), known (a much better known game of nearly the same name),
   // twice (listed more than once), similar.
   function decide(item, games) {
+    if (!words(item.line).length) { // signs only ("$"): the very same name, and asked about
+      const same = games.filter((g) => tidy(g.title) === tidy(item.line)).sort(byFame);
+      return same.length ? { st: 'ask', why: 'similar', opts: same.slice(0, OPTIONS) } : { st: 'none' };
+    }
+    const d = byName(item, games);
+    const e = !item.year && d.st !== 'ok' && endYear(tidy(item.line));
+    // "Doom 2016": the game from that very year, unless the number is in a game's own name ("Football Manager 2005").
+    if (!e || games.some((g) => [...words(e.line), e.year].every((w) => words(g.title).includes(w)))) return d;
+    const dated = byName({ ...item, ...e }, games);
+    return (dated.st === 'ok' && dated.pick.year === e.year) || (d.st === 'none' && dated.st === 'ask') ? dated : d;
+  }
+  function byName(item, games) {
     const d = rule(item, games);
     if (d.st !== 'ok') return d;
     // Never quietly against what the line or the game's name itself says: a year, or a note such as "(VR)".
@@ -189,11 +272,13 @@
   function titleFor(line, g, why) {
     const mine = tidy(line);
     const shout = mine === mine.toLowerCase() || (mine === mine.toUpperCase() && /\p{L}{4}/u.test(mine) && mine !== tidy(bare(g.title)));
-    if (why === 'pair' || (nameKey(mine) === nameKey(g.title) && !shout)) return mine;
+    // A note of yours that the game hasn't ("Doom (VR)", and plain Doom was picked) isn't its name.
+    const note = noted(mine) && fullKey(mine) !== fullKey(g.title);
+    if (why === 'pair' || (nameKey(mine) === nameKey(g.title) && !shout && !note)) return mine;
     return tidy(bare(g.title)) || mine;
   }
 
-  const api = { decode, parse, tidy, clip, nameKey, fullKey, alike, closest, bare, unyear, variants, decide, options, doubtful, titleFor, TITLES };
+  const api = { decode, table, parse, tidy, clip, nameKey, fullKey, alike, closest, unyear, variants, decide, options, doubtful, titleFor, TITLES };
   if (typeof window !== 'undefined') window.LLList = api;
   if (typeof module === 'object' && module.exports) module.exports = api; // the tests read it in Node too
 })();

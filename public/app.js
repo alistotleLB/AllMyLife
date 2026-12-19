@@ -586,7 +586,7 @@
     event: ['id', 'layerId', 'title', 'start', 'end', 'ongoing', 'approx', 'locked', 'colorId', 'hex', 'notes', 'photos', 'cover', 'noCover', 'links', 'people', 'tags', 'related', 'place', 'createdAt', 'updatedAt', 'source', 'posts', 'videos', 'songs', 'degree', 'titles', 'solo', 'rating'],
     song: ['id', 'title', 'versionTitle', 'artist', 'album', 'year', 'length', 'kind', 'ids', 'cover', 'link', 'byHand', 'idsChecked'],
     person: ['id', 'name', 'photo', 'cover', 'rel', 'met', 'cc', 'country', 'how', 'phone', 'email', 'notes'],
-    title: ['id', 'kind', 'title', 'original', 'year', 'endYear', 'ongoing', 'by', 'length', 'seasons', 'platforms', 'ids', 'cover', 'link', 'byHand', 'needsDetails', 'synopsis', 'backdrop', 'cast'],
+    title: ['id', 'kind', 'title', 'original', 'year', 'endYear', 'ongoing', 'by', 'length', 'seasons', 'platforms', 'ids', 'cover', 'link', 'byHand', 'needsDetails', 'synopsis', 'backdrop', 'cast', 'shared'],
   };
   function keepUnknown(out, from, known) {
     if (!from || typeof from !== 'object') return out;
@@ -7386,8 +7386,10 @@
   // follow (like a song's ISRC). One at a time; a busy TMDB or AllMyLife's own limit only means "later":
   // again after 5, 15, 30 and 60 s, then at the next start. Not an Undo step.
   // `found` keeps what TMDB said this session, so an Undo or Redo that brings back an older record gets it again.
+  // `list`: records from a list of titles, and those left from before: hundreds at once, so under the list's limit and
+  // put on the timeline 20 at a time (`held`: how many wait).
   // `form`: records still only in an open form (its memory can't be saved yet), and what to redraw there.
-  const TitleDetails = { queue: [], working: false, tries: new Map(), found: new Map(), form: new Map(), LATER: [5000, 15000, 30000, 60000] };
+  const TitleDetails = { queue: [], working: false, tries: new Map(), found: new Map(), form: new Map(), list: new Set(), held: 0, LATER: [5000, 15000, 30000, 60000] };
   const titleNeedsDetails = (t) => !!t && t.needsDetails === true && (t.kind === 'movie' || t.kind === 'series') && !!(t.ids && t.ids.tmdb);
   function lookUpTitleDetails(ids, form = {}) {
     if (!titlesOn() || Store.mode !== 'server' || Store.blocked) return;
@@ -7407,7 +7409,8 @@
           TitleDetails.form.delete(id);
           continue;
         }
-        const d = await LLTitles.details(t.kind, t.ids.tmdb);
+        const many = TitleDetails.list.has(id);
+        const d = await LLTitles.details(t.kind, t.ids.tmdb, { list: many });
         if (!d) {
           const n = (TitleDetails.tries.get(id) || 0) + 1;
           TitleDetails.tries.set(id, n);
@@ -7417,6 +7420,12 @@
         }
         TitleDetails.found.set(id, { tmdb: t.ids.tmdb, d });
         TitleDetails.form.delete(id);
+        if (many && !f) {
+          TitleDetails.list.delete(id);
+          TitleDetails.held++;
+          if (TitleDetails.held >= 20) putHeldTitleDetails();
+          continue;
+        }
         const cur = titleById(id); // the timeline may have changed (Undo, another window) meanwhile
         if (!cur && f) putTitleDetails(f.rec); // still only in the form: it goes on the timeline with them
         if (cur && !Store.blocked && !S.evDrag && putTitleDetails(cur)) {
@@ -7430,7 +7439,18 @@
       }
     } finally {
       TitleDetails.working = false;
+      putHeldTitleDetails();
     }
+  }
+  function putHeldTitleDetails() {
+    if (!TitleDetails.held) return;
+    TitleDetails.held = 0;
+    titleDetailsAfterDrag(); // during a drag: when it ends, which calls that too
+  }
+  // A list's own: all of them, at once.
+  function lookUpListDetails(ids) {
+    for (const id of ids) TitleDetails.list.add(id);
+    lookUpTitleDetails(ids);
   }
   // What TMDB said this session goes (back) on a record that still needs it. True when it changed.
   function putTitleDetails(t) {
@@ -7455,9 +7475,9 @@
     Store.schedule();
     refreshLibrary();
   }
-  // At most TITLE_DETAILS_START records a start (AllMyLife allows 40 TMDB and RAWG calls a minute).
-  const TITLE_DETAILS_START = 20;
-  const titleDetailsAtStart = () => lookUpTitleDetails((S.data.titles || []).filter(titleNeedsDetails).slice(0, TITLE_DETAILS_START).map((t) => t.id));
+  // At most TITLE_DETAILS_START records a start, one after another.
+  const TITLE_DETAILS_START = 500;
+  const titleDetailsAtStart = () => lookUpListDetails((S.data.titles || []).filter(titleNeedsDetails).slice(0, TITLE_DETAILS_START).map((t) => t.id));
 
   // One line icon per kind (a film frame, a screen, a game controller), used where there's no cover.
   const KIND_ICON = {
@@ -8271,11 +8291,14 @@
       const it = all.find((x) => x.key === LB.sel);
       if (S.filter && S.filter.type === 'lib') S.filter = libFilter(it);
     }
-    // A whole list at once (listui.js), and details for games that have only a name. Only where games are shown.
-    const bare = LB.kind === 'all' || LB.kind === 'game' ? LLListUI.plainGames().length : -1;
+    // A whole list at once (listui.js), and details for titles that have only a name. Songs can't come as a list yet.
+    const film = LB.kind === 'movie' || LB.kind === 'series';
+    const bareFilms = LB.kind === 'all' || film ? LLListUI.plain('film').length : 0;
+    const bareGames = LB.kind === 'all' || LB.kind === 'game' ? LLListUI.plain('game').length : 0;
+    const lookUp = (n, kind, one, many) => (n ? `<button type="button" class="link-btn" data-lib-add="${kind}">Look up ${plural(n, one, many)} without details</button>` : '');
     const more = $('[data-lib-more]', libEl);
-    more.hidden = bare < 0;
-    more.innerHTML = bare < 0 ? '' : `<button type="button" class="link-btn" data-lib-add="list">Add a list of games…</button>${bare ? `<button type="button" class="link-btn" data-lib-add="plain">Look up ${plural(bare, 'game', 'games')} without details</button>` : ''}`;
+    more.hidden = LB.kind === 'music';
+    more.innerHTML = more.hidden ? '' : `<button type="button" class="link-btn" data-lib-add="list">Add a list${LB.kind === 'all' ? '' : ` of ${LB.kind === 'movie' ? 'movies' : LB.kind === 'series' ? 'series' : 'games'}`}…</button>${lookUp(bareFilms, 'film', 'movie or series', 'movies and series')}${lookUp(bareGames, 'game', 'game', 'games')}`;
     // Nothing yet: the kinds and the find box would do nothing, so they wait until there is something.
     $('.lib-kinds', libEl).hidden = !all.length;
     $('.lib-find', libEl).hidden = !all.length;
@@ -8332,7 +8355,7 @@
   libEl.addEventListener('click', (e) => {
     if (e.target.closest('[data-lib-close]')) return closeLibrary();
     const la = e.target.closest('[data-lib-add]');
-    if (la) return la.dataset.libAdd === 'plain' ? LLListUI.upgrade() : LLListUI.open();
+    if (la) return la.dataset.libAdd === 'list' ? LLListUI.open(LB.kind) : LLListUI.upgrade(la.dataset.libAdd);
     const k = e.target.closest('[data-lib-kind]');
     if (k) {
       LB.kind = k.dataset.libKind;
@@ -14526,7 +14549,7 @@
       };
       openModal(
         `<h2>Start over with an empty timeline?</h2>
-        <p class="erase-warn"><b>Everything on your timeline will be deleted:</b> ${n ? `all ${plural(n, 'memory', 'memories')}` : 'your layers'}${extra}, and your layers and color codes go back to the starting set. Only your name, birthday and timeline years are kept.${LLListUI.state().list ? ' The list of games you haven’t finished adding is forgotten too.' : ''}</p>
+        <p class="erase-warn"><b>Everything on your timeline will be deleted:</b> ${n ? `all ${plural(n, 'memory', 'memories')}` : 'your layers'}${extra}, and your layers and color codes go back to the starting set. Only your name, birthday and timeline years are kept.${LLListUI.state().list ? ' The list you haven’t finished adding is forgotten too.' : ''}</p>
         ${keep ? `<label class="check erase-backup"><input type="checkbox" data-backup checked><span>Save a backup file first <em>(recommended)</em><small>You can bring everything back later with Settings → Restore from backup.</small></span></label>` : ''}
         <p class="form-err erase-msg" data-erase-msg role="alert" hidden></p>
         <div class="modal-actions"><span class="sp"></span>
@@ -16309,6 +16332,7 @@
     }
     if (S.popOnClose) closePopover();
     flushPerson();
+    await LLListUI.flush(); // a list being added just now is part of the last change
     for (let i = 0; i < 40 && (Store.dirty || Store.saving) && !Store.blocked; i++) {
       if (!Store.saving) await Store.flush();
       else await new Promise((r) => setTimeout(r, 100));
@@ -16318,16 +16342,16 @@
     if (!ok) toast('Your last change isn’t saved yet. Close AllMyLife again to quit anyway.');
     else await HistFile.flush();
     if (!(await LLListUI.flush()) && ok) {
-      toast('Your newest answers for the list of games aren’t saved yet. Close AllMyLife again to quit anyway.');
+      toast('Your newest answers for the list you’re adding aren’t saved yet. Close AllMyLife again to quit anyway.');
       return false;
     }
-    return ok;
+    return ok && !Store.dirty && !Store.saving;
   };
 
   window.addEventListener('beforeunload', (e) => {
     if (S.popOnClose) closePopover(); // save a form that's still open
     flushPerson();
-    if (Store.dirty || Store.saving || S.importing || S.uploads) {
+    if (Store.dirty || Store.saving || S.importing || S.uploads || LLListUI.unsaved()) {
       Store.flush();
       e.preventDefault();
       e.returnValue = '';
@@ -18391,7 +18415,9 @@
         return true;
       },
       tour: () => T.on,
-      homeLayer: (kind) => (itemLayer(kind, false) || S.data.layers.find((l) => !isCountryLayer(l)) || S.data.layers[0]).id,
+      details: lookUpListDetails,
+      // `make`: for one with a date, which shows there (see saving the item form).
+      homeLayer: (kind, make = false) => (itemLayer(kind, make) || S.data.layers.find((l) => !isCountryLayer(l)) || S.data.layers[0]).id,
       openLibrary: (kind) => {
         openLibrary();
         LB.kind = kind;

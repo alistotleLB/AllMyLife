@@ -14,7 +14,7 @@
  *   node tests/import-x.cjs           the X (Twitter) reader, layer and screen
  *   node tests/songs.cjs [--shots <dir>]  songs in memories, against a local stub of Apple and MusicBrainz
  *   node tests/titles.cjs [--shots <dir>] movies, series and games, and Your library, against a stub of TMDB and RAWG
- *   node tests/list-import.cjs [--shots <dir>] adding a list of games from a text file, against a stub of RAWG
+ *   node tests/list-import.cjs [--shots <dir>] adding a list of games, movies or series from a text file, against stubs of RAWG and TMDB
  *   node tests/items.cjs [--shots <dir>]  movies, series, songs and games on their own, against the same stub
  *   npm test -- --only tour --shots <folder>
  *                                    also save a picture of each tour step
@@ -45,7 +45,7 @@ function expect(cond, msg) {
 
 // ---------- syntax ----------
 async function syntax() {
-  for (const f of ['server.js', 'electron/main.cjs', 'electron/preload.cjs', 'electron/quiet.cjs', 'electron/storage.cjs', 'electron/health.cjs', 'public/app.js', 'public/fbimport.js', 'public/igimport.js', 'public/ximport.js', 'public/import.js', 'public/platforms.js', 'public/songs.js', 'public/titles.js', 'public/listimport.js', 'public/listui.js', 'scripts/publish.cjs', 'tools/make-fb-fixture.cjs', 'tools/make-fb-stress.cjs', 'tools/stress-import.cjs', 'tools/bench-save.cjs', 'tools/bench-page.cjs', 'tests/browser.cjs', 'tests/edge.cjs', 'tests/import-reader.cjs', 'tests/server-media.cjs', 'tests/import-flow.cjs', 'tests/day-sheet.cjs', 'tests/day-layer.cjs', 'tests/import-screen.cjs', 'tests/import-instagram.cjs', 'tests/import-x.cjs', 'tests/songs.cjs', 'tests/titles.cjs', 'tests/items.cjs', 'tests/big-backup.cjs', 'tests/photos.cjs', 'tools/screenshot-shots.cjs']) {
+  for (const f of ['server.js', 'electron/main.cjs', 'electron/preload.cjs', 'electron/quiet.cjs', 'electron/storage.cjs', 'electron/health.cjs', 'public/app.js', 'public/fbimport.js', 'public/igimport.js', 'public/ximport.js', 'public/import.js', 'public/platforms.js', 'public/songs.js', 'public/titles.js', 'public/listimport.js', 'public/listfilms.js', 'public/listui.js', 'scripts/publish.cjs', 'tools/make-fb-fixture.cjs', 'tools/make-fb-stress.cjs', 'tools/stress-import.cjs', 'tools/bench-save.cjs', 'tools/bench-page.cjs', 'tests/browser.cjs', 'tests/edge.cjs', 'tests/import-reader.cjs', 'tests/server-media.cjs', 'tests/import-flow.cjs', 'tests/day-sheet.cjs', 'tests/day-layer.cjs', 'tests/import-screen.cjs', 'tests/import-instagram.cjs', 'tests/import-x.cjs', 'tests/songs.cjs', 'tests/titles.cjs', 'tests/items.cjs', 'tests/big-backup.cjs', 'tests/photos.cjs', 'tools/screenshot-shots.cjs', 'tools/match-films.cjs']) {
     execFileSync(process.execPath, ['--check', path.join(ROOT, f)], { stdio: 'pipe' });
   }
   // Two functions with the same name in one scope pass --check, but the later one silently replaces the

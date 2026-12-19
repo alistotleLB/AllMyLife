@@ -75,12 +75,13 @@
   // A movie's or series' details from TMDB (director, length, seasons); null when they can't be had now
   // (the memory then keeps the title, marked `needsDetails`, and app.js asks again later). AllMyLife's own
   // limit (429) or a busy TMDB (503) is waited out once, as a search does.
-  async function details(kind, id) {
+  // `list`: one of a list of titles: under the list's limit, not the search box's, its synopsis in this computer's language.
+  async function details(kind, id, { list = false } = {}) {
     for (let tries = 0; ; tries++) {
       let res;
       let data;
       try {
-        ({ res, data } = await getJson(`/api/titles/details?kind=${kind}&id=${encodeURIComponent(id)}`));
+        ({ res, data } = await getJson(`/api/titles/details?${list ? `list=1&lang=${lang()}&` : ''}kind=${kind}&id=${encodeURIComponent(id)}`));
       } catch {
         return null;
       }
@@ -162,7 +163,8 @@
     const ia = a.ids || {};
     const ib = b.ids || {};
     if (ia.tmdb || ib.tmdb) return !!ia.tmdb && ia.tmdb === ib.tmdb;
-    if (ia.rawg || ib.rawg) return !!ia.rawg && ia.rawg === ib.rawg;
+    // One RAWG entry can stand for several games ("Pokémon Red, Blue, Yellow"): under each name it is a game of its own.
+    if (ia.rawg || ib.rawg) return !!ia.rawg && ia.rawg === ib.rawg && (!(a.shared || b.shared) || norm(a.title) === norm(b.title));
     return !!a.byHand && !!b.byHand && norm(a.title) === norm(b.title) && (a.year || '') === (b.year || '');
   }
   // Checks a saved record (from a file): known fields only, each the right shape; app.js keeps the rest.
@@ -203,6 +205,7 @@
     }
     if (linkOf(t.link)) out.link = str(t.link);
     if (t.byHand === true) out.byHand = true;
+    if (t.shared === true && out.kind === 'game' && outIds.rawg) out.shared = true;
     if (t.needsDetails === true && out.kind !== 'game' && outIds.tmdb && !out.byHand) out.needsDetails = true;
     return out;
   }
@@ -254,7 +257,7 @@
   }
   const waitText = (left) => `Searching a lot in a short time. Searching again in ${left} s…`;
 
-  const api = { search, details, keys, setKey, record, withDetails, byHand, sameTitle, clean, coverOf, backdropOf, linkOf, metaParts, platformsText, fmtLength, yearsText, failText, waitText, KINDS, _cache: cache };
+  const api = { lang, search, details, keys, setKey, record, withDetails, byHand, sameTitle, clean, coverOf, backdropOf, linkOf, metaParts, platformsText, fmtLength, yearsText, failText, waitText, KINDS, _cache: cache };
   if (typeof window !== 'undefined') window.LLTitles = api;
   if (typeof module === 'object' && module.exports) module.exports = api; // the tests read it in Node too
 })();

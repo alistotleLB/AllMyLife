@@ -4,8 +4,8 @@ Version numbers follow MAJOR.MINOR.PATCH. A fix-only release raises the last num
 
 ## 2.9.0
 
-- Add a list of games: choose or paste a text file with one title per line, and AllMyLife finds each game’s picture and year. It asks when it isn’t sure, and you see everything before it’s added.
-- Games without details: give the ones you added by name their picture and year, all in one go from Your library.
+- Add a list of movies, series or games: choose or paste a text file with one title per line, and AllMyLife finds each one’s picture and year. It asks when it isn’t sure, and you see everything before it’s added.
+- Titles without details: give the movies, series and games you added by name their picture and year, all in one go from Your library.
 - Faster backups: a timeline with many photos is backed up several times faster, and a backup stops if your photos can’t be read, rather than leaving them out.
 
 ## 2.8.2 (18 December 2026)

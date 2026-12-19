@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /*
- * Adding a list of titles (listimport.js, listui.js): reading a text file, deciding which game a title
- * means, the wall, the questions, adding in one Undo step, plain entries and their details later, Pause,
- * RAWG busy or a key refused, and carrying on after closing. Never goes online: a small stand-in for RAWG
- * answers, and every picture address is blocked in the test browser.
+ * Adding a list of titles (listimport.js, listfilms.js, listui.js): reading a text file, deciding which game,
+ * movie or series a title means, the wall, the questions, adding in one Undo step, plain entries and their details later, Pause,
+ * RAWG busy or a key refused, and carrying on after closing. Never goes online: small stand-ins for RAWG and
+ * TMDB answer, and every picture address is blocked in the test browser.
  *
  *   node tests/list-import.cjs           or   npm test -- --only list
  *
@@ -77,15 +77,88 @@ function logic() {
   expect(encodeURIComponent(L.parse(`${'a'.repeat(199)}😀😀`).titles[0].line) === 'a'.repeat(199) && encodeURIComponent(L.parse('Doom \ud83d').titles[0].line) === 'Doom', 'a long line was cut inside an emoji');
 }
 
+// ── From the audit of 19 Dec 2026: each of these went wrong before ────────
+const tried = [];
+const check1 = (what, ok, got) => { if (!ok) tried.push(`${what}${got === undefined ? '' : ` (${got})`}`); };
+function auditRules() {
+  const L = require('../public/listimport.js');
+  const g = (id, title, year, added) => ({ id: String(id), title, year: String(year || ''), added });
+  const lib = [g(1, 'DOOM (2016)', 2016, 20000), g(2, 'DOOM', 1993, 5000), g(3, 'Prey (2017)', 2017, 9000), g(4, 'God of War (2018)', 2018, 15000), g(5, 'Dead Space (2008)', 2008, 9000), g(6, 'Dead Space', 2023, 3000), g(7, 'Battlefield 2042', 2021, 900), g(8, 'Football Manager', 2004, 60), g(9, 'Football Manager 2005 Deluxe', 2004, 50)];
+  const say = (line) => { const d = L.decide({ line, n: 1, year: '' }, lib.filter((x) => L.nameKey(x.title).split(' ')[0] === L.nameKey(line).split(' ')[0])); return `${d.st}:${d.pick ? d.pick.id : (d.opts || []).map((x) => x.id).join()}`; };
+  // A5: a year without brackets chooses the version, but never when it is part of a name.
+  for (const [line, want] of Object.entries({ 'Doom 2016': 'ok:1', 'Prey 2017': 'ok:3', 'God of War 2018': 'ok:4', 'Dead Space, 2023': 'ok:6', 'Battlefield 2042': 'ok:7', 'Football Manager 2005': 'ask:9' })) check1(`“${line}” as a game`, say(line).startsWith(want), say(line));
+  check1('“Doom 1999”, a year no version has', !say('Doom 1999').startsWith('ok'), say('Doom 1999'));
+  check1('the title of “Doom 2016”', L.titleFor('Doom 2016', lib[0], 'name') === 'DOOM', L.titleFor('Doom 2016', lib[0], 'name'));
+  // A14: the name of the game that was picked, not a note it doesn't have.
+  check1('Doom picked for “Doom (VR)”', L.titleFor('Doom (VR)', { title: 'DOOM' }, 'chosen') === 'DOOM', L.titleFor('Doom (VR)', { title: 'DOOM' }, 'chosen'));
+  // A13: a title of signs only stays, a line drawn between titles goes; two long lines are two.
+  const lines = (t) => L.parse(t).titles.map((x) => x.line).join('|');
+  check1('titles of signs only', lines('$\n!!!\n---\n* * *\n=====\n•\nDune') === '$|!!!|Dune', lines('$\n!!!\n---\n* * *\n=====\n•\nDune'));
+  check1('“$” as a game', L.decide({ line: '$', n: 1, year: '' }, lib).st === 'none');
+  check1('two long lines that start the same', L.parse(`${'x'.repeat(200)} one\n${'x'.repeat(200)} two`).titles.length === 2);
+  // A19: numbers with a gap, “1-”, and tick boxes.
+  check1('a numbered list with a gap', lines('1. Heat\n2. Ronin\n4. Fargo') === 'Heat|Ronin|Fargo', lines('1. Heat\n2. Ronin\n4. Fargo'));
+  check1('“1- ” in front', lines('1- Heat\n2- Ronin') === 'Heat|Ronin', lines('1- Heat\n2- Ronin'));
+  check1('tick boxes', lines('- [x] Heat\n[ ] Ronin\n☑ Fargo') === 'Heat|Ronin|Fargo', lines('- [x] Heat\n[ ] Ronin\n☑ Fargo'));
+  check1('numbers that are names', lines('13 Sentinels\n50 Cent\n1942') === '13 Sentinels|50 Cent|1942' && lines('7. Zinc\n2. Other') === '7. Zinc|2. Other');
+  // A19: Arabic in Windows' own letters, beside French.
+  const arabic = Uint8Array.from([0xc7, 0xe1, 0xdd, 0xed, 0xe1, 0x20, 0xc7, 0xe1, 0xc3, 0xd2, 0xd1, 0xde, 10, 0x44, 0x75, 0x6e, 0x65]).buffer;
+  check1('an Arabic Windows file', L.decode(arabic).startsWith('الفيل الأزرق'), L.decode(arabic));
+  check1('a French Windows file', L.decode(Uint8Array.from([0x41, 0x6d, 0xe9, 0x6c, 0x69, 0x65, 10, 0xc9, 0x74, 0xe9]).buffer) === 'Amélie\nÉté');
+  // A19: a table from another app.
+  const table = (t) => (L.table ? L.table(t) : t);
+  const box = table('Date,Name,Year,Letterboxd URI\n2024-01-02,"Dune, Part One",2021,https://boxd.it/a\n2024-01-03,Parasite,2019,https://boxd.it/b');
+  check1('a Letterboxd file', box === 'Dune, Part One (2021)\nParasite (2019)', box);
+  const imdb = table('Const,Your Rating,Title,Title Type,Year\ntt1,9,Heat,Movie,1995\ntt2,10,Breaking Bad,TV Series,2008');
+  check1('an IMDb file', imdb === 'Movies\nHeat (1995)\nSeries\nBreaking Bad (2008)', imdb);
+  const comma = 'Game, The\nThe Good, the Bad and the Ugly';
+  check1('a list that starts with “Game, The”', table(comma) === comma, table(comma));
+  const dates = 'The Perfect Date, Movie\nHeat\nRonin';
+  check1('a list that starts with “The Perfect Date, Movie”', table(dates) === dates, table(dates));
+  check1('a sheet of games', table('Game,Console\nHades II,PC\nPortal 2,PC') === 'Hades II\nPortal 2', table('Game,Console\nHades II,PC\nPortal 2,PC'));
+  check1('a spreadsheet', table('Title;Rating\nHeat;9') === 'Heat', table('Title;Rating\nHeat;9'));
+  check1('a plain list with commas', table('Dune, Part One\nThe Good, the Bad and the Ugly') === 'Dune, Part One\nThe Good, the Bad and the Ugly');
+  // A17: one RAWG entry for several games: each is a game of its own everywhere.
+  const T = require('../public/titles.js');
+  const red = { kind: 'game', title: 'Pokémon Red', ids: { rawg: '9' }, shared: true };
+  check1('Pokémon Red and Blue', !T.sameTitle(red, { ...red, title: 'Pokémon Blue' }) && T.sameTitle(red, { ...red }) && T.sameTitle({ kind: 'game', title: 'Hades 2', ids: { rawg: '8' } }, { kind: 'game', title: 'Hades II', ids: { rawg: '8' } }) && T.clean(red).shared === true);
+}
+async function auditFilms() {
+  const F = require('../public/listfilms.js');
+  const f = (kind, id, title, year, added) => ({ id: `${kind}:${id}`, kind, title, year: String(year), added });
+  const tok = (s) => s.toLowerCase().replace(/[^a-z0-9 ]/g, '').split(' ');
+  const run = async (line, list, kinds = ['movie', 'series'], more = {}) => {
+    const d = await F.find({ ...F.parse(line).titles[0], ...more }, kinds, { search: async (k, q, y) => (more.search ? more.search(k, q, y) : list.filter((g) => g.kind === k && (!y || g.year === y) && tok(q).every((w) => tok(g.title).includes(w)))), alts: async () => [], known: async () => list });
+    return `${d.st}:${d.pick ? d.pick.id : (d.opts || []).map((g) => g.id).join()}`;
+  };
+  // A2: the end of a name that reads like a remark.
+  const bad = [f('movie', 1, 'Breaking', 2022, 600), f('movie', 2, 'El Camino: A Breaking Bad Movie', 2019, 5000), f('series', 3, 'Breaking Bad', 2008, 15000), f('movie', 4, 'Here We Go', 2020, 50), f('movie', 5, 'Mamma Mia! Here We Go Again', 2018, 4500), f('movie', 6, 'Dune', 2021, 16000)];
+  for (const line of ['Breaking Bad', 'Here We Go Again']) { const got = await run(line, bad, ['movie']); check1(`“${line}” on a list of movies`, got.startsWith('ask:'), got); }
+  check1('a remark after a title still finds it', /^(ok|ask):movie:6/.test(await run('Dune great', bad, ['movie'])), await run('Dune great', bad, ['movie']));
+  // A3: one name, a movie and a series: asked about, however well known one is.
+  for (const votes of [20, 99]) { const got = await run('Heat', [f('movie', 1, 'Heat', 1995, 10000), f('series', 2, 'Heat', 2005, votes)]); check1(`Heat, and a series with ${votes} votes`, got === 'ask:movie:1,series:2', got); }
+  const twins = [f('movie', 1, 'Fargo', 2014, 5000), f('series', 2, 'Fargo', 2014, 30)];
+  check1('a movie and a series of one name and year', (await run('Fargo (2014)', twins)) === 'ask:movie:1,series:2', await run('Fargo (2014)', twins));
+  check1('a series hardly anyone knows', (await run('Heat', [f('movie', 1, 'Heat', 1995, 10000), f('series', 2, 'Heat', 2005, 2)])) === 'ok:movie:1');
+  // A7: the year that was written, when TMDB's first answer is a year off.
+  const off = await run('Sample (2020)', [], ['movie'], { search: (k, q, y) => (y === '2020' ? [f('movie', 2, 'Sample', 2020, 900)] : [f('movie', 1, 'Sample', 2019, 900)]) });
+  check1('“Sample (2020)”', off === 'ok:movie:2', off);
+  const spelled = await run('Sampel (2020)', [f('movie', 1, 'Sample', 2019, 900)], ['movie'], { search: (k, q, y) => (/sampel/i.test(q) ? [] : y === '2020' ? [f('movie', 2, 'Sample', 2020, 900)] : [f('movie', 1, 'Sample', 2019, 900)]) });
+  check1('“Sampel (2020)”', spelled === 'ok:movie:2', spelled);
+  // N3: a part of another name never goes before the name itself.
+  const crash = await run('Crash (2005)', [f('movie', 1, 'Crash', 2004, 3000), f('movie', 2, 'Ultimate Fights: Crash', 2005, 200)], ['movie']);
+  check1('“Crash (2005)”', crash === 'ok:movie:1' || crash.startsWith('ask:movie:1'), crash);
+}
+
 // ── What would be added, against a library of its own ────────────────────
 function plans() {
-  const window = { LLList: require('../public/listimport.js') };
-  require('vm').runInNewContext(fs.readFileSync(path.join(ROOT, 'public/listui.js'), 'utf8'), { window, document: { querySelector: () => null }, navigator: {}, Promise, setTimeout, clearTimeout });
+  const window = { LLList: require('../public/listimport.js'), LLFilms: require('../public/listfilms.js'), LLTitles: require('../public/titles.js') };
+  require('vm').runInNewContext(fs.readFileSync(path.join(ROOT, 'public/listui.js'), 'utf8'), { window, document: { querySelector: () => null }, navigator: {}, Promise, setTimeout, clearTimeout, AbortController });
   let titles = [];
   window.LLListUI.init({ server: () => false, data: () => ({ titles, events: [{ titles: titles.map((t) => t.id) }] }) });
   const had = (id, title, year = '', rawg = '') => ({ id, kind: 'game', title, year, ...(rawg ? { ids: { rawg } } : { byHand: true }) });
   const game = (id, title, year) => ({ id, title, year, platforms: [], added: 100 });
-  const bare = (line, year = '') => ({ line, year, st: 'plain', pick: [], opts: [] });
+  const bare = (line, year = '', more) => ({ line, year, st: 'plain', pick: [], opts: [], ...more });
   const found = (line, pick, more = {}) => ({ line, year: '', st: 'ok', why: 'name', pick: [].concat(pick), opts: [], ...more });
   const plan = (lib, items) => {
     titles = lib;
@@ -118,17 +191,116 @@ function plans() {
   const two = [game('3', 'God of War (2018)', '2018'), game('4', 'God of War I', '2005')];
   is('two versions', plan([had('a', 'God of War')], [up('God of War', two)]), 'God of War I/2005|a>God of War|0|0');
   is('two versions, the game undone', plan([], [up('God of War', two)]), '||0|0');
+
+  // 5. Movies and series: one name can be both, and TMDB's numbers are per kind.
+  const film = (kind, id, title, year) => ({ id: `${kind}:${id}`, kind, title, year, cover: '' });
+  const hadFilm = (id, kind, title, year = '', tmdb = '') => ({ id, kind, title, year, ...(tmdb ? { ids: { tmdb } } : { byHand: true }) });
+  const planFilms = (lib, items) => {
+    titles = lib;
+    const p = window.LLListUI.plan(items, 'film');
+    return [p.adds.map((a) => `${a.kind}:${a.title}/${a.g ? a.g.year : a.year}`).join(), p.updates.map((u) => `${u.rec}>${u.kind}:${u.title}`).join(), p.have, p.twice].join('|');
+  };
+  const fargo = [film('movie', '275', 'Fargo', '1996'), film('series', '60622', 'Fargo', '2014')];
+  is('the movie there, the series listed', planFilms([hadFilm('a', 'movie', 'Fargo', '1996', '275')], [found('Fargo', fargo[1])]), 'series:Fargo/2014||0|0');
+  is('both, with one number', planFilms([], [found('One', film('movie', '7', 'One', '2001')), found('Two', film('series', '7', 'Two', '2002'))]), 'movie:One/2001,series:Two/2002||0|0');
+  is('names only, as what they are', planFilms([hadFilm('a', 'movie', 'Fargo')], [bare('Fargo', '', { as: 'series' }), bare('Fargo', '', { as: 'movie' })]), 'series:Fargo/||1|0');
+  is('a misspelled name there gets its details', planFilms([hadFilm('a', 'movie', 'Intersteller')], [found('Intersteller', film('movie', '1', 'Interstellar', '2014'), { why: 'spelling' })]), '|a>movie:Interstellar|0|0');
+  is('its own name is there', planFilms([hadFilm('a', 'series', 'The Crown')], [found('The Crown S02', film('series', '2', 'The Crown', '2016'))]), '|a>series:The Crown|0|0');
+  is('found by hand under another name', planFilms([hadFilm('a', 'movie', 'Fargo')], [found('Fargo', film('movie', '3', 'Heat', '1995'), { why: 'searched' })]), 'movie:Heat/1995||0|0');
+  is('a movie by name turns out to be a series', planFilms([hadFilm('a', 'movie', 'Fargo')], [found('Fargo', fargo[1], { rec: 'a', as: 'movie', why: 'chosen' })]), '|a>series:Fargo|0|0');
+  is('a guessed movie, there as a series', planFilms([hadFilm('a', 'series', 'Breaking Bad', '2008', '1396')], [bare('Breaking Bad', '', { as: 'movie' })]), '||1|0');
+  is('said to be a movie, there as a series', planFilms([hadFilm('a', 'series', 'Fargo', '2014', '60622')], [bare('Fargo', '', { as: 'movie', kind: 'movie' })]), 'movie:Fargo/||0|0');
+  is('there as a guessed movie, found as a series', planFilms([hadFilm('a', 'movie', 'Breaking Bad')], [found('Breaking Bad', film('series', '1396', 'Breaking Bad', '2008'), { as: 'movie' })]), '|a>series:Breaking Bad|0|0');
+  is('the series picked beside a movie by name', planFilms([hadFilm('a', 'movie', 'Fargo')], [found('Fargo', fargo[1], { as: 'movie', why: 'chosen' })]), 'series:Fargo/2014||0|0');
+  is('names without letters', planFilms([], [bare('$'), bare('!!!')]), 'movie:$/,movie:!!!/||0|0');
+
+  // From the audit. A1: another title picked for a line is a new one; the memory by the line's name stays as it is.
+  const isnt = (what, got, want) => check1(what, got === want, `${got}, not ${want}`);
+  const heat = film('movie', '120', 'Heat: Part Two', '2024');
+  isnt('another movie picked', planFilms([hadFilm('a', 'movie', 'Heat')], [found('Heat', heat, { why: 'chosen' })]), 'movie:Heat: Part Two/2024||0|0');
+  isnt('the same movie picked', planFilms([hadFilm('a', 'movie', 'Heat')], [found('Heat', film('movie', '119', 'Heat', '1972'), { why: 'chosen' })]), '|a>movie:Heat|0|0');
+  isnt('the right one of two picked for a misspelled line', planFilms([hadFilm('a', 'movie', 'Scarfce')], [found('Scarfce', film('movie', '9', 'Scarface', '1983'), { why: 'chosen', means: 'Scarface' })]), '|a>movie:Scarface|0|0');
+  isnt('another movie with nearly the name', planFilms([hadFilm('a', 'movie', 'The Room')], [found('The Room', film('movie', '7', 'Room', '2015'), { why: 'searched' })]), 'movie:Room/2015||0|0');
+  isnt('another movie, its name without the year in it', planFilms([hadFilm('a', 'movie', 'Wonder Woman 1984')], [found('Wonder Woman 1984', film('movie', '8', 'Wonder Woman', '2017'), { why: 'chosen' })]), 'movie:Wonder Woman/2017||0|0');
+  for (const l of [[fargo[1], fargo[0]], [fargo[0], fargo[1]]]) isnt('both picked for a movie by name', planFilms([hadFilm('a', 'movie', 'Fargo')], [{ ...found('Fargo', l[0], { rec: 'a', as: 'movie', why: 'chosen' }), pick: l }]), 'series:Fargo/2014|a>movie:Fargo|0|0');
+  // That movie is there already: the series is new, and the memory by name stays a movie.
+  isnt('both picked, the movie there already', planFilms([hadFilm('a', 'movie', 'Fargo'), hadFilm('b', 'movie', 'Fargo', '1996', fargo[0].id.split(':')[1])], [{ ...found('Fargo', fargo[1], { rec: 'a', as: 'movie', why: 'chosen' }), pick: fargo }]), 'series:Fargo/2014||1|0');
+  // A6: a movie by name is the movie's on the list, whatever the order.
+  const both = [found('Fargo', fargo[1], { year: '2014', as: 'movie', why: 'year' }), found('Fargo', fargo[0], { year: '1996', as: 'movie', why: 'year' })];
+  for (const l of [both, [...both].reverse()]) { const got = planFilms([hadFilm('a', 'movie', 'Fargo')], l); check1('Fargo, the movie and the series', /^series:Fargo\/2014\|a>movie:Fargo\|/.test(got), got); }
+  // A4: a series under its heading on a list of movies keeps its match. A16: games stay games whatever was chosen here before.
+  const series = { id: 'series:1396', kind: 'series', title: 'Breaking Bad', year: '2008', cover: '', added: 9 };
+  const back = window.LLListUI.clean({ version: 1, id: 'x', kind: 'movie', items: [{ line: 'Breaking Bad', kind: 'series', as: 'series', st: 'ok', why: 'chosen', opts: [series], pick: [series] }] });
+  check1('a series on a list of movies, read back', back.items[0].st === 'ok' && back.items[0].pick.length === 1, back.items[0].st);
+  window.LLListUI.state().view.kind = 'movie';
+  const game1 = window.LLListUI.clean({ version: 1, id: 'x', kind: 'game', items: [{ line: 'Celeste', st: 'ok', why: 'name', opts: [], pick: [{ ...celeste, slug: 's' }] }] }).items[0].pick[0];
+  window.LLListUI.state().view.kind = '';
+  check1('a list of games read where Movies was chosen', game1 && game1.id === '1' && game1.slug === 's', game1 && game1.id);
+  // A10: a damaged value is repaired, not thrown over.
+  let odd = null;
+  try { odd = window.LLListUI.clean({ version: 1, id: 'x', kind: 'game', items: [{ line: 'x', n: { valueOf: null, toString: null } }] }); } catch { /* reported */ }
+  check1('a damaged number in a kept list', !!odd && odd.items[0].n === 1);
+  // A18: the ones that were tried last time wait behind those that weren't.
+  titles = Array.from({ length: 5001 }, (_, i) => had(`t${i}`, `G${i}`));
+  check1('more than 5,000 plain titles are counted', window.LLListUI.plain('game').length === 5001, window.LLListUI.plain('game').length);
+}
+
+// ── Movies and series, in Node: the rules on a small TMDB of its own ─────
+// kind, id, name, year, votes, its original name, its other names
+const FILMS = [
+  ['movie', 101, 'Dune', 2021, 16000], ['movie', 102, 'Dune', 1984, 3700], ['movie', 103, 'The Matrix', 1999, 29000], ['movie', 104, 'Interstellar', 2014, 42000],
+  ['movie', 105, 'Caramel', 2007, 261, 'سكر بنات'], ['movie', 106, 'Fargo', 1996, 8000], ['movie', 107, 'Daredevil', 2003, 5700], ['movie', 108, 'SVU', 0, 0],
+  ['movie', 109, 'The Lord of the Rings: The Two Towers', 2002, 25000], ['movie', 110, 'Kill Bill: Vol. 2', 2004, 15800], ['movie', 111, 'Blade Runner', 1982, 15800], ['movie', 112, 'Blade Runner 2049', 2017, 16200],
+  ['movie', 113, 'Avatar', 2009, 33000], ['movie', 114, 'Aliens', 1986, 10000], ['movie', 115, 'Alien 2: On Earth', 1980, 82], ['movie', 116, 'Spider-Man', 2002, 22000], ['movie', 117, 'SILO', 2024, 0], ['movie', 119, 'Heat', 1972, 20], ['movie', 120, 'Heat: Part Two', 2024, 1000],
+  ['movie', 121, 'Parasite', 2019, 18000], ['movie', 122, 'Parasite', 2020, 5], ['movie', 123, '$', 1971, 60],
+  ['series', 101, 'Breaking Bad', 2008, 19000], ['series', 202, 'The Crown', 2016, 5000], ['series', 203, 'Fargo', 2014, 3600], ['series', 204, 'Marvel’s Daredevil', 2015, 5500, '', ['Daredevil']],
+  ['series', 205, 'How I Met Your Mother', 2005, 6100], ['series', 206, 'Silo', 2023, 3000], ['series', 207, '24', 2001, 1900], ['series', 208, 'The Fugitive', 1963, 70], ['movie', 118, 'The Fugitive', 1993, 5100],
+].map(([kind, id, name, year, votes, original = '', names = []]) => ({ kind, id, name, year, votes, original: original || name, names }));
+// As TMDB searches: every word somewhere in its names, the last one may be only a start.
+const tokens = (s) => s.toLowerCase().normalize('NFKD').replace(/[’'.]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ');
+const searchFilms = (kind, q, year) => FILMS.filter((f) => {
+  const have = [f.name, f.original, ...f.names].flatMap(tokens);
+  return f.kind === kind && (!year || f.year === Number(year)) && tokens(q).every((w, i, all) => have.some((h) => h === w || (i === all.length - 1 && h.startsWith(w))));
+});
+async function filmRules() {
+  const F = require('../public/listfilms.js');
+  const p = F.parse('# Movies\n1. Dune (2021)\n2. Heat\n\nTV Series:\n- The Crown\n- The Crown\nMy list of things');
+  expect(p.lines === 5 && p.headings === 2 && p.titles.map((t) => `${t.line}|${t.year}|${t.kind}|${t.n}`).join(';') === 'Dune|2021|movie|1;Heat||movie|1;The Crown||series|2;My list of things||series|1', `headings were read as ${JSON.stringify(p)}`);
+  expect(F.parse('The Movies\nSeries 7: The Contenders').titles.length === 2 && require('../public/listimport.js').parse('Series\nMovies').titles.length === 2, 'a title was taken for a heading');
+  expect(F.kindOf('The Crown S02') === 'series' && F.kindOf('Fargo (movie)') === 'movie' && F.kindOf('The Truman Show') === '', 'what a line says it is was read wrong');
+  const shape = (f) => ({ id: `${f.kind}:${f.id}`, kind: f.kind, title: f.name, original: f.original, year: f.year ? String(f.year) : '', added: f.votes });
+  const api = { search: async (k, q, y) => searchFilms(k, q, y).map(shape), alts: async (g) => FILMS.find((f) => `${f.kind}:${f.id}` === g.id).names, known: async () => FILMS.filter((f) => f.votes > 250).map(shape) };
+  const say = async (line, kinds = ['movie', 'series'], more = {}) => {
+    const d = await F.find({ ...F.parse(line).titles[0], ...more }, kinds, api);
+    return `${d.st}:${d.pick ? d.pick.id : (d.opts || []).map((g) => g.id).join()}`;
+  };
+  const want = {
+    Interstellar: 'ok:movie:104', 'Matrix, The': 'ok:movie:103', 'سكر بنات': 'ok:movie:105', 'The Two Towers': 'ok:movie:109', // sure
+    Intersteller: 'ok:movie:104', 'Kill Bill part two': 'ok:movie:110', '24 season one': 'ok:series:207', 'The Crown S02 - loved it': 'ok:series:202', 'Breaking Bad 10/10': 'ok:series:101',
+    'Blade Runner 2049': 'ok:movie:112', 'Dune 2021': 'ok:movie:101', 'Dune (1985)': 'ok:movie:102',
+    Dune: 'ask:movie:101,movie:102', Fargo: 'ask:movie:106,series:203', Daredevil: 'ask:movie:107,series:204', 'The Fugitive': 'ask:movie:118,series:208', // could be several
+    HIMYM: 'ask:series:205', 'Avatar (cartoon)': 'ask:movie:113', SVU: 'ask:movie:108', // never quietly: initials, a note, one nobody knows
+    'Nothing Like That Here': 'none:',
+  };
+  const got = await Promise.all(Object.keys(want).map((line) => say(line)));
+  Object.entries(want).forEach(([line, w], i) => expect(got[i] === w, `“${line}” came out as ${got[i]}, not ${w}`));
+  expect((await say('Fargo', ['series'])) === 'ok:series:203' && (await say('Fargo', ['movie', 'series'], { kind: 'movie' })) === 'ok:movie:106' && (await say('Fargo season 2')) === 'ok:series:203', 'what the list or the line says it is was not followed');
+  expect((await say('Breaking Bad S01', ['movie'])) === 'none:' && (await say('Fargo S02', ['movie'])) === 'ask:movie:106' && (await say('Fargo (movie)', ['series'])) === 'ask:series:203', 'a line that says it is the other kind was matched quietly');
+  expect((await say('Heat')) === 'ask:movie:120,movie:119' && (await say('Parasite (2020)')) === 'ask:movie:121,movie:122', 'a far better known namesake was passed over, or took a name that is another one’s');
+  expect((await say('$ (1971)')) === 'ask:movie:123' && (await say('!!! (1999)')) === 'none:', 'a name without letters broke the rules');
+  expect((await say('Silo 2024')).startsWith('ask:series:206') && !(await say('alien part 2')).startsWith('ok') && !(await say('Spiderman NWH', ['movie'])).startsWith('ok'), 'a wrong one was taken quietly');
 }
 
 // ── A stand-in for RAWG ──────────────────────────────────────────────────
 function stub() {
-  const state = { busy: 0, refuse: false, fail: '', delay: 30, calls: 0 };
+  const state = { busy: 0, refuse: false, fail: '', delay: 30, calls: 0, details: 0 };
   const srv = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
     const json = (status, obj) => setTimeout(() => {
       res.writeHead(status, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(obj));
     }, state.delay);
+    if (u.pathname.startsWith('/tmdb/')) return tmdb(u, json, state);
     if (state.refuse || u.searchParams.get('key') !== KEY) return json(401, {});
     if (!u.pathname.endsWith('/games')) return json(200, { results: [] });
     state.calls++;
@@ -138,6 +310,27 @@ function stub() {
     json(200, { results: GAMES.filter((g) => g.name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9 ]/g, '').includes(t[0])).map((g) => ({ id: g.id, slug: `g${g.id}`, name: g.name, released: g.year ? `${g.year}-05-01` : null, added: g.added, background_image: `https://media.rawg.io/media/games/${g.id}.jpg`, parent_platforms: [{ platform: { name: 'PC' } }], platforms: [{ platform: { name: 'PC' } }] })) });
   });
   return new Promise((resolve) => srv.listen(0, '127.0.0.1', () => resolve({ state, url: `http://127.0.0.1:${srv.address().port}`, close: () => srv.close() })));
+}
+
+// TMDB's part of the stand-in: searches, other names, the best known ones, and details.
+function tmdb(u, json, state) {
+  if (state.refuse || u.searchParams.get('api_key') !== KEY) return json(401, {});
+  state.calls++;
+  if (state.busy > 0) return (state.busy--, json(503, {}));
+  if (state.noSeries && u.pathname.endsWith('/search/tv')) return json(500, {});
+  const at = u.pathname.replace('/tmdb/3', '');
+  const asFilm = (f) => ({ id: f.id, ...(f.kind === 'movie' ? { title: f.name, original_title: f.original, release_date: f.year ? `${f.year}-05-01` : '' } : { name: f.name, original_name: f.original, first_air_date: `${f.year}-05-01` }), vote_count: f.votes, poster_path: `/p${f.id}.jpg`, overview: `About ${f.name}.` });
+  let m;
+  if ((m = /^\/search\/(movie|tv)$/.exec(at))) return json(200, { results: searchFilms(m[1] === 'tv' ? 'series' : 'movie', u.searchParams.get('query'), u.searchParams.get('primary_release_year') || u.searchParams.get('first_air_date_year')).map(asFilm) });
+  if ((m = /^\/(?:discover\/(movie|tv)|(movie|tv)\/top_rated)$/.exec(at))) return json(200, { total_pages: 1, results: FILMS.filter((f) => f.kind === ((m[1] || m[2]) === 'tv' ? 'series' : 'movie') && f.votes > 250).map(asFilm) });
+  if ((m = /^\/(movie|tv)\/(\d+)(\/alternative_titles)?$/.exec(at))) {
+    const f = FILMS.find((x) => x.id === Number(m[2]) && x.kind === (m[1] === 'tv' ? 'series' : 'movie'));
+    if (!f) return json(404, {});
+    if (m[3]) return json(200, state.noNames ? {} : { [m[1] === 'tv' ? 'results' : 'titles']: f.names.map((title) => ({ title })) });
+    state.details++;
+    return json(200, f.kind === 'movie' ? { runtime: 120, overview: `About ${f.name}.`, credits: { cast: [{ name: 'Maya Okafor' }], crew: [] } } : { number_of_seasons: 3, overview: `About ${f.name}.`, aggregate_credits: { cast: [] } });
+  }
+  return json(200, {}); // the key is tried with /configuration
 }
 
 // ── Part 2, the app ──────────────────────────────────────────────────────
@@ -163,6 +356,7 @@ async function app(api, shots) {
       await b.click('#menuBtn');
       await b.click('#menu [data-act="list"]');
       await b.waitFor(`document.querySelector('.lw [data-text]')`, 4000);
+      await b.click('.lw [data-kind="game"]');
     };
     const shot = (n) => shots && b.shot(path.join(shots, `list-${n}.png`));
     await ready();
@@ -182,7 +376,7 @@ async function app(api, shots) {
     expect(/Look up 3 games without details/.test(await text('[data-lib-more]')), `Your library offers “${await text('[data-lib-more]')}”`);
 
     // 2. A key saved in the window; then the plain games get their details, keeping their records.
-    await b.click('[data-lib-add="plain"]');
+    await b.click('[data-lib-add="game"]');
     await b.waitFor(`document.querySelector('.lw-key [data-tk-key]')`, 4000);
     await b.ev(`document.querySelector('.lw-key [data-tk-key]').value = '${KEY}'`);
     await b.click('.lw-key [data-tk-save]');
@@ -474,21 +668,376 @@ async function app(api, shots) {
   }
 }
 
-async function check({ shots } = {}) {
-  logic();
-  plans();
-  const api = await stub();
+// ── Part 3, movies and series in the app ─────────────────────────────────
+async function filmsApp(api, shots) {
+  const browser = require('./browser.cjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'allmylife-test-films-'));
+  const demo = JSON.parse(fs.readFileSync(path.join(ROOT, 'demo/demo-timeline.json'), 'utf8'));
+  demo.settings = { ...demo.settings, tourDone: true, seenVersion: VERSION };
+  fs.writeFileSync(path.join(dir, 'allmylife.json'), JSON.stringify(demo));
+  const kept = path.join(dir, 'list-import.json');
+  const b = await browser.open({ dataDir: dir, width: 1400, height: 900, env: { ALLMYLIFE_TITLES_API: api.url, ALLMYLIFE_KEYS_FILE: path.join(dir, 'search-keys.json') } });
   try {
-    await app(api, shots);
+    await b.cdp('Network.enable');
+    await b.cdp('Network.setBlockedURLs', { urls: ['*rawg.io*', '*tmdb.org*'] });
+    const ready = () => b.waitFor('window.__allmylifeUndo && window.LLListUI && document.querySelectorAll("#lanes [data-ev]").length > 5', 10000);
+    await ready();
+    const before = new Set((await b.ev('__allmylifeUndo.data()')).titles.map((t) => t.id));
+    const films = async () => (await b.ev('__allmylifeUndo.data()')).titles.filter((t) => !before.has(t.id));
+    const layerOf = async (id) => {
+      const d = await b.ev('__allmylifeUndo.data()');
+      const e = d.events.find((x) => x.solo && x.titles[0] === id);
+      return d.layers.find((l) => l.id === e.layerId).name;
+    };
+    const type = (text) => b.ev(`(() => { const t = document.querySelector('.lw [data-text]'); t.value = ${JSON.stringify(text)}; t.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+    const settled = () => b.waitFor('!LLListUI.state().list.items.some((x) => x.st === "wait") && !LLListUI.state().run.on', 15000);
+    const text = (sel) => b.ev(`(document.querySelector(${JSON.stringify(sel)}) || {}).textContent || ''`);
+    const states = () => b.ev(`LLListUI.state().list.items.map((x) => x.line + ':' + x.st + (x.pick[0] ? '=' + x.pick[0].id : '')).join('|')`);
+    const menu = async () => {
+      await b.click('#menuBtn');
+      await b.click('#menu [data-act="list"]');
+      await b.waitFor(`document.querySelector('.lw [data-text]')`, 4000);
+    };
+    const shot = (n) => shots && b.shot(path.join(shots, `films-${n}.png`));
+
+    // 1. What is on the list comes first; without a key: connect TMDB, or names only, each as its heading says.
+    await menu();
+    await type('Movies\nInterstellar\nFargo\nSeries\nThe Crown');
+    await b.waitFor(`/Choose what’s on the list first/.test(document.querySelector('[data-side]').textContent)`, 3000);
+    expect(await b.ev(`document.querySelector('[data-lw="start"]').disabled && !document.querySelector('[data-lw="plain"]')`), 'a list could start before its kind was chosen');
+    await shot('0-kind');
+    await b.click('.lw [data-kind="film"]');
+    await b.waitFor(`document.querySelector('.lw-key [data-tk="tmdb"] [data-tk-key]') && document.querySelector('.lw-sum b').textContent === '3'`, 4000).catch(() => { throw new Error('movies and series did not ask for TMDB, or headings were counted'); });
+    await shot('1-nokey');
+    await b.click('[data-lw="plain"]');
+    await b.waitFor(`document.querySelector('#modal').hidden && !document.querySelector('[data-lib-more]').hidden`, 4000);
+    let g = await films();
+    expect(g.map((t) => `${t.kind}:${t.title}`).join() === 'movie:Interstellar,movie:Fargo,series:The Crown' && g.every((t) => t.byHand), `a plain list saved as ${JSON.stringify(g)}`);
+    expect((await b.ev('__allmylifeUndo.labels()')).slice(-1)[0] === 'Add a list of 3 titles', 'a plain list has the wrong Undo step');
+
+    // One of them has a date, on a movies layer; there is no series layer yet.
+    await b.ev(`(() => { const d = __allmylifeUndo.data(); const t = d.titles.find((x) => x.title === 'Fargo' && x.byHand); const e = d.events.find((x) => x.solo && x.titles[0] === t.id); d.layers.push({ ...d.layers.find((l) => l.id === 'l_hobby'), id: 'l_movies', name: 'Movies', holds: 'movie' }); Object.assign(e, { layerId: 'l_movies', start: '2015-03-01' }); return 1; })()`);
+
+    // 2. TMDB connected there; the plain ones get their details. Each is looked for as either kind, and one that
+    // turns out to be the other kind changes, layer included.
+    await b.click('[data-lib-add="film"]');
+    await b.waitFor(`document.querySelector('.lw-key [data-tk-key]')`, 4000);
+    await b.ev(`document.querySelector('.lw-key [data-tk-key]').value = '${KEY}'`);
+    await b.click('.lw-key [data-tk-save]');
+    await b.waitFor(`document.querySelector('[data-lw="start"]') && !document.querySelector('[data-lw="start"]').disabled`, 5000);
+    await b.click('[data-lw="start"]');
+    await settled();
+    expect((await states()) === 'Interstellar:ok=movie:104|Fargo:ask|The Crown:ok=series:202', `the plain ones came out as ${await states()}`);
+    await b.click('[data-lw="choose"]');
+    expect(/Which “Fargo” did you watch/.test(await text('.lw-q')) && /Movie · 1996/.test(await text('.lw-opts')) && /Series · 2014/.test(await text('.lw-opts')), `the question reads “${await text('.lw-ask')}”`);
+    await shot('2-question');
+    await b.click('.lw-opt[data-id="series:203"]');
+    await b.waitFor(`LLListUI.state().list.items[1].det`, 4000).catch(() => { throw new Error('a pick by hand did not get its details'); });
+    await b.click('[data-lw="add"]');
+    await b.waitFor(`document.querySelector('#modal').hidden`, 4000);
+    const ids = g.map((t) => t.id);
+    g = await films();
+    expect(g.map((t) => `${t.kind}:${t.ids.tmdb}/${t.year}`).join() === 'movie:104/2014,series:203/2014,series:202/2016' && g.every((t, i) => t.id === ids[i] && !t.byHand && !t.needsDetails), `looking up plain ones saved ${JSON.stringify(g)}`);
+    expect(g[0].length === 120 && g[0].cast[0] === 'Maya Okafor' && g[2].seasons === 3 && /About The Crown/.test(g[2].synopsis), 'the details were not saved');
+    expect((await layerOf(g[1].id)) === 'Series', `a dated movie that is a series is on the layer ${await layerOf(g[1].id)}`);
+
+    // 3. A mixed list: the mess people type, one series on several lines, and what is there already.
+    await menu();
+    await b.click('.lw [data-kind="film"]');
+    await type('Matrix, The\nDune\nBreaking Bad S01\nBreaking Bad S02\nIntersteller\nسكر بنات\nHIMYM\nFargo\nQuite Another Thing\nUnknown Show (tv series)');
+    await b.waitFor(`document.querySelector('[data-lw="start"]') && !document.querySelector('[data-lw="start"]').disabled`, 4000);
+    await shot('3-ready');
+    api.state.delay = 200;
+    api.state.busy = 8;
+    await b.click('[data-lw="start"]');
+    await b.waitFor(`/TMDB is busy/.test(document.querySelector('[data-count]').textContent)`, 5000).catch(() => { throw new Error('a busy TMDB was not mentioned'); });
+    await shot('4-busy');
+    await b.key('Escape');
+    expect(/^Looking up movies and series/.test(await text('#listPill')), `the closed window's bar reads “${await text('#listPill')}”`);
+    await b.reload();
+    await ready();
+    await b.waitFor(`!document.querySelector('#listPill').hidden`, 4000);
+    api.state.delay = 10;
+    await b.click('#listPill');
+    await settled();
+    const st = await states();
+    expect(/^Matrix, The:ok=movie:103\|Dune:ask\|Breaking Bad S0\d:(ok=series:101|same)\|Breaking Bad S0\d:(ok=series:101|same)\|Intersteller:ok=movie:104\|سكر بنات:ok=movie:105\|HIMYM:ask\|Fargo:ask\|Quite Another Thing:none\|Unknown Show \(tv series\):none$/.test(st) && (st.match(/:same/g) || []).length === 1, `the list came out as ${st}`);
+    await shot('5-wall');
+    expect(/you wrote “سكر بنات”/.test(await b.ev(`document.querySelector('.lw-tile[data-i="5"]').textContent`)), 'a title found under another name does not say what was typed');
+    await b.click('[data-lw="choose"]');
+    await b.click('.lw-opt[data-id="movie:102"]');
+    expect(/Is “HIMYM” this one/.test(await text('.lw-q')), `the second question reads “${await text('.lw-q')}”`);
+    await b.key('1');
+    await b.click('.lw-opt[data-id="movie:106"]');
+    await b.waitFor(`document.querySelector('.lw-wall')`, 3000);
+    // One not found: kept as a movie or a series, or searched for in both.
+    await b.ev(`document.querySelector('.lw-tile[data-i="8"]').click()`);
+    await b.ev(`document.querySelector('[data-q]').value = 'blade runner'`);
+    await b.click('.lw-search button');
+    await b.waitFor(`document.querySelector('.lw-opt[data-id="movie:111"]')`, 4000);
+    await shot('6-search');
+    await b.click('[data-lw="keep"][data-as="series"]');
+    expect(/Name only, as a series/.test(await b.ev(`document.querySelector('.lw-tile[data-i="8"]').textContent`)), 'a name kept as a series does not say so');
+    await shot('7-review');
+    const label = await text('[data-lw="add"]');
+    expect(label === 'Add 8 to library', `the button reads “${label}”`);
+    await b.waitFor(`LLListUI.state().list.items.every((x) => x.st !== 'ok' || x.det)`, 4000);
+    await b.click('[data-lw="add"]');
+    await b.waitFor(`document.querySelector('#modal').hidden`, 4000);
+    g = (await films()).slice(3);
+    const names = g.map((t) => `${t.kind}:${t.title}/${t.ids.tmdb || '-'}`).join('|');
+    expect(names === 'movie:The Matrix/103|movie:Dune/102|series:Breaking Bad/101|movie:Caramel/105|series:How I Met Your Mother/205|movie:Fargo/106|series:Quite Another Thing/-|series:Unknown Show (tv series)/-', `the list saved as ${names}`);
+    expect(g[3].original === 'سكر بنات' && g.filter((t) => t.ids.tmdb).every((t) => !t.needsDetails), 'an original title or the details were lost');
+    expect(/1 was there already/.test(await text('#toast')), `the message reads “${await text('#toast')}”`);
+    await b.ev('__allmylifeUndo.undo()');
+    expect((await films()).length === 3, 'one Undo did not take the whole list back');
+    await sleep(1200);
+    expect(!fs.existsSync(kept), 'the finished list was kept');
+
+    // 4. From the Series tab: series, at once. Details that don't come now are looked up by the app later.
+    await b.click('[data-lib-kind="series"]');
+    await b.click('[data-lib-add="list"]');
+    await b.waitFor(`document.querySelector('.lw [data-kind="series"][aria-pressed="true"]')`, 4000).catch(() => { throw new Error('the Series tab did not choose Series'); });
+    await type('Silo');
+    await b.waitFor(`document.querySelector('[data-lw="start"]') && !document.querySelector('[data-lw="start"]').disabled`, 4000);
+    await b.ev(`(() => { window.__fetch = window.fetch; window.fetch = (u, o) => (/titles\\/details/.test(u) ? Promise.reject(new Error('net')) : window.__fetch(u, o)); return 1; })()`);
+    await b.click('[data-lw="start"]');
+    await settled();
+    expect((await states()) === 'Silo:ok=series:206' && /Add 1 to library/.test(await text('[data-lw="add"]')), `a series list came out as ${await states()}`);
+    await b.click('[data-lw="add"]');
+    await b.waitFor(`document.querySelector('#modal').hidden`, 4000);
+    expect((await films())[3].needsDetails === true, 'missing details were not marked for later');
+    // 5. Movies answer and series don't: half an answer is not a match. Then a saved list that was changed by hand.
+    await b.ev('window.fetch = window.__fetch, 1');
+    await b.click('[data-lib-kind="all"]');
+    await b.click('[data-lib-add="list"]');
+    await b.waitFor(`document.querySelector('.lw [data-text]')`, 4000);
+    await b.click('.lw [data-kind="film"]');
+    await type('The Matrix');
+    await b.waitFor(`document.querySelector('[data-lw="start"]') && !document.querySelector('[data-lw="start"]').disabled`, 4000);
+    api.state.noSeries = true;
+    await b.click('[data-lw="start"]');
+    await b.waitFor('LLListUI.state().list.items[0].st !== "wait"', 60000);
+    expect((await b.ev('LLListUI.state().list.items[0].why')) === 'failed', `with no answer about series, The Matrix came out as ${await states()}`);
+    api.state.noSeries = false;
+    await b.waitFor('!LLListUI.state().run.on', 5000);
+    const was = await b.ev('LLListUI.state().list');
+    const matrix = { id: 'movie:103', kind: 'movie', title: 'The Matrix', year: '1999', cover: '', added: 5 };
+    const clean = await b.ev(`LLListUI.clean(${JSON.stringify({ ...was, items: [{ line: '$', year: '', n: 1, st: 'ok', why: 'chosen', opts: [], pick: [matrix] }, { line: 'Fargo', year: '', n: 1, st: 'ok', why: 'name', opts: [], pick: [{ ...matrix, id: 'series:203' }] }] })})`);
+    expect(clean.items[0].pick.length === 1 && !clean.items[1].pick.length, 'a saved pick that says two kinds was kept');
+    const bad = b.errors.filter((e) => !/ERR_BLOCKED|Failed to load/.test(e));
+    expect(!bad.length, `the page reported ${bad[0]}`);
   } finally {
-    api.close();
+    await b.close();
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+}
+
+// ── Part 4, from the audit of 19 Dec 2026, in the app ────────────────────
+async function auditApp(api, shots) {
+  const browser = require('./browser.cjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'allmylife-test-audit-'));
+  const demo = JSON.parse(fs.readFileSync(path.join(ROOT, 'demo/demo-timeline.json'), 'utf8'));
+  demo.settings = { ...demo.settings, tourDone: true, seenVersion: VERSION };
+  // A movie by name, with a date and notes of its own; and a match whose details never came.
+  const own = { ...demo.events[0], layerId: demo.layers[0].id, end: '', photos: [], cover: null, solo: true, posts: undefined, source: undefined };
+  demo.titles = [...(demo.titles || []), { id: 'heat', kind: 'movie', title: 'Heat', year: '', ids: {}, byHand: true }];
+  demo.events.push({ ...own, id: 'ev_heat', title: 'Heat', start: '2019-05-04', notes: 'With Sam', titles: ['heat'] });
+  fs.writeFileSync(path.join(dir, 'allmylife.json'), JSON.stringify(demo));
+  const kept = path.join(dir, 'list-import.json');
+  const keys = path.join(dir, 'search-keys.json');
+  fs.writeFileSync(keys, JSON.stringify({ tmdb: KEY, rawg: KEY }));
+  // A list from a newer version is waiting.
+  const newer = JSON.stringify({ id: 'later', rev: 4, by: 'x', list: { version: 2, id: 'later', kind: 'song', items: [{ line: 'Yesterday' }] } });
+  fs.writeFileSync(kept, newer);
+  const b = await browser.open({ dataDir: dir, width: 1400, height: 900, env: { ALLMYLIFE_TITLES_API: api.url, ALLMYLIFE_KEYS_FILE: keys, ALLMYLIFE_LIST_PER_MINUTE: '60' } });
+  try {
+    await b.cdp('Network.enable');
+    await b.cdp('Network.setBlockedURLs', { urls: ['*rawg.io*', '*tmdb.org*'] });
+    const ready = () => b.waitFor('window.__allmylifeUndo && window.LLListUI && document.querySelectorAll("#lanes [data-ev]").length > 5', 10000);
+    const text = (sel) => b.ev(`(document.querySelector(${JSON.stringify(sel)}) || {}).textContent || ''`);
+    const settled = () => b.waitFor('LLListUI.state().list && !LLListUI.state().list.items.some((x) => x.st === "wait") && !LLListUI.state().run.on', 15000);
+    const shot = (n) => shots && b.shot(path.join(shots, `audit-${n}.png`));
+    const open = async (kind, list) => {
+      await b.ev(`void LLListUI.open('${kind}')`);
+      await b.waitFor(`document.querySelector('.lw [data-text]')`, 6000);
+      await b.ev(`(() => { const t = document.querySelector('.lw [data-text]'); t.value = ${JSON.stringify(list)}; t.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+      await b.waitFor(`document.querySelector('[data-lw="start"]') && !document.querySelector('[data-lw="start"]').disabled`, 4000);
+    };
+    const data = () => b.ev('__allmylifeUndo.data()');
+    await ready();
+
+    // A10. A list this version can't open is left alone until you say so.
+    await sleep(600);
+    expect(fs.existsSync(kept) && fs.readFileSync(kept, 'utf8') === newer, 'a newer version’s list was deleted at the start');
+    await b.ev(`void LLListUI.open('movie')`);
+    await b.waitFor(`/Throw away the unfinished list/.test(document.querySelector('#modalCard').textContent)`, 4000);
+    await shot('1-strange');
+    await b.click('[data-no]');
+    await sleep(300);
+    expect(fs.existsSync(kept) && !(await b.ev(`!!document.querySelector('.lw')`)), 'Cancel removed a newer version’s list, or opened a new one over it');
+    await b.ev(`void LLListUI.open('movie')`);
+    await b.waitFor(`document.querySelector('[data-yes]')`, 4000);
+    await b.click('[data-yes]');
+    await b.waitFor(`document.querySelector('.lw [data-text]')`, 6000).catch(() => { throw new Error('after throwing the old list away, no new one could be added'); });
+    expect(!fs.existsSync(kept), 'the old list stayed');
+    await b.key('Escape');
+    await sleep(200);
+
+    // A damaged file isn't written over either, and its list can only be thrown away by you.
+    await b.stopServer();
+    fs.writeFileSync(kept, '{"id":"half","rev":2,"list":{"version":1,"items":[{"li'); // cut off
+    await b.startServer();
+    const putNew = () => b.ev(`fetch('/api/list-import?id=new1&rev=0&by=x&start=1', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then((r) => r.status)`);
+    expect((await putNew()) === 409, 'a new list went over one that was cut off');
+    await b.stopServer();
+    fs.writeFileSync(kept, JSON.stringify({ rev: 2, list: { version: 1, id: 'half', kind: 'movie', items: [{ line: 'Heat' }] } })); // whose list it is, is gone
+    await b.startServer();
+    expect((await putNew()) === 409, 'a new list went over a damaged one');
+    await b.reload();
+    await ready();
+    await sleep(600);
+    await b.ev(`void LLListUI.open('movie')`);
+    await b.waitFor(`document.querySelector('[data-yes]')`, 4000).catch(() => { throw new Error('a damaged list was not mentioned'); });
+    await b.click('[data-yes]');
+    await b.waitFor(`document.querySelector('.lw [data-text]')`, 6000);
+    await b.key('Escape');
+    await sleep(200);
+    // No list of other names is no answer, not "no other names".
+    api.state.noNames = true;
+    expect((await b.ev(`fetch('/api/titles/names?kind=movie&id=120').then((r) => r.status)`)) === 502, 'an answer without its names counted as one');
+    api.state.noNames = false;
+
+    // A1. Another movie picked for "Heat" is a new one; the memory of Heat stays as it was.
+    await open('movie', 'Heat');
+    await b.click('[data-lw="start"]');
+    await settled();
+    await b.click('[data-lw="choose"]');
+    await b.click('.lw-opt[data-id="movie:120"]');
+    expect((await text('[data-lw="add"]')) === 'Add 1 to library', `the button reads “${await text('[data-lw="add"]')}”`);
+    await b.click('[data-lw="add"]');
+    await b.waitFor(`document.querySelector('#modal').hidden`, 4000);
+    let d = await data();
+    const heat = d.events.find((e) => e.id === 'ev_heat');
+    expect(heat.title === 'Heat' && heat.notes === 'With Sam' && d.titles.find((t) => t.id === 'heat').byHand && d.titles.some((t) => t.title === 'Heat: Part Two'), `picking another movie changed a memory: ${JSON.stringify(heat.title)}`);
+    await sleep(800);
+
+    // A4. A "Series" heading on a list of movies: it says so, finds series by hand too, and an answer outlives a restart.
+    await open('movie', 'Movies\nInterstellar\nSeries\nFargo\nQuite Another Thing');
+    expect(/some are series/.test(await text('[data-side]')), 'a heading for the other kind is not mentioned');
+    expect(/Look up 3 titles/.test(await text('[data-lw="start"]')), `the button reads “${await text('[data-lw="start"]')}”`);
+    await shot('2-heading');
+    await b.click('[data-lw="start"]');
+    await settled();
+    await b.ev(`document.querySelector('.lw-tile[data-i="2"]').click()`);
+    await b.ev(`document.querySelector('[data-q]').value = 'silo'`);
+    await b.click('.lw-search button');
+    await b.waitFor(`document.querySelector('.lw-opt[data-id="series:206"]')`, 4000).catch(() => { throw new Error('under a Series heading, a search by hand finds no series'); });
+    await b.click('.lw-opt[data-id="series:206"]');
+    await b.waitFor(`!LLListUI.unsaved()`, 4000);
+    await b.reload();
+    await ready();
+    await settled();
+    const st = await b.ev(`LLListUI.state().list.items.map((x) => x.st + ':' + x.why + ':' + (x.pick[0] || {}).id).join('|')`);
+    expect(/^ok:name:movie:104\|ok:name:series:203\|ok:searched:series:206$/.test(st), `after a restart the list came back as ${st}`);
+    await b.click('#listPill');
+    await shot('3-review');
+    expect(/Series · 2023/.test(await b.ev(`document.querySelector('.lw-tile[data-i="2"]').textContent`)), 'a series on a list of movies does not say it is one');
+
+    // A9. Details that don't come while matching are asked for right after adding, not at the next start.
+    await b.waitFor('performance.now() > 6500', 8000); // the app's own look at its start (after 5 s) is over
+    await b.ev(`(() => { const l = LLListUI.state().list; l.items.forEach((x) => { delete x.det; }); return 1; })()`);
+    await b.click('[data-lw="add"]');
+    await b.waitFor(`document.querySelector('#modal').hidden`, 4000);
+    await b.waitFor(`!__allmylifeUndo.data().titles.some((t) => t.needsDetails)`, 6000).catch(() => { throw new Error('missing details were not looked up after adding'); });
+    d = await data();
+    expect(d.titles.find((t) => t.title === 'Silo').seasons === 3, 'the details that came later were not saved');
+    expect((await b.ev('__allmylifeUndo.labels()')).slice(-1)[0] === 'Add a list of 3 titles', 'the later details became an Undo step of their own');
+    await b.ev('__allmylifeUndo.undo()');
+    expect(!(await data()).titles.some((t) => t.title === 'Silo'), 'Undo after the details came did not take the list back');
+    await sleep(800);
+
+    // A12. The Music tab has nothing to add as a list.
+    await b.ev(`document.querySelector('[data-lib-kind="music"]').click()`);
+    expect(await b.ev(`document.querySelector('[data-lib-more]').hidden`), `the Music tab offers “${await text('[data-lib-more]')}”`);
+
+    // A list finished or thrown away elsewhere is not added here as well.
+    await open('game', 'Celeste');
+    await b.click('[data-lw="start"]');
+    await settled();
+    await b.waitFor(`!LLListUI.state().run.unsaved`, 3000);
+    await sleep(400);
+    const steps = (await b.ev('__allmylifeUndo.labels()')).length;
+    await b.ev(`fetch('/api/list-import', { method: 'DELETE' }).then((r) => r.status)`);
+    await b.click('[data-lw="add"]');
+    await b.waitFor(`LLListUI.state().list === null`, 4000);
+    expect((await b.ev('__allmylifeUndo.labels()')).length === steps, 'a list thrown away in another window was still added');
+
+    // Add without an answer from the list's file: nothing is added until it is saved. Then closing at once waits for it.
+    await open('game', 'Celeste');
+    await b.click('[data-lw="start"]');
+    await settled();
+    await sleep(400);
+    await b.ev(`(() => { window.__fetch = window.fetch; window.fetch = (u, o) => (/list-import/.test(u) ? Promise.reject(new Error('net')) : window.__fetch(u, o)); return 1; })()`);
+    await b.click('[data-lw="add"]');
+    await b.waitFor(`/nothing was added yet/.test(document.querySelector('#toast').textContent)`, 4000).catch(() => { throw new Error('a list was added without knowing it was still this window’s'); });
+    expect((await b.ev('__allmylifeUndo.labels()')).length === steps, 'a list that couldn’t be saved was added');
+    await b.ev(`(() => { window.fetch = async (u, o) => { if (/list-import/.test(u) && o && o.method === 'PUT') await new Promise((r) => setTimeout(r, 900)); return window.__fetch(u, o); }; return 1; })()`);
+    await b.click('[data-lw="add"]');
+    expect((await b.ev('__allmylifePrepareToClose()')) === true, 'closing right after Add was refused');
+    expect(/"Celeste"/.test(fs.readFileSync(path.join(dir, 'allmylife.json'), 'utf8')) && !fs.existsSync(kept), 'closing right after Add lost the list');
+    await b.ev('(() => { window.fetch = window.__fetch; return 1; })()');
+    await b.ev('__allmylifeUndo.undo()');
+
+    // A8 and A15. A search by hand has its own turn while a long list is looked up; an answer not saved yet is known.
+    await open('game', Array.from({ length: 60 }, (_, i) => `Qwerty ${String.fromCharCode(97 + (i % 26))}${i}`).join('\n'));
+    await b.click('[data-lw="start"]');
+    await b.waitFor(`LLListUI.state().list.items.some((x) => x.st === 'none')`, 9000);
+    await sleep(1500);
+    await b.ev(`document.querySelector('.lw-tile.none').click()`);
+    await b.ev(`document.querySelector('[data-q]').value = 'celeste'`);
+    await b.click('.lw-search button');
+    await b.waitFor(`document.querySelector('.lw-opt[data-id="1"]')`, 4000).catch(async () => { throw new Error(`a search by hand during a lookup says “${await text('.lw-empty')}”`); });
+    await b.ev(`(() => { window.__fetch = window.fetch; window.fetch = (u, o) => (/list-import/.test(u) ? Promise.reject(new Error('disk')) : window.__fetch(u, o)); return 1; })()`);
+    await b.click('.lw-opt[data-id="1"]');
+    await sleep(300);
+    expect(await b.ev('LLListUI.unsaved()'), 'an answer that isn’t saved goes unnoticed when the tab is closed');
+    await b.ev('(() => { window.fetch = window.__fetch; return 1; })()');
+    await b.waitFor('!LLListUI.unsaved()', 8000);
+    await b.ev('LLListUI.forget()');
+    await sleep(500);
+    const bad = b.errors.filter((e) => !/ERR_BLOCKED|Failed to load/.test(e));
+    expect(!bad.length, `the page reported ${bad[0]}`);
+  } finally {
+    await b.close();
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+}
+
+async function check({ shots, only } = {}) {
+  logic();
+  tried.length = 0;
+  auditRules();
+  plans();
+  await filmRules();
+  await auditFilms();
+  expect(!tried.length, `${tried.length} wrong: ${tried.join(' · ')}`);
+  // Three windows side by side, each with a stand-in of its own.
+  const apis = [await stub(), await stub(), await stub()];
+  try {
+    const done = await Promise.allSettled([app, filmsApp, auditApp].map((part, i) => (only && part.name !== only ? null : part(apis[i], shots))));
+    const failed = done.filter((d) => d.status === 'rejected').map((d) => d.reason.message);
+    expect(!failed.length, failed.join(' / '));
+  } finally {
+    apis.forEach((a) => a.close());
   }
 }
 
 module.exports = { check };
 if (require.main === module) {
   const i = process.argv.indexOf('--shots');
-  check({ shots: i > 0 ? process.argv[i + 1] : null }).then(() => console.log('list: ok'), (e) => {
+  const part = process.argv.indexOf('--part'); // app, filmsApp or auditApp alone
+  check({ shots: i > 0 ? process.argv[i + 1] : null, only: part > 0 ? process.argv[part + 1] : '' }).then(() => console.log('list: ok'), (e) => {
     console.error(`list: FAILED: ${e.message}`);
     process.exit(1);
   });

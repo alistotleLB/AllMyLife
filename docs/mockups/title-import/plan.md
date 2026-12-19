@@ -56,3 +56,21 @@ Files: `direction-a-1-matching.png`, `direction-a-2-choosing.png`, and the same 
 - A title already in Your library isn't added twice; a plain one there gets its details instead.
 - Plain games in Your library get "Look up N games without details": the same screens, so skipped titles can be settled any time.
 - Progress is kept in `list-import.json` beside the timeline (never in backups), one list at a time.
+
+## Movies and series (19 Dec 2026)
+Ali had no list of his own, so two were made up from real titles: an ordinary one (600 lines) and a messy one (240: misspellings, initials, Arabic, ratings, notes, seasons). Ali chose **Movies, Series, or both**; both says it asks more often.
+
+| List, looked up as | Right | Asked | Not found | Wrong |
+|---|---|---|---|---|
+| Ordinary, both | 448 | 142 | 1 | 0 |
+| Ordinary, movies only / series only | 305 / 204 | 45 / 30 | 0 / 1 | 0 |
+| Messy, both | 143 | 93 | 4 | 0 |
+| Messy, movies only / series only | 89 / 67 | 47 / 31 | 4 / 2 | 0 |
+
+**These numbers are from before the audit's fixes** (also 19 Dec 2026): the rules now ask more often, and the checker is stricter. They need a new run with a TMDB key (`TMDB_KEY`, `node tools/match-films.cjs`).
+
+The rules were tuned on these same lists, so a new list will do a little worse. Known misses: Arabic written in Latin letters ("Sokkar banat") and some very short or badly misspelled names.
+
+- The same window, with posters. What's on the list is asked first; from a tab of Your library it is chosen already.
+- TMDB's own title is used in the library, with what was typed shown under it in Review when it differs.
+- One name that is both a movie and a series is always asked about, unless a heading, a season or a year settles it, or one of the two has fewer than 8 votes on TMDB (then hardly anyone can mean it).

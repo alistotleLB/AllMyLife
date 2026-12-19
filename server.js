@@ -1761,8 +1761,12 @@ async function handleTitleDetails(req, res, query) {
   if ((kind !== 'movie' && kind !== 'series') || !/^\d{1,12}$/.test(id)) return sendJson(res, 400, { error: 'short' });
   const keys = await readKeys();
   if (!keys.tmdb) return sendJson(res, 200, { missing: ['tmdb'] });
-  if (titleRoom(1)) return sendJson(res, 429, { error: 'slow', retryIn: 60000 });
-  const r = await titleCall(() => tmdbAsk(keys.tmdb, kind === 'movie' ? `/movie/${id}?append_to_response=credits` : `/tv/${id}?append_to_response=aggregate_credits`));
+  // list=1: for a list of titles (listui.js), under its own limit and with the synopsis in the language asked for.
+  const ofList = query.get('list') === '1';
+  const wait = ofList ? listRoom('tmdb') : titleRoom(1) && 60000;
+  if (wait) return sendJson(res, 429, { error: 'slow', retryIn: wait });
+  const lang = ofList ? `&language=${tmdbLang(query.get('lang'))}` : '';
+  const r = await titleCall(() => tmdbAsk(keys.tmdb, `${kind === 'movie' ? `/movie/${id}?append_to_response=credits` : `/tv/${id}?append_to_response=aggregate_credits`}${lang}`));
   if (r.fail) return sendJson(res, r.fail === 'busy' ? 503 : 502, { error: r.fail });
   const d = r.data || {};
   const names = (list, n) => (Array.isArray(list) ? list : []).map((p) => p && textField(p.name, 80)).filter(Boolean).slice(0, n);
@@ -1822,30 +1826,134 @@ async function handleTitleKeys(req, res) {
   return sendJson(res, 200, Object.fromEntries(TITLE_SERVICES.map((s) => [s, !!next[s]])));
 }
 
-// One title of a list (listui.js): RAWG's first 20 games for it, with how many people have each (`added`),
-// which tells a known game from its namesakes. Its own limit, apart from the search box's: a list asks for
-// hundreds in a row. RAWG took 6 a second without trouble (19 Dec 2026).
-const LIST_PER_MINUTE = Number(process.env.ALLMYLIFE_LIST_PER_MINUTE) || 360;
-const listStamps = [];
+// A list of titles (listui.js) asks for hundreds in a row: its own limits, apart from the search box's.
+// RAWG took 6 a second without trouble, TMDB 10 at once (19 Dec 2026).
+const LIST_PER_MINUTE = { rawg: Number(process.env.ALLMYLIFE_LIST_PER_MINUTE) || 360, tmdb: Number(process.env.ALLMYLIFE_LIST_PER_MINUTE) || 1200 };
+const listStamps = { rawg: [], tmdb: [] };
+function listRoom(service) {
+  const stamps = listStamps[service];
+  const now = Date.now();
+  while (stamps.length && now - stamps[0] > 60000) stamps.shift();
+  if (stamps.length >= LIST_PER_MINUTE[service]) return 60000 - (now - stamps[0]) + 50;
+  stamps.push(now);
+  return 0;
+}
+const votes = (n) => (Number.isInteger(n) && n > 0 ? n : 0);
+const listFail = (res, fail) => sendJson(res, fail === 'busy' ? 503 : 502, { error: fail });
+// GET /api/titles/list?term= : what a service has by a title, with how many people know each (`added`), which
+// tells a known one from its namesakes. RAWG's first 20 games (&precise=1), or with &kind=movie or series,
+// TMDB's first 20 of that kind (&year=, &lang=). &hand=1: typed by hand, so under the search box's limit.
 async function handleTitleList(req, res, query) {
   if (!songCaller(req)) return send(res, 403, 'Forbidden');
   if (req.method !== 'GET') return send(res, 405, 'Method not allowed');
   const term = String(query.get('term') || '').trim().replace(/\s+/g, ' ').slice(0, 200).replace(/\p{Surrogate}/gu, '');
   if (term.length < 1) return sendJson(res, 400, { error: 'short' });
+  const kind = ['movie', 'series'].includes(query.get('kind')) ? query.get('kind') : '';
+  const service = kind ? 'tmdb' : 'rawg';
   const keys = await readKeys();
-  if (!keys.rawg) return sendJson(res, 200, { missing: ['rawg'] });
-  const now = Date.now();
-  while (listStamps.length && now - listStamps[0] > 60000) listStamps.shift();
-  if (listStamps.length >= LIST_PER_MINUTE) return sendJson(res, 429, { error: 'slow', retryIn: 60000 - (now - listStamps[0]) + 50 });
-  listStamps.push(now);
-  const r = await titleCall(() => rawgAsk(keys.rawg, '/games', `&page_size=20&search=${encodeURIComponent(term)}${query.get('precise') === '1' ? '&search_precise=true' : ''}`));
-  if (r.fail) return sendJson(res, r.fail === 'busy' ? 503 : 502, { error: r.fail });
+  if (!keys[service]) return sendJson(res, 200, { missing: [service] });
+  const wait = query.get('hand') === '1' ? titleRoom(1) : listRoom(service);
+  if (wait) return sendJson(res, 429, { error: 'slow', retryIn: wait });
+  const year = /^\d{4}$/.test(query.get('year') || '') ? query.get('year') : '';
+  const r = await titleCall(() => (kind
+    ? tmdbAsk(keys.tmdb, `/search/${kind === 'movie' ? 'movie' : 'tv'}?query=${encodeURIComponent(term)}&include_adult=false&page=1&language=${tmdbLang(query.get('lang'))}${year ? `&${kind === 'movie' ? 'primary_release_year' : 'first_air_date_year'}=${year}` : ''}`)
+    : rawgAsk(keys.rawg, '/games', `&page_size=20&search=${encodeURIComponent(term)}${query.get('precise') === '1' ? '&search_precise=true' : ''}`)));
+  if (r.fail) return listFail(res, r.fail);
   if (!Array.isArray(r.data && r.data.results)) return sendJson(res, 502, { error: 'server' });
+  if (kind) return sendJson(res, 200, { titles: r.data.results.map((t) => listTitle(t, kind)).filter(Boolean).slice(0, 20) });
   const games = r.data.results.map((g) => {
     const x = rawgResult(g);
-    return x && { ...x, added: Number.isInteger(g.added) && g.added > 0 ? g.added : 0 };
+    return x && { ...x, added: votes(g.added) };
   }).filter(Boolean).slice(0, 20);
   return sendJson(res, 200, { games });
+}
+// A movie or series for a list: what tells it from the others. Its synopsis and the rest come with its details.
+function listTitle(t, kind) {
+  const x = tmdbResult(t && typeof t === 'object' ? { ...t, media_type: kind === 'movie' ? 'movie' : 'tv' } : null);
+  return x && { kind, id: x.id, title: x.title, ...(x.original ? { original: x.original } : {}), year: x.year, cover: x.cover, added: votes(t.vote_count) };
+}
+// GET /api/titles/names?kind=&id= : a movie's or series' other names ("Marvel's Daredevil" is Daredevil too).
+async function handleTitleNames(req, res, query) {
+  if (!songCaller(req)) return send(res, 403, 'Forbidden');
+  if (req.method !== 'GET') return send(res, 405, 'Method not allowed');
+  const kind = query.get('kind');
+  const id = String(query.get('id') || '');
+  if ((kind !== 'movie' && kind !== 'series') || !/^\d{1,12}$/.test(id)) return sendJson(res, 400, { error: 'short' });
+  const keys = await readKeys();
+  if (!keys.tmdb) return sendJson(res, 200, { missing: ['tmdb'] });
+  const wait = listRoom('tmdb');
+  if (wait) return sendJson(res, 429, { error: 'slow', retryIn: wait });
+  const r = await titleCall(() => tmdbAsk(keys.tmdb, `/${kind === 'movie' ? 'movie' : 'tv'}/${id}/alternative_titles`));
+  if (r.fail) return listFail(res, r.fail);
+  const list = r.data && (kind === 'movie' ? r.data.titles : r.data.results);
+  if (!Array.isArray(list)) return sendJson(res, 502, { error: 'server' }); // no answer isn't "no other names"
+  return sendJson(res, 200, { names: list.map((x) => x && textField(x.title)).filter(Boolean).slice(0, 200) });
+}
+// GET /api/titles/known?lang= : the best known movies (3,000) and series (2,000) and the top rated ones, for lines
+// spelled wrong or typed as initials: TMDB finds nothing for those. About 300 questions and 10 to 15 s, the first
+// time a list needs it; kept in memory for a day. A page that doesn't come is left out; several are a failure,
+// so a lost connection never leaves a short list in use.
+const KNOWN_PAGES = [['movie', 'discover', 150], ['movie', 'top', 25], ['series', 'discover', 100], ['series', 'top', 25]];
+const KNOWN_KEEP = 24 * 3600 * 1000;
+let knownTitles = null; // { key, lang, at, ready }
+async function readKnown(key, lang) {
+  const page = (kind, list, n) => {
+    const of = kind === 'movie' ? 'movie' : 'tv';
+    return titleCall(() => tmdbAsk(key, list === 'top' ? `/${of}/top_rated?language=${lang}&page=${n}` : `/discover/${of}?sort_by=vote_count.desc&include_adult=false&language=${lang}&page=${n}`));
+  };
+  const out = new Map();
+  let fail = '';
+  let missed = 0;
+  const take = (kind, r) => {
+    if (r.fail) {
+      fail = r.fail;
+      missed++;
+    }
+    for (const t of (r.data && Array.isArray(r.data.results) ? r.data.results : [])) {
+      const x = listTitle(t, kind);
+      if (x) out.set(`${kind}:${x.id}`, x);
+    }
+  };
+  const jobs = [];
+  await Promise.all(KNOWN_PAGES.map(async ([kind, list, most]) => {
+    const r = await page(kind, list, 1);
+    if (r.fail) missed += 5; // and all its other pages
+    take(kind, r);
+    const pages = Math.min(most, votes(r.data && r.data.total_pages));
+    for (let n = 2; n <= pages; n++) jobs.push([kind, list, n]);
+  }));
+  await Promise.all(Array.from({ length: 8 }, async () => {
+    while (jobs.length && fail !== 'key' && missed <= 5) {
+      const [kind, list, n] = jobs.shift();
+      let r = await page(kind, list, n);
+      if (r.fail) {
+        await new Promise((x) => setTimeout(x, 1000));
+        r = await page(kind, list, n);
+      }
+      take(kind, r);
+    }
+  }));
+  if (!out.size || fail === 'key' || missed > 5) throw Object.assign(new Error('no known titles'), { fail: fail || 'server' });
+  return [...out.values()];
+}
+async function handleTitleKnown(req, res, query) {
+  if (!songCaller(req)) return send(res, 403, 'Forbidden');
+  if (req.method !== 'GET') return send(res, 405, 'Method not allowed');
+  const keys = await readKeys();
+  if (!keys.tmdb) return sendJson(res, 200, { missing: ['tmdb'] });
+  const lang = tmdbLang(query.get('lang'));
+  if (!knownTitles || knownTitles.key !== keys.tmdb || knownTitles.lang !== lang || Date.now() - knownTitles.at > KNOWN_KEEP) {
+    const mine = { key: keys.tmdb, lang, at: Date.now(), ready: readKnown(keys.tmdb, lang) };
+    knownTitles = mine;
+    mine.ready.catch(() => {
+      if (knownTitles === mine) knownTitles = null; // asked again next time
+    });
+  }
+  try {
+    return sendJson(res, 200, { titles: await knownTitles.ready });
+  } catch (err) {
+    return listFail(res, err.fail || 'server');
+  }
 }
 
 // GET/PUT/DELETE /api/list-import: the list of titles being looked up, as the page wrote it (the page checks
@@ -1854,18 +1962,19 @@ async function handleTitleList(req, res, query) {
 // list was finished, thrown away or carried on in another one) gets 409 instead of bringing it back.
 // The window that saved last (`by`) may be behind by its own save, when the answer to it got lost.
 // PUT ?id=&rev=&by= (&start=1 for a new list) · DELETE ?id=&rev=&by= (its own list) or without an id (Start over: any list).
-const LIST_MAX = 24 * 1024 * 1024; // 5,000 titles with five choices each are about 9 MB
+const LIST_MAX = 24 * 1024 * 1024; // 5,000 movies with their details are about 5 MB; the page leaves details out before this
 // The file: { id, rev, by, list }, or the bare list (a file from before 2.9.0 was finished; its revision is 0).
 let listNow; // { id, rev, by } of the file, null without one; undefined until read
 const listsGone = new Set(); // ids deleted since the server started: a save still on its way doesn't bring one back
+const NO_LIST = { id: '', rev: 0, by: '' }; // a damaged file: no list's own, so nothing goes over it until it is deleted (without an id)
 async function listHeld() {
   if (listNow !== undefined) return listNow;
   try {
     const f = JSON.parse(await fsp.readFile(LIST_FILE, 'utf8'));
-    listNow = typeof f.id === 'string' && f.id ? { id: f.id, rev: Number.isSafeInteger(f.rev) ? f.rev : 0, by: typeof f.by === 'string' ? f.by : '' } : null;
+    listNow = typeof f.id === 'string' && f.id ? { id: f.id, rev: Number.isSafeInteger(f.rev) ? f.rev : 0, by: typeof f.by === 'string' ? f.by : '' } : NO_LIST;
   } catch (err) {
     if (err.code && err.code !== 'ENOENT') throw err;
-    listNow = null; // no file, or one that can't be used
+    listNow = err.code ? null : NO_LIST;
   }
   return listNow;
 }
@@ -1875,13 +1984,18 @@ async function handleListImport(req, res, query) {
   if (req.method === 'GET') {
     const read = queue.then(async () => {
       const held = await listHeld();
-      return held && { rev: held.rev, text: await fsp.readFile(LIST_FILE, 'utf8') };
+      return held && { rev: held.rev, damaged: held === NO_LIST, text: await fsp.readFile(LIST_FILE, 'utf8') };
     });
     queue = read.catch(() => {}); // a file that can't be read holds up nothing else
     const got = await read;
     if (got) {
-      const f = JSON.parse(got.text);
-      return sendJson(res, 200, { rev: got.rev, list: f.list || f });
+      let f = null;
+      try {
+        f = JSON.parse(got.text);
+      } catch {
+        /* damaged: the page says so and offers to throw it away */
+      }
+      return sendJson(res, 200, { rev: got.rev, list: got.damaged ? null : f && (f.list || f) });
     }
     res.writeHead(204, { 'Cache-Control': 'no-store' });
     return res.end();
@@ -1944,6 +2058,8 @@ const server = http.createServer(async (req, res) => {
     else if (pathname === '/api/songs/ids') await handleSongIds(req, res, searchParams);
     else if (pathname === '/api/titles/search') await handleTitleSearch(req, res, searchParams);
     else if (pathname === '/api/titles/list') await handleTitleList(req, res, searchParams);
+    else if (pathname === '/api/titles/names') await handleTitleNames(req, res, searchParams);
+    else if (pathname === '/api/titles/known') await handleTitleKnown(req, res, searchParams);
     else if (pathname === '/api/list-import') await handleListImport(req, res, searchParams);
     else if (pathname === '/api/titles/details') await handleTitleDetails(req, res, searchParams);
     else if (pathname === '/api/titles/keys') await handleTitleKeys(req, res);
