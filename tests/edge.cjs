@@ -17,6 +17,10 @@
  *  4. Each start first closes copies left by older runs: their profile folder has no owner file, or its owner (the
  *     Node process that started it) has gone. Copies of a run still going are never touched.
  *
+ * Every Edge started here is also kept off the internet (OFFLINE, 20 December 2026): a fresh profile makes Edge download
+ * its own extras (language models, extensions), gigabytes a day over many test runs. Anything that starts Edge without
+ * launch() must add ...OFFLINE to its arguments; the syntax check fails if a file finds msedge.exe by itself.
+ *
  *   const { launch, stop } = require('./edge.cjs');   // from tools/: require('../tests/edge.cjs')
  *   const edge = launch(['--headless=new', ..., `--user-data-dir=${profile}`, ...]);   // profile name starts "allmylife-"
  *   ...
@@ -32,6 +36,9 @@ const EDGE_PATHS = [
   'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
   'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
 ];
+// No downloads: Edge's own background fetching is off, and only this computer can be reached (the test server).
+const OFFLINE = ['--disable-component-update', '--disable-background-networking', '--disable-extensions', '--disable-sync', '--disable-default-apps',
+  '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost'];
 const OURS = 'allmylife-';        // hidden profile folders are named allmylife-..., directly inside the temp folder; nothing else is touched
 const TEMP = path.resolve(os.tmpdir());
 const OWNER = 'allmylife-owner.txt';   // "<pid> <start time in ms>" of the Node process that started this Edge
@@ -134,7 +141,7 @@ function launch(args) {
   fs.mkdirSync(profile, { recursive: true });
   fs.writeFileSync(path.join(profile, OWNER), `${process.pid} ${Math.round(Date.now() - process.uptime() * 1000)}`);
   running.set(profile, startWatchdog(closeScript(profile)));   // on guard before Edge exists
-  const edge = spawn(findEdge(), args, { stdio: 'ignore', windowsHide: true });
+  const edge = spawn(findEdge(), [...OFFLINE, ...args], { stdio: 'ignore', windowsHide: true });
   edge.profile = profile;
   return edge;
 }
@@ -153,4 +160,4 @@ function guard(child) {
   return child;
 }
 
-module.exports = { launch, stop, guard, findEdge };
+module.exports = { launch, stop, guard, findEdge, OFFLINE };

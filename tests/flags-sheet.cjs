@@ -7,6 +7,7 @@ const path = require('path');
 const vm = require('vm');
 const os = require('os');
 const { execFileSync } = require('child_process');
+const { findEdge, OFFLINE } = require('./edge.cjs');
 
 const args = process.argv.slice(2);
 const out = args.find((a) => !a.startsWith('--') && !/^\d+$/.test(a) && !/^[A-Z,]+$/.test(a));
@@ -46,7 +47,8 @@ body{margin:12px;background:#e9e7e2;font:600 13px system-ui,sans-serif;color:#22
 </style>${rows}`;
 }
 
-const edge = ['C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe', 'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe'].find((p) => fs.existsSync(p));
+let edge = null;
+try { edge = findEdge(); } catch { /* no Edge: the HTML sheets only */ }
 const base = out.replace(/\.html?$/i, '');
 const total = Math.ceil(codes.length / per);
 const profiles = [];
@@ -60,7 +62,7 @@ for (let i = 0; i < total; i++) {
   const height = 24 + list.length * 68;
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'llflags-edge-')); // a fresh profile per run so each Edge exits on its own
   profiles.push(profile);
-  execFileSync(edge, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--disable-extensions', '--mute-audio',
+  execFileSync(edge, [...OFFLINE, '--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--mute-audio',
     `--user-data-dir=${profile}`, `--window-size=1400,${height}`, `--screenshot=${path.resolve(png)}`, 'file:///' + path.resolve(html).replace(/\\/g, '/')], { stdio: 'ignore', windowsHide: true, timeout: 60000 });
   console.log(png);
 }

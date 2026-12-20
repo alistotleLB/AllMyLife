@@ -12,6 +12,7 @@ A layered timeline of your life: a Windows desktop app (Electron) around a small
 ## Rules that break things when missed
 
 - **Testing:** run `npm test` (or `npm test -- --only desktop`). It uses a temp data folder, so real memories are never touched. Test windows open at full size behind Ali's windows without taking focus (`electron/quiet.cjs`); look at them with the computer-use `app_*` tools. Never run `npm start` or `npm run app` while testing: they open the real memories. The browser version for the preview pane is `ALLMYLIFE_PORT=4748 ALLMYLIFE_DATA_DIR=<temp> node server.js`.
+- **The test browser never goes online.** Start Edge only through `tests/edge.cjs` (`launch()`, or `findEdge()` with `...OFFLINE`). A fresh Edge profile otherwise downloads Edge's own extras on every run, which used up to 107 GB of Ali's limited data in ten days (Dec 2026). Older branches without `OFFLINE` in that file: merge the fix before running tests there.
 - The version lives only in `package.json`.
 - Saved files: new versions only add fields, and the loader in `app.js` repairs older files.
 - Never commit `data/` or `ui-audit-screens/` (personal memories).

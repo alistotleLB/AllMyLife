@@ -64,6 +64,16 @@ async function syntax() {
     });
     expect(seen.size > 2, `${f}: found no functions at its top level, so the duplicate check is looking in the wrong place`);
   }
+  // Only tests/edge.cjs may know where Edge is: it keeps the test browser off the internet. Started any other way, a
+  // fresh Edge downloads its own extras on every run, which cost Ali gigabytes a day (20 Dec 2026).
+  const marker = 'msedge' + '.exe';
+  for (const dir of ['tests', 'tools', 'scripts']) {
+    for (const f of fs.readdirSync(path.join(ROOT, dir)).filter((n) => /\.[cm]?js$/.test(n) && !(dir === 'tests' && n === 'edge.cjs'))) {
+      const text = fs.readFileSync(path.join(ROOT, dir, f), 'utf8');
+      expect(!text.includes(marker), `${dir}/${f} finds Edge by itself: use launch(), or findEdge() with ...OFFLINE, from tests/edge.cjs`);
+      expect(!/findEdge\(\)/.test(text) || /OFFLINE/.test(text) || f === 'browser.cjs', `${dir}/${f} starts Edge without OFFLINE from tests/edge.cjs, so it would download Edge's extras`);
+    }
+  }
 }
 
 // ---------- server ----------

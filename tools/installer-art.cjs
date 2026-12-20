@@ -12,9 +12,9 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const zlib = require('zlib');
+const { findEdge, OFFLINE } = require('../tests/edge.cjs');
 
 const ROOT = path.join(__dirname, '..');
-const EDGE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 module.exports = { decodePng, crop, writeBmp };
 
 if (require.main === module) {
@@ -22,7 +22,7 @@ if (require.main === module) {
   const shot = path.join(tmp, 'art.png');
 
   // The page is 328 px wide: the sidebar, a 20 px gap, then the header.
-  execFileSync(EDGE, ['--headless=new', '--disable-gpu', '--hide-scrollbars', `--user-data-dir=${path.join(tmp, 'p')}`, `--screenshot=${shot}`, '--window-size=328,762', `file:///${path.join(__dirname, 'installer-art.html').replace(/\\/g, '/')}`], { stdio: 'ignore', windowsHide: true });
+  execFileSync(findEdge(), [...OFFLINE, '--headless=new', '--disable-gpu', '--hide-scrollbars', `--user-data-dir=${path.join(tmp, 'p')}`, `--screenshot=${shot}`, '--window-size=328,762', `file:///${path.join(__dirname, 'installer-art.html').replace(/\\/g, '/')}`], { stdio: 'ignore', windowsHide: true });
 
   const img = decodePng(fs.readFileSync(shot));
   writeBmp(path.join(ROOT, 'build', 'installerSidebar.bmp'), crop(img, 0, 0, 328, 628));
