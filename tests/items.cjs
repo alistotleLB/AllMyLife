@@ -15,7 +15,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { stub, TMDB_KEY } = require('./titles.cjs');
+const { stub, TMDB_KEY, RAWG_KEY } = require('./titles.cjs');
 
 const ROOT = path.join(__dirname, '..');
 const VERSION = require('../package.json').version;
@@ -54,7 +54,7 @@ async function app(api, shots) {
   demo.titles = [{ id: 't_a', kind: 'movie', title: 'A', year: '2001', ids: {}, byHand: true }, { id: 't_b', kind: 'movie', title: 'B', year: '2002', ids: {}, byHand: true }];
   fs.writeFileSync(path.join(dir, 'allmylife.json'), JSON.stringify(demo));
   fs.mkdirSync(path.join(dir, 'keys'));
-  fs.writeFileSync(path.join(dir, 'keys', 'search-keys.json'), JSON.stringify({ tmdb: TMDB_KEY }));
+  fs.writeFileSync(path.join(dir, 'keys', 'search-keys.json'), JSON.stringify({ tmdb: TMDB_KEY, rawg: RAWG_KEY }));
   const saved = () => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'allmylife.json'), 'utf8')); } catch { return null; } };
   async function waitSaved(test, what, ms = 8000) {
     const end = Date.now() + ms;
@@ -325,6 +325,67 @@ async function app(api, shots) {
     d = await waitSaved((x) => ((x.events.find((e) => e.id === host.id) || {}).titles || []).includes(rec.id), 'the dragged movie in the memory');
     const dl = await b.ev('__allmylifeUndo.labels()');
     expect(/^Add “Paddington 2” to /.test(dl[dl.length - 1] || ''), `the drop's Undo step reads ${JSON.stringify(dl.slice(-2))}`);
+
+    // 12. A game: Add date gives today; Release date, where Today was, gives the day it came out, and its card
+    // says "Released", not "Played". Changed by hand, it is when you played it again.
+    await b.click('#addBtn');
+    await b.waitFor(`!document.querySelector('#ctxMenu').hidden`, 3000);
+    await b.click('#ctxMenu [data-ci="4"]');
+    await b.waitFor(`document.querySelector('.item-form [data-media-q]')`, 4000);
+    expect(await b.ev(`document.querySelector('.item-form [data-release]').disabled && !document.querySelector('.item-form [data-today="s"]')`), 'a game’s form still has Today, or offers a release date before there is a game');
+    await b.type('padd');
+    await b.waitFor(`document.querySelectorAll('[data-media-results] .song-row').length >= 1`, 5000);
+    await b.key('Enter');
+    await b.waitFor(`document.querySelector('.item-form').classList.contains('has-pick')`, 4000);
+    await b.click('.item-form [data-add-date]');
+    const gameOf = (x) => x.events.find((e) => e.solo && e.title.startsWith('Paddington: Adv')) || {};
+    await waitSaved((x) => gameOf(x).start === todayS && !gameOf(x).released, 'the game dated today');
+    await b.click('.item-form [data-release]');
+    d = await waitSaved((x) => gameOf(x).start === '2023-11-03', 'the game on its release date');
+    const gid = gameOf(d).id;
+    expect(gameOf(d).released === '2023-11-03' && d.titles.find((t) => t.kind === 'game').released === '2023-11-03', 'the release date was not kept with the game');
+    const row = await b.ev(`(() => { const r = (q) => document.querySelector('.item-form ' + q).getBoundingClientRect(); const a = r('[name="sd"]'); const c = r('[data-release]'); return { dy: Math.abs(a.top - c.top), dh: Math.abs(a.height - c.height), label: document.querySelector('.item-form [data-dated] > span').textContent }; })()`);
+    expect(row.dy < 2 && row.dh < 2 && row.label === 'Released', `the Release date button or its label is off: ${JSON.stringify(row)}`);
+    if (shots) await b.shot(path.join(shots, 'items-game-form.png'));
+    await b.key('Escape');
+    const cardWhen = async () => {
+      await openCard(gid);
+      const t = await b.ev(`document.querySelector('.item-card .card-when').textContent`);
+      await b.key('Escape');
+      return t;
+    };
+    await b.ev(`document.querySelector('[data-lib-close]') && document.querySelector('[data-lib-close]').click()`);
+    await b.click('#fitBtn'); // all of it in view, the game too
+    await sleep(600);
+    await b.ev(`(() => { const w = document.querySelector('#lanesWrap'); w.scrollTop = w.scrollHeight; return 1; })()`);
+    await b.waitFor(`document.querySelector('#lanes [data-ev="${gid}"]')`, 4000).catch(async () => { throw new Error('the game is not on the timeline: ' + JSON.stringify(await b.ev(`(() => { const x = __allmylifeUndo.data(); const e = x.events.find((v) => v.id === '${gid}'); const l = x.layers.find((v) => v.id === (e || {}).layerId); const m = document.querySelector('#lanes [data-evs~="${gid}"]'); return { e, l, evs: !!m, pop: !document.querySelector('#popover').hidden, lib: !document.querySelector('#libPanel').hidden }; })()`))); });
+    const rel = await cardWhen();
+    expect(/^Released 3 Nov 2023/.test(rel), `a game on its release date reads “${rel}”`);
+    // One from before the date was kept: RAWG is asked for it. With no answer for the day, the year alone.
+    const again = async () => {
+      await b.ev(`(() => { const x = __allmylifeUndo.data(); delete x.titles.find((t) => t.kind === 'game').released; return 1; })()`);
+      await openCard(gid);
+      await b.click('.item-card [data-edit]');
+      await b.waitFor(`document.querySelector('.item-form [data-release]')`, 4000);
+      await b.ev(`(() => { const s = document.querySelector('.item-form [name="sd"]'); s.value = '9'; s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
+      await waitSaved((x) => gameOf(x).start === '2023-11-09' && !gameOf(x).released, 'the game moved by hand');
+      await b.click('.item-form [data-release]');
+    };
+    await again();
+    await waitSaved((x) => gameOf(x).start === '2023-11-03' && x.titles.find((t) => t.kind === 'game').released === '2023-11-03', 'the release date of an older game, asked for');
+    await b.key('Escape');
+    api.state.noDay = true;
+    await again();
+    await waitSaved((x) => gameOf(x).start === '2023', 'the year alone, when the day is not known');
+    // A slow answer never replaces a date chosen since.
+    api.state.noDay = false;
+    api.state.dayWait = 900;
+    await b.click('.item-form [data-release]');
+    await b.click('.item-form [data-clear-date]');
+    await b.click('.item-form [data-add-date]');
+    await sleep(1500);
+    await waitSaved((x) => gameOf(x).start === todayS, 'today, chosen while RAWG was still answering');
+    await b.key('Escape');
     expect(!b.errors.length, `the page reported errors: ${b.errors.join(' | ')}`);
   } finally {
     await b.close();

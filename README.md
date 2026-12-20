@@ -65,7 +65,7 @@ It was made by a TV producer who spends his days on edit timelines and wanted on
 - **Look back on this day.** On this day shows what happened on today's date in earlier years, right beside your timeline.
 - **Add the soundtrack.** Find the songs that go with a memory as you type, and see them all in Your library.
 - **Keep what you watched and played.** Add movies, series, songs and games with their poster and story, rate them out of five stars, add your own photos and videos, and drag them from Your library onto a memory.
-- **Add a whole list at once.** Have your movies, series or games in a text file, one title per line? AllMyLife finds the picture and year of each one, and asks you when it isn't sure.
+- **Add a whole list at once.** Have your movies, series or games in a text file, one title per line? AllMyLife finds the picture and year of each one, and asks you when it isn't sure. You can put them all on your timeline too, each on the day it came out.
 - **Scrub through the years.** Drag along the dates at the top to see your age, the country you lived in and a post from that time.
 - **Watch it back.** Play turns your life, a chapter or a friendship into a slideshow.
 - **Never lose a thing.** Every change saves instantly, undo goes back step by step (even after you close AllMyLife), and a daily backup is kept automatically.

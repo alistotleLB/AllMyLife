@@ -236,6 +236,9 @@ function plans() {
   const game1 = window.LLListUI.clean({ version: 1, id: 'x', kind: 'game', items: [{ line: 'Celeste', st: 'ok', why: 'name', opts: [], pick: [{ ...celeste, slug: 's' }] }] }).items[0].pick[0];
   window.LLListUI.state().view.kind = '';
   check1('a list of games read where Movies was chosen', game1 && game1.id === '1' && game1.slug === 's', game1 && game1.id);
+  // The switch for release dates, and the dates, come back with a kept list; a damaged date doesn't.
+  const dated = (released, dates) => window.LLListUI.clean({ version: 1, id: 'x', kind: 'game', dates, items: [{ line: 'Celeste', st: 'ok', why: 'name', opts: [], pick: [{ ...celeste, released }] }] });
+  check1('release dates in a kept list', dated('2018-01-25', true).dates === true && dated('2018-01-25', true).items[0].pick[0].released === '2018-01-25' && !('dates' in dated('2018-02-31', 'yes')) && dated('2018-02-31').items[0].pick[0].released === '');
   // A10: a damaged value is repaired, not thrown over.
   let odd = null;
   try { odd = window.LLListUI.clean({ version: 1, id: 'x', kind: 'game', items: [{ line: 'x', n: { valueOf: null, toString: null } }] }); } catch { /* reported */ }
@@ -243,6 +246,19 @@ function plans() {
   // A18: the ones that were tried last time wait behind those that weren't.
   titles = Array.from({ length: 5001 }, (_, i) => had(`t${i}`, `G${i}`));
   check1('more than 5,000 plain titles are counted', window.LLListUI.plain('game').length === 5001, window.LLListUI.plain('game').length);
+  // The switch, for games in Your library without a date: the day RAWG gives, else the year known or on the list; one
+  // that gets its details from this list counts once; one with a date, or only in a memory, is left alone.
+  const move = (lib, ev, items) => {
+    window.LLListUI.init({ server: () => false, data: () => ({ titles: lib, events: lib.map((t) => ({ titles: [t.id], start: '', ...ev })) }) });
+    return window.LLListUI.moves(items, 'game').map((m) => `${m.rec}/${m.day}`).join();
+  };
+  const own = { solo: true };
+  const hit = found('Celeste', { ...celeste, released: '2018-01-25' });
+  is('a game from before, found', move([had('a', 'Celeste', '2018', '1')], own, [hit]), 'a/2018-01-25');
+  is('a name there, its year on the list', move([had('a', 'Qqqq')], own, [bare('Qqqq', '2001')]), 'a/2001');
+  is('one that gets its details too', move([had('a', 'Celeste', '2018')], own, [hit, bare('Celeste', '2018')]), '');
+  is('one with a date', move([had('a', 'Celeste', '2018', '1')], { ...own, start: '2020' }, [hit]), '');
+  is('one in a memory only', move([had('a', 'Celeste', '2018', '1')], {}, [hit]), '');
 }
 
 // ── Movies and series, in Node: the rules on a small TMDB of its own ─────
@@ -454,7 +470,7 @@ async function app(api, shots) {
     await sleep(1500);
     expect(fs.existsSync(kept) && onDisk().items[7].pick[0].id === '18', 'the list, or its last answer, was gone before the timeline was saved');
     await unblock();
-    await b.waitFor(`/^Saved/.test(document.querySelector('#savePill').textContent.trim())`, 40000).catch(() => {});
+    await b.waitFor(`document.querySelector('#savePill').classList.contains('saved')`, 40000);
     g = await games();
     const names = g.slice(3).map((t) => `${t.title}/${t.year}/${t.ids.rawg}`).join('|');
     expect(names === 'Hollow Knight/2017/2|God of War/2018/3|God of War I/2005/4|Dead Space/2023/7|Pokémon Red/1996/9|Portal 2/2011/15|Skyward Tower/2011/18', `the list saved as ${names}`);
@@ -465,6 +481,78 @@ async function app(api, shots) {
     expect(!fs.existsSync(kept), 'the finished list was kept');
     await b.ev('__allmylifeUndo.undo()');
     expect((await games()).length === 3, 'one Undo did not take the whole list back');
+
+    // 7b. The switch: on the timeline too, on their release dates. A name with a year goes to that year, one without
+    // stays in Your library only, and one that was there by name is dated as well. The choice outlives a restart.
+    await menu();
+    await type('Portal 2');
+    await sleep(400);
+    await b.click('[data-lw="plain"]');
+    await b.waitFor(`document.querySelector('#modal').hidden`, 4000);
+    await b.waitFor(`document.querySelector('#savePill').classList.contains('saved')`, 40000);
+    await menu();
+    await b.waitFor(`document.querySelector('[data-lw="start"]')`, 4000);
+    await type('Hollow Knight\nPortal 2\nQqqq (2001)\nWwww');
+    await sleep(400);
+    await b.click('[data-lw="start"]');
+    await settled();
+    expect(await b.ev(`!document.querySelector('[data-dates]').hidden && !document.querySelector('[data-lw="dates"]').checked`) && (await text('#lwDates')) === '3 of 4 can go there, from 2001 to 2017. The rest stay in Your library.', `the switch reads “${await text('[data-dates]')}”`);
+    expect((await text('[data-lw="add"]')) === 'Add 4 to library', `with the switch off the button reads “${await text('[data-lw="add"]')}”`);
+    await shot('7-dates-off');
+    await b.click('.lw-dates .switch');
+    expect((await text('[data-lw="add"]')) === 'Add 4 to library and timeline', `with the switch on the button reads “${await text('[data-lw="add"]')}”`);
+    await shot('8-dates-on');
+    await sleep(500);
+    expect(onDisk().dates === true, 'the choice was not kept with the list');
+    await b.reload();
+    await ready();
+    await b.waitFor(`!document.querySelector('#listPill').hidden`, 4000);
+    await b.click('#listPill');
+    await b.waitFor(`document.querySelector('[data-lw="dates"]') && document.querySelector('[data-lw="dates"]').checked`, 4000).catch(() => { throw new Error('after a restart the switch was off again'); });
+    // Many layers: the new one comes far below what is drawn.
+    await b.ev(`(() => { const d = __allmylifeUndo.data(); for (let i = 0; i < 20; i++) d.layers.push({ ...d.layers.find((l) => l.id === 'l_hobby'), id: 'l_x' + i, name: 'Extra ' + i }); return 1; })()`);
+    await b.click('[data-lw="add"]');
+    await b.waitFor(`document.querySelector('#modal').hidden`, 4000);
+    const tl = await b.ev('__allmylifeUndo.data()');
+    const put = tl.events.filter((e) => e.solo).slice(3).map((e) => `${e.title}/${e.start}/${e.released || ''}`).join('|');
+    expect(put === 'Portal 2/2011-05-01/2011-05-01|Hollow Knight/2017-05-01/2017-05-01|Qqqq/2001/2001|Wwww//', `the dated list saved as ${put}`);
+    const own = tl.layers.find((l) => l.holds === 'game');
+    expect(own && tl.events.filter((e) => e.solo && e.start).every((e) => e.layerId === own.id), 'the dated games are not on the Games layer');
+    expect(/^Added 4 games: 3 on your timeline, 1 in Your library only/.test(await text('#toast')), `the message reads “${await text('#toast')}”`);
+    await sleep(700);
+    const marks = await b.ev(`(() => { const w = document.querySelector('#lanesWrap'); const r = w.getBoundingClientRect(); return __allmylifeUndo.data().events.filter((e) => e.solo && e.start).filter((e) => { const m = document.querySelector('#lanes [data-ev="' + e.id + '"], #lanes [data-evs~="' + e.id + '"]'); if (!m) return false; const b = m.getBoundingClientRect(); return b.left >= r.left - 2 && b.right <= r.right + 2 && b.top >= r.top - 2 && b.top < r.bottom; }).length; })()`);
+    expect(marks === 3, `${marks} of the 3 dated games are in view`);
+    await shot('9-timeline');
+    await b.ev('__allmylifeUndo.undo()');
+    expect((await games()).length === 4 && !(await b.ev('__allmylifeUndo.data()')).events.some((e) => e.solo && e.start), 'one Undo did not take the dated list back');
+    await b.ev('__allmylifeUndo.undo()');
+    await b.waitFor(`document.querySelector('#savePill').classList.contains('saved')`, 40000);
+    await sleep(800);
+
+    // 7c. Added before without dates: the switch puts those on the timeline, as the same entries. One that is there
+    // twice counts once.
+    await b.ev(`(() => { const d = __allmylifeUndo.data(); const e = d.events.find((x) => x.solo && x.title === 'Celeste'); d.events.push({ ...e, id: 'e_twice' }); return 1; })()`);
+    await menu();
+    await b.waitFor(`document.querySelector('[data-lw="start"]')`, 4000);
+    await type('Celeste\nHades 2');
+    await sleep(400);
+    await b.click('[data-lw="start"]');
+    await settled();
+    expect((await text('[data-lw="add"]')) === 'Done', `with nothing to add the button reads “${await text('[data-lw="add"]')}”`);
+    await b.click('.lw-dates .switch');
+    expect((await text('[data-lw="add"]')) === 'Put 2 on timeline', `for games that only miss their date the button reads “${await text('[data-lw="add"]')}”`);
+    const had = (await b.ev('__allmylifeUndo.data()')).events.length;
+    await b.click('[data-lw="add"]');
+    await b.waitFor(`document.querySelector('#modal').hidden`, 4000);
+    const after = await b.ev('__allmylifeUndo.data()');
+    const on = after.events.filter((e) => e.solo && e.start);
+    expect(after.events.length === had && on.length === 3 && on.every((e) => e.released === e.start && e.start.length === 10), `games from before were dated as ${JSON.stringify(on.map((e) => [e.title, e.start]))}`);
+    expect(/^Put 2 games on your timeline/.test(await text('#toast')), `the message reads “${await text('#toast')}”`);
+    await b.ev('__allmylifeUndo.undo()');
+    await b.ev(`(() => { const d = __allmylifeUndo.data(); d.events = d.events.filter((e) => e.id !== 'e_twice'); return 1; })()`);
+    expect((await games()).length === 3 && !(await b.ev('__allmylifeUndo.data()')).events.some((e) => e.solo && e.start), 'one Undo did not take the dates off again');
+    await b.waitFor(`document.querySelector('#savePill').classList.contains('saved')`, 40000);
+    await sleep(800);
 
     // 8. A refused key stops the list, keeps what it has, and offers names only. Discard forgets it.
     api.state.refuse = true;

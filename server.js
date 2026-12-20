@@ -1687,6 +1687,8 @@ async function titleCall(fn) {
   }
 }
 const yearOf = (d) => (/^\d{4}/.test(String(d || '')) ? String(d).slice(0, 4) : '');
+// The whole day something came out, for putting it on the timeline there: '2018-04-20', or '' when it isn't known.
+const dayOf = (d) => (typeof d === 'string' && /^(1[89]|2[01])\d\d-\d\d-\d\d$/.test(d) && new Date(`${d}T00:00:00Z`).toJSON()?.startsWith(d) ? d : '');
 const textField = (v, n = 200) => (typeof v === 'string' ? v.slice(0, n) : '');
 const tmdbPoster = (p) => (typeof p === 'string' && /^\/[A-Za-z0-9_-]+\.(?:jpe?g|png)$/.test(p) ? `https://image.tmdb.org/t/p/w185${p}` : '');
 // A movie's or series' wide picture (for the card of one added on its own).
@@ -1701,12 +1703,12 @@ function tmdbResult(t) {
   const title = textField(movie ? t.title : t.name);
   if (!title) return null;
   const original = textField(movie ? t.original_title : t.original_name);
-  return { kind: movie ? 'movie' : 'series', id: String(t.id), title, ...(original && original !== title ? { original } : {}), year: yearOf(movie ? t.release_date : t.first_air_date), cover: tmdbPoster(t.poster_path), synopsis: synopsisOf(t.overview), backdrop: tmdbBackdrop(t.backdrop_path) };
+  return { kind: movie ? 'movie' : 'series', id: String(t.id), title, ...(original && original !== title ? { original } : {}), year: yearOf(movie ? t.release_date : t.first_air_date), released: dayOf(movie ? t.release_date : t.first_air_date), cover: tmdbPoster(t.poster_path), synopsis: synopsisOf(t.overview), backdrop: tmdbBackdrop(t.backdrop_path) };
 }
 function rawgResult(g) {
   if (!g || !Number.isInteger(g.id) || !textField(g.name)) return null;
   const platforms = (Array.isArray(g.platforms) ? g.platforms : []).map((p) => p && p.platform && textField(p.platform.name, 40)).filter(Boolean).slice(0, 12);
-  return { kind: 'game', id: String(g.id), slug: /^[a-z0-9-]{1,120}$/.test(g.slug || '') ? g.slug : '', title: textField(g.name), year: yearOf(g.released), platforms, cover: rawgPicture(g.background_image) };
+  return { kind: 'game', id: String(g.id), slug: /^[a-z0-9-]{1,120}$/.test(g.slug || '') ? g.slug : '', title: textField(g.name), year: yearOf(g.released), released: dayOf(g.released), platforms, cover: rawgPicture(g.background_image) };
 }
 // Room under AllMyLife's own limit for `n` more calls this minute (a search asks both services).
 function titleRoom(n) {
@@ -1752,14 +1754,22 @@ async function handleTitleSearch(req, res, query) {
 }
 
 // A movie's or series' details once it is picked: director or creators, length or seasons, last year,
-// the synopsis, the wide picture and the main cast (for search only).
+// the synopsis, the wide picture and the main cast (for search only). A game's (kind=game): its release date,
+// for one added before AllMyLife kept it.
 async function handleTitleDetails(req, res, query) {
   if (!songCaller(req)) return send(res, 403, 'Forbidden');
   if (req.method !== 'GET') return send(res, 405, 'Method not allowed');
   const kind = query.get('kind');
   const id = String(query.get('id') || '');
-  if ((kind !== 'movie' && kind !== 'series') || !/^\d{1,12}$/.test(id)) return sendJson(res, 400, { error: 'short' });
+  if (!['movie', 'series', 'game'].includes(kind) || !/^\d{1,12}$/.test(id)) return sendJson(res, 400, { error: 'short' });
   const keys = await readKeys();
+  if (kind === 'game') {
+    if (!keys.rawg) return sendJson(res, 200, { missing: ['rawg'] });
+    if (titleRoom(1)) return sendJson(res, 429, { error: 'slow', retryIn: 60000 });
+    const g = await titleCall(() => rawgAsk(keys.rawg, `/games/${id}`));
+    if (g.fail) return sendJson(res, g.fail === 'busy' ? 503 : 502, { error: g.fail });
+    return sendJson(res, 200, { released: dayOf(g.data && g.data.released) });
+  }
   if (!keys.tmdb) return sendJson(res, 200, { missing: ['tmdb'] });
   // list=1: for a list of titles (listui.js), under its own limit and with the synopsis in the language asked for.
   const ofList = query.get('list') === '1';
@@ -1870,7 +1880,7 @@ async function handleTitleList(req, res, query) {
 // A movie or series for a list: what tells it from the others. Its synopsis and the rest come with its details.
 function listTitle(t, kind) {
   const x = tmdbResult(t && typeof t === 'object' ? { ...t, media_type: kind === 'movie' ? 'movie' : 'tv' } : null);
-  return x && { kind, id: x.id, title: x.title, ...(x.original ? { original: x.original } : {}), year: x.year, cover: x.cover, added: votes(t.vote_count) };
+  return x && { kind, id: x.id, title: x.title, ...(x.original ? { original: x.original } : {}), year: x.year, released: x.released, cover: x.cover, added: votes(t.vote_count) };
 }
 // GET /api/titles/names?kind=&id= : a movie's or series' other names ("Marvel's Daredevil" is Daredevil too).
 async function handleTitleNames(req, res, query) {

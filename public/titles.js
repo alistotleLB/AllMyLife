@@ -72,7 +72,7 @@
       return out;
     }
   }
-  // A movie's or series' details from TMDB (director, length, seasons); null when they can't be had now
+  // A movie's or series' details from TMDB (director, length, seasons), or a game's release date from RAWG; null when they can't be had now
   // (the memory then keeps the title, marked `needsDetails`, and app.js asks again later). AllMyLife's own
   // limit (429) or a busy TMDB (503) is waited out once, as a search does.
   // `list`: one of a list of titles: under the list's limit, not the search box's, its synopsis in this computer's language.
@@ -107,6 +107,10 @@
   }
 
   // ── What a memory saves ────────────────────────────────────────────────
+  // A whole day as it is saved ('2018-04-20'), or ''.
+  const dayOf = (v) => (typeof v === 'string' && /^(1[89]|2[01])\d\d-\d\d-\d\d$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toJSON().startsWith(v) ? v : '');
+  // When it came out, as precisely as it is known: the day, else the year, else ''.
+  const releaseOf = (t) => (t ? dayOf(t.released) || (/^(1[89]|2[01])\d\d$/.test(str(t.year)) ? str(t.year) : '') : '');
   const KINDS = { movie: 'Movie', series: 'Series', game: 'Game' };
   const str = (v) => (typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : '');
   const textOf = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
@@ -122,6 +126,7 @@
   // details yet (`d` left out, or null) is marked `needsDetails`, so they are looked up later.
   function record(r, d) {
     const out = { kind: r.kind, title: textOf(r.title, 200), year: /^\d{4}$/.test(str(r.year)) ? str(r.year) : '', ids: {} };
+    if (dayOf(r.released)) out.released = r.released;
     if (r.original) out.original = textOf(r.original, 200);
     if (r.kind === 'game') {
       out.ids.rawg = str(r.id);
@@ -183,6 +188,7 @@
       year: /^\d{4}$/.test(str(t.year)) ? str(t.year) : '',
       ids: outIds,
     };
+    if (dayOf(t.released)) out.released = t.released;
     const orig = textOf(t.original, 200);
     if (orig && orig !== out.title) out.original = orig;
     if (/^\d{4}$/.test(str(t.endYear))) out.endYear = str(t.endYear);
@@ -257,7 +263,7 @@
   }
   const waitText = (left) => `Searching a lot in a short time. Searching again in ${left} s…`;
 
-  const api = { lang, search, details, keys, setKey, record, withDetails, byHand, sameTitle, clean, coverOf, backdropOf, linkOf, metaParts, platformsText, fmtLength, yearsText, failText, waitText, KINDS, _cache: cache };
+  const api = { lang, search, details, keys, setKey, record, withDetails, byHand, sameTitle, clean, dayOf, releaseOf, coverOf, backdropOf, linkOf, metaParts, platformsText, fmtLength, yearsText, failText, waitText, KINDS, _cache: cache };
   if (typeof window !== 'undefined') window.LLTitles = api;
   if (typeof module === 'object' && module.exports) module.exports = api; // the tests read it in Node too
 })();

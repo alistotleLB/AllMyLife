@@ -85,6 +85,7 @@ function stub() {
         if (state.rawgBusy > 0) return (state.rawgBusy--, json(503, {}));
         return json(200, { results: /padd/i.test(u.searchParams.get('search') || '') ? GAMES : [] });
       }
+      if (p === '/games/58175') return setTimeout(() => json(200, { id: 58175, released: state.noDay ? null : GAMES[0].released }), state.dayWait || 0);
       return json(404, {});
     }
     json(404, {});
@@ -106,6 +107,8 @@ async function logic() {
   expect(L.metaParts(game).join(' · ') === 'Game · 2023 · PC, Switch, PS4 +1' && game.ids.rawg === '58175' && game.link === 'https://rawg.io/games/paddington-adventures-in-london', `a game reads ${L.metaParts(game).join(' · ')} ${JSON.stringify(game)}`);
   expect(L.sameTitle(movie, { ...movie, title: 'Other' }) && !L.sameTitle(movie, series) && !L.sameTitle(movie, { kind: 'movie', ids: { tmdb: '1' } }) && L.sameTitle(L.byHand('Quiz Night', 'series', '1995'), L.byHand('quiz night', 'series', '1995')) && !L.sameTitle(L.byHand('Quiz Night', 'series', '1995'), L.byHand('Quiz Night', 'movie', '1995')), 'the same movie, series or game is not recognised');
   // A damaged record: bad values go, IDs for later services stay, addresses that aren't TMDB's, RAWG's or their pages go.
+  for (const released of [{ toString: null }, ['2018-04-20'], '2018-02-31', 20180420]) expect(!('released' in L.clean({ kind: 'game', title: 'x', ids: {}, released })), `a damaged release date was kept, or stopped the file: ${typeof released}`);
+  expect(L.clean({ kind: 'game', title: 'x', ids: {}, released: '2018-04-20' }).released === '2018-04-20', 'a release date was dropped');
   const c = L.clean({ kind: 'book', title: 'x'.repeat(300), year: '20x4', endYear: 'soon', by: 7, length: -3, seasons: 1e9, platforms: ['PC', 5, ''], ids: { tmdb: 'abc', rawg: '42', imdb: 'nope', letterboxd: 'paddington', __proto__: { evil: 1 }, Bad: 'x' }, cover: 'https://evil.example/a.jpg', link: 'javascript:alert(1)', byHand: 'yes' });
   expect(c.kind === 'movie' && c.title.length === 200 && c.year === '' && c.endYear === undefined && c.by === undefined && !c.length && !c.seasons && c.platforms.join() === 'PC' && c.ids.rawg === '42' && !c.ids.tmdb && !c.ids.imdb && c.ids.letterboxd === 'paddington' && !('Bad' in c.ids) && !('evil' in c.ids) && !c.cover && !c.link && !c.byHand, `a damaged record was checked as ${JSON.stringify(c)}`);
   const odd = JSON.parse('{"toString":1,"valueOf":1}');
@@ -635,7 +638,7 @@ async function check({ shots = null } = {}) {
   }
 }
 
-module.exports = { check, stub, TMDB_KEY };
+module.exports = { check, stub, TMDB_KEY, RAWG_KEY };
 if (require.main === module) {
   const args = process.argv.slice(2);
   const shots = args.includes('--shots') ? path.resolve(args[args.indexOf('--shots') + 1]) : null;

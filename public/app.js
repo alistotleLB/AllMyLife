@@ -583,10 +583,10 @@
   const KNOWN = {
     top: ['app', 'version', 'settings', 'layers', 'colors', 'chapters', 'people', 'events', 'songs', 'titles', 'removedImports', 'createdAt', 'updatedAt', 'profiles'],
     settings: ['name', 'birth', 'theme', 'startYear', 'endYear', 'tourDone', 'seenVersion', 'updatedFrom', 'socialLayers', 'photoPosts', 'oneLayer'],
-    event: ['id', 'layerId', 'title', 'start', 'end', 'ongoing', 'approx', 'locked', 'colorId', 'hex', 'notes', 'photos', 'cover', 'noCover', 'links', 'people', 'tags', 'related', 'place', 'createdAt', 'updatedAt', 'source', 'posts', 'videos', 'songs', 'degree', 'titles', 'solo', 'rating'],
+    event: ['id', 'layerId', 'title', 'start', 'end', 'ongoing', 'approx', 'locked', 'colorId', 'hex', 'notes', 'photos', 'cover', 'noCover', 'links', 'people', 'tags', 'related', 'place', 'createdAt', 'updatedAt', 'source', 'posts', 'videos', 'songs', 'degree', 'titles', 'solo', 'rating', 'released'],
     song: ['id', 'title', 'versionTitle', 'artist', 'album', 'year', 'length', 'kind', 'ids', 'cover', 'link', 'byHand', 'idsChecked'],
     person: ['id', 'name', 'photo', 'cover', 'rel', 'met', 'cc', 'country', 'how', 'phone', 'email', 'notes'],
-    title: ['id', 'kind', 'title', 'original', 'year', 'endYear', 'ongoing', 'by', 'length', 'seasons', 'platforms', 'ids', 'cover', 'link', 'byHand', 'needsDetails', 'synopsis', 'backdrop', 'cast', 'shared'],
+    title: ['id', 'kind', 'title', 'original', 'year', 'endYear', 'ongoing', 'by', 'length', 'seasons', 'platforms', 'ids', 'cover', 'link', 'byHand', 'needsDetails', 'synopsis', 'backdrop', 'cast', 'shared', 'released'],
   };
   function keepUnknown(out, from, known) {
     if (!from || typeof from !== 'object') return out;
@@ -780,6 +780,7 @@
           ...songRefs(e.songs, songId),
           ...titleRefs(e.titles, titleId),
           ...(e.solo === true ? { solo: true } : {}),
+          ...(e.solo === true && start && e.released === start ? { released: start } : {}), // its date is when it came out (2.10.0)
           ...(typeof e.rating === 'number' && e.rating >= 0.5 && e.rating <= 5 && Number.isInteger(e.rating * 2) ? { rating: e.rating } : {}), // your stars (1.15.0) // a movie, series, song or game on its own (1.15.0); checked below
         }, e, KNOWN.event);
       });
@@ -5801,7 +5802,8 @@
   }
 
   // ═══════════════════════════════════════════════════════════ form pieces
-  // today: a Today button after the boxes, which fills them with today's date.
+  // today: a Today button after the boxes, which fills them with today's date; 'release': a Release date button
+  // instead (a game on its own), which its form fills in (openItemForm).
   // yearHint (the memory form's When): the Year box says it's optional, and its tooltip says why.
   function dateInputs(pre, p, today = false, yearHint = '') {
     let html = `<input name="${pre}y" class="yr" type="number" inputmode="numeric" min="1800" max="2200" placeholder="${yearHint ? 'Year (optional)' : 'Year'}" aria-label="Year"${yearHint ? ` title="${esc(yearHint)}"` : ''} value="${p ? p.y : ''}">`;
@@ -5809,9 +5811,23 @@
     let days = '';
     for (let d = 1; d <= 31; d++) days += `<option value="${d}"${p && p.d === d ? ' selected' : ''}>${d}</option>`;
     html += `<select name="${pre}d" aria-label="Day"><option value="">Day</option>${days}</select>`;
-    if (today) html += `<button type="button" class="btn small date-today" data-today="${pre}" title="Use today's date">Today</button>`;
+    if (today === 'release') html += '<button type="button" class="btn small date-today" data-release>Release date</button>';
+    else if (today) html += `<button type="button" class="btn small date-today" data-today="${pre}" title="Use today's date">Today</button>`;
     return html;
   }
+  // Fills a date row as if picked by hand, so the form saves it. p: { y, m, d }; 0 for a month or day not known.
+  function fillDate(root, pre, p) {
+    const d = $(`[name="${pre}d"]`, root);
+    $(`[name="${pre}y"]`, root).value = p.y;
+    $(`[name="${pre}m"]`, root).value = p.m || '';
+    d.disabled = !p.m;
+    d.value = (p.m && p.d) || '';
+    d.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  const todayParts = () => {
+    const t = new Date();
+    return { y: t.getFullYear(), m: t.getMonth() + 1, d: t.getDate() };
+  };
   function wireDateRow(root, pre) {
     const m = $(`[name="${pre}m"]`, root);
     const d = $(`[name="${pre}d"]`, root);
@@ -5823,15 +5839,7 @@
     m.addEventListener('change', sync);
     sync();
     const t = $(`[data-today="${pre}"]`, root);
-    if (t)
-      t.addEventListener('click', () => {
-        const now = new Date();
-        $(`[name="${pre}y"]`, root).value = now.getFullYear();
-        m.value = now.getMonth() + 1;
-        sync();
-        d.value = now.getDate();
-        d.dispatchEvent(new Event('change', { bubbles: true })); // the form saves it, as if picked
-      });
+    if (t) t.addEventListener('click', () => fillDate(root, pre, todayParts()));
   }
   function readDate(root, pre) {
     const y = parseInt($(`[name="${pre}y"]`, root).value, 10) || 0;
@@ -8337,7 +8345,7 @@
   // A movie, series, song or game on its own: its pill says when (or that it has no date yet).
   function libOwnPill(e) {
     const it = soloOf(e);
-    const verb = it ? ITEM_KINDS[it.kind].verb : 'Added';
+    const verb = it ? itemVerb(e, it.kind) : 'Added';
     return `<button type="button" class="ml-mem lib-own" data-ev="${e.id}" title="${e.start ? 'See it on your timeline' : 'Give it a date to put it on your timeline'}"><i style="background:${evColor(e)}"></i><span>${esc(e.start ? `${verb} ${whenText(e)}` : 'No date yet')}</span></button>`;
   }
   // Light up one row's memories (again: off). The panel's highlight gives back the one from before.
@@ -10571,6 +10579,9 @@
     song: { name: 'Song', a: 'a song', layer: 'Music', glyph: 'music', color: '#a35fd0', verb: 'Listened to', tab: 'songs', art: 'album cover' },
     game: { name: 'Game', a: 'a game', layer: 'Games', glyph: 'game', color: '#8fb53a', verb: 'Played', tab: 'games', art: 'game’s picture' },
   };
+  // "Watched", "Played"… before its date; "Released" while the date is the one it came out on (put there by the
+  // Release date button or by a list), which says nothing about when you watched or played it.
+  const itemVerb = (e, kind) => (e.released && e.released === e.start && !e.end && !e.ongoing ? 'Released' : ITEM_KINDS[kind].verb);
   // A movie, series, song or game with no date: it shows in Your library only (not on the timeline or in Unplaced).
   const libOnly = (e) => e.solo === true && !e.start;
   // What a solo memory holds: { kind, rec }, or null (an ordinary memory, or its record is gone).
@@ -10687,6 +10698,7 @@
     let photos = ((ev && ev.photos) || []).map((p) => ({ ...p }));
     let videos = ((ev && ev.videos) || []).map((v) => ({ ...v }));
     let cover = ev ? ev.cover : null; // a photo you starred; without one the poster is its picture
+    let released = (ev && ev.released) || ''; // the release date that was filled in; it counts while it is the date
     const now = new Date();
     // No date unless one is given (Ali, 15 Dec 2026: "Add date" instead); a click on the layer gives one.
     const start = ev ? (ev.start ? parseD(ev.start) : null) : preset.start ? parseD(preset.start) : preset.t != null ? parseD(msToD(preset.t, clickPrecision())) : null;
@@ -10697,7 +10709,7 @@
       <div class="pop-head"><h3>${isNew ? `New ${K.name.toLowerCase()}` : `Edit ${K.name.toLowerCase()}`}</h3><span class="autosave-note" title="Every change is saved automatically">Saves as you type</span><button type="button" class="x" data-close aria-label="Close">×</button></div>
       <div class="field song-field media-field" role="group" aria-label="${K.name}"><span>${K.name}</span><div data-media></div></div>
       <div class="field item-when item-add-date" data-add-date-row${start ? ' hidden' : ''}><button type="button" class="btn outline" data-add-date>Add date</button><span class="hint">Without a date it stays in Your library.</span></div>
-      <div class="field item-when" data-dated${start ? '' : ' hidden'}><span id="${gid}-when">${K.verb}</span><div class="item-date-line"><button type="button" class="x-circle" data-clear-date aria-label="Remove the date" title="Remove the date"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 7l6 6M13 7l-6 6"/></svg></button><div class="date-row has-today" role="group" aria-labelledby="${gid}-when">${dateInputs('s', start, true)}</div></div>
+      <div class="field item-when" data-dated${start ? '' : ' hidden'}><span id="${gid}-when">${ev ? itemVerb(ev, kind) : K.verb}</span><div class="item-date-line"><button type="button" class="x-circle" data-clear-date aria-label="Remove the date" title="Remove the date"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 7l6 6M13 7l-6 6"/></svg></button><div class="date-row has-today" role="group" aria-labelledby="${gid}-when">${dateInputs('s', start, kind === 'game' ? 'release' : true)}</div></div>
         <button type="button" class="link-btn add-end" data-add-end${period ? ' hidden' : ''}>+ Add an end date</button></div>
       <div class="field item-when" data-until${period ? '' : ' hidden'}><div class="until-head"><span id="${gid}-until">Until</span>
           <label class="switch"><input type="checkbox" name="ongoing" role="switch"${ev && ev.ongoing ? ' checked' : ''}><span class="switch-ui" aria-hidden="true"></span>Still going on</label>
@@ -10743,6 +10755,7 @@
         start: s.s,
         end: endS,
         ongoing,
+        released: released && released === s.s ? released : undefined,
         notes: field('notes').value.trim(),
         photos: photos.map((p) => ({ ...p })),
         videos: videos.length ? videos.map((v) => ({ ...v })) : undefined, // left out when there are none
@@ -10758,6 +10771,7 @@
         return false;
       }
       showErr('');
+      $(`#${gid}-when`, form).textContent = itemVerb(r, kind); // "Released" while it is the release date, as on its card
       const list = isSong ? 'songs' : 'titles';
       const have = (S.data[list] || []).find((x) => x.id === picked.id);
       const rec = { title: picked.title, ...r, solo: true, [list]: [picked.id] };
@@ -10765,7 +10779,7 @@
         showErr(`A timeline holds at most ${fmtInt(isSong ? SONGS_MAX : TITLES_MAX)} ${isSong ? 'songs' : 'movies, series and games'}.`);
         return false;
       }
-      if (target && ['title', 'start', 'end', 'ongoing', 'notes'].every((k) => (target[k] ?? '') === (rec[k] ?? '')) && ['photos', 'videos', 'cover'].every((k) => JSON.stringify(target[k] || null) === JSON.stringify(rec[k] || null)) && (target[list] || [])[0] === picked.id) return true;
+      if (target && ['title', 'start', 'end', 'ongoing', 'released', 'notes'].every((k) => (target[k] ?? '') === (rec[k] ?? '')) && ['photos', 'videos', 'cover'].every((k) => JSON.stringify(target[k] || null) === JSON.stringify(rec[k] || null)) && (target[list] || [])[0] === picked.id) return true;
       if (!have) (S.data[list] = S.data[list] || []).push(picked);
       const fresh = !have;
       // On its kind's layer once it has a date (made then); with no date it waits on that layer if there is one.
@@ -10782,6 +10796,7 @@
         if (r.start && !dated && (layerById(target.layerId) || {}).holds !== kind) target.layerId = home.id;
       }
       if (!target.videos) delete target.videos;
+      if (!target.released) delete target.released;
       const lay = layerById(target.layerId);
       if (lay && lay.hidden) lay.hidden = false;
       commit(`${isNew ? 'Add' : 'Edit'} “${shortName(target.title)}”`, histGroup);
@@ -10833,13 +10848,51 @@
 
     // The one box, for this kind only. Its list is the pick (with ×); the search hides while there is one.
     const host = $('[data-media]', form);
-    const syncPick = () => form.classList.toggle('has-pick', !!picked);
+    const relBtn = $('[data-release]', form);
+    let dateTurn = 0; // goes up each time the date is changed: a slow answer from RAWG never replaces a newer choice
+    for (const t of ['input', 'change']) form.addEventListener(t, (e) => { if (/^s[ymd]$/.test(e.target.name)) dateTurn++; });
+    const syncRelease = () => {
+      if (!relBtn) return;
+      const day = LLTitles.releaseOf(picked);
+      const can = !!day || !!(picked && picked.ids && picked.ids.rawg);
+      relBtn.disabled = !can;
+      relBtn.title = !picked ? 'Find the game first' : !can ? 'There’s no release date for this game' : day ? `Use the day it came out: ${fmtD(day)}` : 'Use the day it came out';
+    };
+    const syncPick = () => {
+      form.classList.toggle('has-pick', !!picked);
+      syncRelease();
+    };
+    if (relBtn)
+      relBtn.addEventListener('click', async () => {
+        const rec = picked;
+        if (!rec) return;
+        // A game added before 2.10.0 has only its year: RAWG is asked for the day, once.
+        let asked = true;
+        if (!rec.released && rec.ids && rec.ids.rawg) {
+          const turn = dateTurn;
+          relBtn.disabled = true;
+          const d = await LLTitles.details('game', rec.ids.rawg);
+          asked = !!d;
+          if (!form.isConnected || pop.hidden) return;
+          syncRelease();
+          if (picked !== rec || !dated || dateTurn !== turn) return; // closed, or changed by hand meanwhile
+          // Part of the same Undo step as the date.
+          if (d && LLTitles.dayOf(d.released)) for (const t of [rec, titleById(rec.id)]) if (t) t.released = d.released;
+          syncRelease();
+        }
+        const day = LLTitles.releaseOf(rec);
+        if (!day) return toast(asked ? `RAWG has no release date for “${rec.title}”.` : 'Couldn’t get the release date from RAWG. Try again in a moment.');
+        released = day;
+        fillDate(form, 's', parseD(day));
+        if (!asked) toast('Couldn’t get the exact day from RAWG, so only the year is filled in.');
+      });
     const pick = (rec) => {
       if (isSong) picked = findSong(rec) || (picked && LLSongs.sameSong(picked, rec) ? picked : { id: uid(), ...rec });
       else {
         const t = findTitle(rec) || (picked && LLTitles.sameTitle(picked, rec) ? picked : { id: uid(), ...rec });
         // A movie or series kept from a memory before synopses were saved gets TMDB's details again.
         if (!t.byHand && t.kind !== 'game' && t.ids && t.ids.tmdb && (!t.synopsis || !Array.isArray(t.cast)) && !t.needsDetails) t.needsDetails = true;
+        if (rec.released && !t.released) t.released = rec.released; // one from before 2.10.0
         picked = t;
       }
       syncPick();
@@ -10896,17 +10949,13 @@
       positionPopover();
     };
     $('[data-add-date]', form).addEventListener('click', () => {
-      const t = new Date();
       dated = true;
-      field('sy').value = String(t.getFullYear());
-      field('sm').value = String(t.getMonth() + 1);
-      field('sm').dispatchEvent(new Event('change', { bubbles: true })); // the day box follows the month; saves
-      field('sd').value = String(t.getDate());
+      fillDate(form, 's', todayParts()); // saves it
       setKind('moment');
-      apply();
       field('sy').focus();
     });
     $('[data-clear-date]', form).addEventListener('click', () => {
+      dateTurn++;
       ['sy', 'sm', 'sd', 'ey', 'em', 'ed'].forEach((n) => (field(n).value = ''));
       field('sd').disabled = true;
       ongoing.checked = false;
@@ -10981,7 +11030,7 @@
     const fill = online ? back || cover : '';
     const soft = !back; // a poster, game picture or album cover behind the card is softened (it's sharp beside the title)
     const age = ageText(ev);
-    const when = ev.start ? `${K.verb} ${whenText(ev)}${age ? ` · ${age[0].toUpperCase()}${age.slice(1)}` : ''}` : 'Not placed in time yet';
+    const when = ev.start ? `${itemVerb(ev, it.kind)} ${whenText(ev)}${age ? ` · ${age[0].toUpperCase()}${age.slice(1)}` : ''}` : 'Not placed in time yet';
     const facts = itemFacts(it);
     const story = it.kind === 'movie' || it.kind === 'series' ? String(t.synopsis || '').trim() : '';
     // The text under the title: the synopsis, or (with none: games, songs) your notes.
@@ -18423,6 +18472,21 @@
         LB.kind = kind;
         LB.q = ''; // an old search would hide what was just added
         renderLibrary();
+      },
+      // Titles put on the timeline at their release dates: all of them in view, and their layer.
+      showDated: async (ids) => {
+        const evs = ids.map(eventById).filter((e) => e && e.start);
+        if (!evs.length) return;
+        const a = Math.min(...evs.map((e) => extent(e).a));
+        const b2 = Math.max(...evs.map((e) => extent(e).b));
+        const pad = Math.max((b2 - a) * 0.04, YEAR / 2);
+        if (!(await animateTo({ start: a - pad, end: b2 + pad }))) return; // you scrolled meanwhile
+        render();
+        // By its place in the layout: a layer far below isn't drawn yet. In the middle, or from its top when it's tall.
+        const ln = S.layout.lanes.find((l) => l.layer.id === evs[0].layerId);
+        const top = lanesWrap.scrollTop;
+        const room = lanesWrap.clientHeight;
+        if (ln && (ln.y < top || ln.y + Math.min(ln.h, room) > top + room)) lanesWrap.scrollTop = ln.y - Math.max(0, room - ln.h) / 2;
       },
     };
     LLListUI.init(listHost);

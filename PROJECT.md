@@ -1,9 +1,13 @@
 # AllMyLife (called LifeLine up to 1.15.0): where things stand
 
-*Updated 20 December 2026 (2.9.0 released)*
+*Updated 20 December 2026 (2.10.0 built, not released)*
 
 ## Now
 
+- **2.10.0, 20 Dec 2026: release dates (Ali's request; committed, not released yet).** "Add a list" has a switch once the titles are looked up: "Also put them on the timeline, on their release dates" (off by default). Each goes on the day it came out, or the year when that is all that's known; the rest stay in Your library. Games, movies and series imported before without a date are placed too when they're on the list. One Undo step. In a game's form, Release date replaces Today; "Add date" still starts at today (Ali's 15 Dec choice of no date until then is kept). Movies, series and songs keep Today. A date put there this way reads "Released …", not "Played" or "Watched", until it is changed.
+  - **To know:** an old film stretches the timeline back before the birth year; the switch's line says which years ("from 1943 to 2021").
+  - **Checked:** Astra reviewed it twice (5 findings, all fixed; then 3: 2 fixed, and a game that is only part of a memory is deliberately not given an entry of its own). All 51 checks passed; after the last two small fixes `list`, `items`, `titles` and `syntax` were run again. Looked at in light, dark and a small window, with stand-in pictures. **Not checked:** real RAWG and TMDB dates, and the window by eye in the desktop app.
+  - The list check's wait for "Saved" never matched and always took its full 40 s; it now looks at the pill's `saved` class.
 - **2.9.0 RELEASED 20 Dec 2026** (https://github.com/alistotleLB/AllMyLife/releases/tag/v2.9.0), release commit 670a96b: the three 2.9.0 entries below. All 51 checks passed in one run (`bigbackup` in 164 s, within its limits), and the matching test on the real TMDB had no wrong match. Built in `LifeLine-release`, uploaded as a draft, the built app passed the desktop check, then published; installer 129.6 MB, portable 113.4 MB; the live latest.yml is the checked one. README and guide mention lists; the README pictures weren't retaken (by the code, their screens didn't change). **Not checked:** an installed copy taking the update; real RAWG answers since the audit's fixes; the list window by eye in the desktop app.
 - **Movies and series in the list, 19 Dec 2026 (part of 2.9.0; see the audit below).** "Add a list" now asks what's on it: Movies, Series, Movies and series, or Games (Ali: "Yes, build it"). TMDB finds each title; the rest is the games' window, with posters. Look up titles without details works for movies and series too. Songs are still to come.
   - **Matching test** (`tools/match-films.cjs`; Ali had no list, so two made-up ones from real titles, 840 lines): no wrong match in any mode. Ordinary list: movies and series together 448 right, 142 asked; apart 509 right, 75 asked. The rules were tuned on these same lists. Numbers: `docs/mockups/title-import/plan.md`.

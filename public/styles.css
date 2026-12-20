@@ -753,7 +753,7 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .date-row { display: grid; grid-template-columns: 1.1fr 1fr 0.8fr; gap: 6px; }
 /* The memory form: the three boxes give up a little room for Today, on the same row. */
 .date-row.has-today { grid-template-columns: 1.3fr 1fr 0.8fr auto; }
-.date-row .date-today { align-self: stretch; padding-inline: 10px; }
+.date-row .date-today { align-self: stretch; height: auto; padding-inline: 10px; } /* as tall as the boxes */
 .check { display: flex; align-items: center; gap: 7px; font-size: 14px; color: var(--muted); margin: 0 0 11px; cursor: pointer; width: fit-content; }
 .check input { width: 15px; height: 15px; accent-color: var(--accent); margin: 0; }
 .field .check { margin: 4px 0 0; }
@@ -3213,6 +3213,11 @@ button.pp-ev-top:focus-visible { outline: 2px solid var(--accent); outline-offse
 .lw-trouble[data-what="paused"] { background: var(--panel-2, color-mix(in srgb, var(--text) 5%, var(--panel))); }
 .lw-trouble[hidden] { display: none; }
 .modal-card .lw-trouble p { flex: 1 1 360px; margin: 0; color: var(--text); font-size: 14px; }
+/* Looked up: on the timeline too, or in Your library only. */
+.lw-dates { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 10px 24px; border-bottom: 1px solid var(--border); }
+.lw-dates[hidden] { display: none; }
+.lw-dates .switch { font-size: 14px; font-weight: 600; color: var(--text); }
+.modal-card .lw-dates p { margin: 0; font-size: 14px; }
 
 /* The wall */
 .lw-wall { flex: 1; min-height: 0; overflow: auto; padding: 12px 24px; display: grid; grid-template-columns: repeat(var(--cols, 20), minmax(0, 1fr)); grid-auto-rows: var(--row, 40px); gap: 4px; align-content: start; background: var(--paper); }

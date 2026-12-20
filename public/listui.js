@@ -22,7 +22,8 @@
   };
   const DATABASE = { tmdb: 'the movie and series database', rawg: 'the games database' };
 
-  // The list, saved as it goes: { version, id, kind, name, upgrade, paused, items }.
+  // The list, saved as it goes: { version, id, kind, name, upgrade, paused, dates, items }.
+  // dates: put them on the timeline too, on their release dates (2.10.0; off unless you say so).
   // kind: one of KINDS. item: { line, year, n, kind?, as?, rec?, st, why, opts, pick, det?, skipped, asked, twin }
   // kind: what a heading in the list says it is; as: what it is added as when it has no match ('movie', 'series');
   // means: the title a misspelled line was read as. det: TMDB's details by id, for the ones picked. A movie's or series' id here is "movie:27205", "series:1396".
@@ -189,11 +190,11 @@
   };
   // One of a service's answers. From the server a movie's id is TMDB's number; here it says its kind too.
   // A kept game has no kind: '' then, never left out (films() would go by what is chosen in the window).
-  const cleanGame = (g) => (films((g && g.kind) || '') ? cleanFilm(g) : g && typeof g === 'object' && /^\d{1,12}$/.test(g.id) && typeof g.title === 'string' && g.title ? { id: String(g.id), slug: typeof g.slug === 'string' ? g.slug : '', title: g.title.slice(0, 200), year: yearOf(g.year), platforms: (Array.isArray(g.platforms) ? g.platforms : []).filter((p) => typeof p === 'string').slice(0, 12), cover: window.LLTitles.coverOf(g.cover) || '', added: numOf(g.added) } : null);
+  const cleanGame = (g) => (films((g && g.kind) || '') ? cleanFilm(g) : g && typeof g === 'object' && /^\d{1,12}$/.test(g.id) && typeof g.title === 'string' && g.title ? { id: String(g.id), slug: typeof g.slug === 'string' ? g.slug : '', title: g.title.slice(0, 200), year: yearOf(g.year), released: window.LLTitles.dayOf(g.released), platforms: (Array.isArray(g.platforms) ? g.platforms : []).filter((p) => typeof p === 'string').slice(0, 12), cover: window.LLTitles.coverOf(g.cover) || '', added: numOf(g.added) } : null);
   const cleanFilm = (g) => {
     const [, of, id] = /^(?:(movie|series):)?(\d{1,12})$/.exec(g.id) || [];
     if (!id || (of && of !== g.kind) || typeof g.title !== 'string' || !g.title || g.kind === 'film') return null;
-    return { id: `${g.kind}:${id}`, kind: g.kind, title: g.title.slice(0, 200), ...(typeof g.original === 'string' && g.original ? { original: g.original.slice(0, 200) } : {}), year: yearOf(g.year), cover: window.LLTitles.coverOf(g.cover) || '', added: numOf(g.added) };
+    return { id: `${g.kind}:${id}`, kind: g.kind, title: g.title.slice(0, 200), ...(typeof g.original === 'string' && g.original ? { original: g.original.slice(0, 200) } : {}), year: yearOf(g.year), released: window.LLTitles.dayOf(g.released), cover: window.LLTitles.coverOf(g.cover) || '', added: numOf(g.added) };
   };
   // TMDB's details of a pick: only what LLTitles.record takes, each the right shape.
   const cleanDet = (d) => {
@@ -233,7 +234,7 @@
       return it;
     });
     untwin(items);
-    return items.length ? { version: 1, id: d.id, kind: d.kind, name: typeof d.name === 'string' ? d.name.slice(0, 120) : '', upgrade: d.upgrade === true, paused: d.paused === true, items } : null;
+    return items.length ? { version: 1, id: d.id, kind: d.kind, name: typeof d.name === 'string' ? d.name.slice(0, 120) : '', upgrade: d.upgrade === true, paused: d.paused === true, ...(d.dates === true ? { dates: true } : {}), items } : null;
   }
   // A line marked the same as another one stays so only while the other one is that game; else it counts on its own.
   function untwin(items) {
@@ -529,11 +530,18 @@
   // ── What would be added ────────────────────────────────────────────────
   // { adds: [{ title, year, g }], updates: [{ rec, title, g }], have, twice }: new games, plain ones that get
   // their details, how many are in Your library already, and how many are on this list under another line.
+  // `there`: the ones in Your library already, [{ rec, g }], for the switch (they may have no date yet).
   function plan(items = L.items, kind = (L && L.kind) || 'game') {
     const D = H.data();
     const held = new Set(D.events.flatMap((e) => e.titles || []));
     const games = (D.titles || []).filter((t) => (films(kind) ? isFilm(t.kind) : t.kind === 'game') && held.has(t.id));
-    const out = { adds: [], updates: [], have: 0, twice: 0 };
+    const out = { adds: [], updates: [], have: 0, twice: 0, there: [] };
+    const seen = new Set();
+    const isThere = (t, g) => {
+      if (!t || seen.has(t.id)) return;
+      seen.add(t.id);
+      out.there.push({ rec: t.id, g });
+    };
     // Names are compared within a kind: the movie Fargo isn't the series. `as`: what a line without a match is.
     const key = (title, k) => `${k}|${R().fullKey(title) || title}`;
     const as = (it) => (films(kind) ? it.as || (kind === 'series' ? 'series' : 'movie') : 'game');
@@ -589,7 +597,12 @@
       if (nameOnly(it)) {
         if (it.rec) continue; // it stays as it is
         const ks = guess(it) ? [k, key(it.line, 'series')] : [k];
-        if (ks.some((x) => inLib(x, it.year))) out.have++;
+        const at0 = ks.find((x) => inLib(x, it.year));
+        if (at0) {
+          out.have++;
+          const same = lib.get(at0).filter((t) => !it.year || !t.year || t.year === it.year || (t.found && near(t.year, it.year)));
+          if (same.length === 1) isThere(games.find((t) => t.id === same[0].id), { year: it.year }); // several of one name: no telling which
+        }
         else if (ks.some((x) => (listed.get(x) || []).some((y) => !it.year || y === it.year))) out.twice++;
         else {
           out.adds.push({ title: it.line, year: it.year, g: null, at, kind: as(it) });
@@ -611,6 +624,7 @@
         // A shared entry ("Pokémon Red, Blue, Yellow") may be in once under each name.
         if (there && (it.why !== 'pair' || there.has(name))) {
           out[libIds.has(g.id) ? 'have' : 'twice']++;
+          if (libIds.has(g.id)) for (const t of games) if (t.ids && `${films(kind) ? `${t.kind}:${t.ids.tmdb}` : t.ids.rawg}` === g.id && (it.why !== 'pair' || key(t.title, what) === name)) isThere(t, g);
           continue;
         }
         take(g.id, name);
@@ -636,18 +650,41 @@
     return out;
   }
   const recordOf = (x) => (x.g ? { ...window.LLTitles.record({ ...x.g, id: bare(x.g), kind: x.kind }, x.det), title: x.title, ...(x.shared ? { shared: true } : {}) } : window.LLTitles.byHand(x.title, x.kind, x.year));
-  function apply(p, label) {
+  // The entries of their own that titles in the library have: a title → [entry].
+  const soloOf = (D) => {
+    const solo = new Map();
+    for (const e of D.events) if (e.solo === true && (e.titles || []).length) solo.set(e.titles[0], [...(solo.get(e.titles[0]) || []), e]);
+    return solo;
+  };
+  // With the switch on: the dates that will be put on the timeline. One without a release date stays in Your
+  // library only; one that is there already and has a date keeps it.
+  const releaseOf = (x) => window.LLTitles.releaseOf(x.g || x);
+  const undated = (solo, id) => (solo.get(id) || []).filter((e) => !e.start);
+  function datesOf(p) {
+    const solo = soloOf(H.data());
+    return [...[...p.adds, ...p.updates.filter((u) => undated(solo, u.rec).length)].map(releaseOf), ...moves(p).map((m) => m.day)].filter(Boolean);
+  }
+  // The ones in Your library already, without a date, that the switch puts on the timeline: [{ rec, g, day }].
+  function moves(p) {
+    const solo = soloOf(H.data());
+    const byId = new Map((H.data().titles || []).map((t) => [t.id, t]));
+    const filled = new Set(p.updates.map((u) => u.rec)); // those get their date with their details
+    const { dayOf, releaseOf: known } = window.LLTitles;
+    return p.there.filter((x) => !filled.has(x.rec) && undated(solo, x.rec).length).map((x) => ({ ...x, day: dayOf(x.g.released) || known(byId.get(x.rec)) || known(x.g) })).filter((x) => x.day);
+  }
+  // Null when it couldn't be done; else the entries that got a date, and how many titles those are.
+  function apply(p, label, dates = false) {
     if (H.blocked()) {
       H.toast('Saving is paused, so nothing was added.');
-      return false;
+      return null;
     }
     if ((H.data().titles || []).length + p.adds.length > H.TITLES_MAX) {
       H.toast(`A timeline holds at most ${num(H.TITLES_MAX)} movies, series and games.`);
-      return false;
+      return null;
     }
     if (!H.fits(new Blob([JSON.stringify([p.adds, p.updates])]).size + p.adds.length * 600)) {
       H.toast('Your timeline is nearly as big as AllMyLife can save, so nothing was added.');
-      return false;
+      return null;
     }
     const at = H.nowIso();
     const layers = {};
@@ -655,8 +692,17 @@
     const D = H.data();
     D.titles = D.titles || [];
     const byId = new Map(D.titles.map((t) => [t.id, t]));
-    const solo = new Map(); // a title → the entries of its own
-    for (const e of D.events) if (e.solo === true && (e.titles || []).length) solo.set(e.titles[0], [...(solo.get(e.titles[0]) || []), e]);
+    const solo = soloOf(D);
+    const placed = [];
+    const titles = new Set();
+    const moved = dates ? moves(p) : []; // before anything changes
+    // One with a date shows on its kind's layer: made if there is none, and shown if it was hidden.
+    const shownOn = (kind) => {
+      layers[kind] = H.homeLayer(kind, true);
+      const l = D.layers.find((x) => x.id === layers[kind]);
+      if (l && l.hidden) l.hidden = false;
+      return layers[kind];
+    };
     const bareOnes = []; // TMDB's details didn't come yet
     for (const u of p.updates) {
       const t = byId.get(u.rec);
@@ -668,6 +714,13 @@
       if (t.needsDetails) bareOnes.push(t.id);
       for (const e of solo.get(t.id) || []) {
         if (e.title === was) Object.assign(e, { title: t.title, updatedAt: at });
+        const day = dates && !e.start && releaseOf(u);
+        if (day) {
+          Object.assign(e, { start: day, released: day, layerId: shownOn(t.kind), updatedAt: at });
+          placed.push(e.id);
+          titles.add(t.id);
+          continue;
+        }
         // Added by name as a movie, and it turns out to be a series: it goes to that layer, unless it was moved by hand.
         // One with a date shows on its layer, so the new kind's layer is made if there is none.
         if (t.kind === kind) continue;
@@ -677,18 +730,36 @@
         Object.assign(e, { layerId: layerOf(t.kind), updatedAt: at });
       }
     }
+    for (const m of moved) {
+      const t = byId.get(m.rec);
+      if (!t.released && m.g.released) t.released = m.g.released; // one from before 2.10.0
+      for (const e of undated(solo, m.rec)) {
+        Object.assign(e, { start: m.day, released: m.day, layerId: shownOn(t.kind), updatedAt: at });
+        placed.push(e.id);
+        titles.add(t.id);
+      }
+    }
+    if (dates) for (const a of p.adds) if (releaseOf(a)) shownOn(a.kind); // first, so the ones without a date wait on it too
     for (const a of p.adds) {
+      const day = dates ? releaseOf(a) : '';
       const t = { id: H.uid(), ...recordOf(a) };
       D.titles.push(t);
       if (t.needsDetails) bareOnes.push(t.id);
-      D.events.push({ id: H.uid(), layerId: layerOf(a.kind), approx: false, colorId: null, hex: null, notes: '', photos: [], cover: null, noCover: false, links: [], people: [], tags: [], related: [], place: null, createdAt: at, updatedAt: at, title: t.title, start: '', end: '', ongoing: false, solo: true, titles: [t.id] });
+      const id = H.uid();
+      if (day) {
+        placed.push(id);
+        titles.add(t.id);
+      }
+      D.events.push({ id, layerId: layerOf(a.kind), approx: false, colorId: null, hex: null, notes: '', photos: [], cover: null, noCover: false, links: [], people: [], tags: [], related: [], place: null, createdAt: at, updatedAt: at, title: t.title, start: day, end: '', ongoing: false, solo: true, titles: [t.id], ...(day ? { released: day } : {}) });
     }
     H.commit(label);
     if (bareOnes.length) H.details(bareOnes); // now, rather than a few at each start
-    return true;
+    return { ids: placed, titles: titles.size };
   }
   const changes = (p) => p.adds.length + p.updates.length;
-  const addLabel = (p) => (L && L.upgrade ? `Update ${some(changes(p))}` : `Add ${num(changes(p))} to library`);
+  // What the button does: with the switch on, also for the ones that are only missing their date.
+  const todo = (p) => changes(p) + (L && L.dates ? moves(p).length : 0);
+  const addLabel = (p) => (L && L.upgrade ? `Update ${some(changes(p))}` : !changes(p) ? `Put ${num(todo(p))} on timeline` : `Add ${num(todo(p))} to library${L && L.dates && datesOf(p).length ? ' and timeline' : ''}`);
   let adding = null; // closing the app waits for it (flush)
   const finish = (p) => adding || (adding = finishNow(p).finally(() => (adding = null)));
   async function finishNow(p) {
@@ -709,7 +780,10 @@
     const kind = (L && L.kind) || V.kind;
     const n = changes(p);
     const other = mixed([...p.adds, ...p.updates], kind);
-    if (n && !apply(p, up ? `Look up ${some(n)}` : `Add a list of ${someOf(n, other)}`)) return;
+    const dates = !up && !!L && L.dates === true;
+    const moved = dates ? moves(p).length : 0;
+    const put = n || moved ? apply(p, up ? `Look up ${some(n)}` : n ? `Add a list of ${someOf(n, other)}` : `Put ${someOf(moved, films(kind))} on the timeline`, dates) : { ids: [], titles: 0 };
+    if (!put) return;
     // The kept list goes only once the timeline with its games is saved: until then it can be added again.
     const list = L;
     // The ones looked up without a match wait behind the others next time (more than one list holds can be plain).
@@ -720,10 +794,15 @@
       H.saved().then(() => done === list && clearDone());
     }
     H.closeModal(true);
-    H.openLibrary(other ? 'all' : kind);
-    const extra = p.have && !up ? `. ${num(p.have)} ${p.have === 1 ? 'was' : 'were'} there already` : '';
-    if (!n) H.toast(up ? 'Nothing to update' : `These ${words.of} are all in Your library already`);
-    else H.toast(up ? `Updated ${count(n, ...words.n)}` : `Added ${other ? count(n, 'title', 'titles') : count(n, ...words.n)} to Your library${extra}`, { label: 'Undo', fn: H.undo });
+    if (put.ids.length) H.showDated(put.ids);
+    else H.openLibrary(other ? 'all' : kind);
+    const on = put.titles;
+    const where = !on ? ' to Your library' : moved ? ` to Your library, and put ${num(on)} on your timeline` : on === n ? ' to your timeline' : `: ${num(on)} on your timeline, ${num(n - on)} in Your library only`;
+    const have = p.have - moved;
+    const extra = have > 0 && !up ? `. ${num(have)} ${have === 1 ? 'was' : 'were'} there already` : '';
+    if (!n && moved) H.toast(`Put ${films(kind) ? count(on, 'title', 'titles') : count(on, ...words.n)} on your timeline`, { label: 'Undo', fn: H.undo });
+    else if (!n) H.toast(up ? 'Nothing to update' : `These ${words.of} are all in Your library already`);
+    else H.toast(up ? `Updated ${count(n, ...words.n)}` : `Added ${other ? count(n, 'title', 'titles') : count(n, ...words.n)}${where}${extra}`, { label: 'Undo', fn: H.undo });
   }
   let done = null; // a list that is added, its file kept until the timeline is saved
   function clearDone() {
@@ -985,7 +1064,16 @@
     return `<header class="lw-head"><div class="lw-title"><h2>${heading(L.upgrade)}</h2><p>${L.name ? `${H.esc(L.name)} · ` : ''}${count(total(), 'title', 'titles')}</p></div>
       <div class="lw-count" data-count role="progressbar" aria-label="Titles looked up" aria-valuemin="0" aria-valuemax="${total()}"><b></b><span></span><i><u></u></i></div>
       <div class="lw-groups" role="group" aria-label="Show only">${g('ok', 'matched')}${g('ask', 'need a look')}${g('none', 'not found')}</div>
-      <span class="sp"></span><div class="lw-acts" data-acts></div>${closeX(finished() ? 'Close' : 'Close, and keep looking them up')}</header><div class="lw-trouble" data-trouble role="status" hidden></div>`;
+      <span class="sp"></span><div class="lw-acts" data-acts></div>${closeX(finished() ? 'Close' : 'Close, and keep looking them up')}</header><div class="lw-trouble" data-trouble role="status" hidden></div>
+      ${L.upgrade ? '' : '<div class="lw-dates" data-dates hidden><label class="switch"><input type="checkbox" role="switch" data-lw="dates" aria-describedby="lwDates"><span class="switch-ui" aria-hidden="true"></span>Also put them on the timeline, on their release dates</label><p id="lwDates"></p></div>'}`;
+  }
+  // "480 of 512 have one, from 1985 to 2026. …": what the switch would do, before it is turned on.
+  function datesText(days, n) {
+    const years = days.map((d) => Number(d.slice(0, 4)));
+    const [a, z] = [Math.min(...years), Math.max(...years)];
+    const range = a === z ? `from ${a}` : `from ${a} to ${z}`;
+    if (n === 1) return `It came out in ${a}.`;
+    return days.length === n ? `All ${num(n)} have one, ${range}.` : `${num(days.length)} of ${num(n)} can go there, ${range}. The rest stay in Your library.`;
   }
   // Everything that changes as titles come in. Cheap: called for each result.
   function tick() {
@@ -1012,12 +1100,20 @@
     // The buttons, only when they change (a click must never land on one being replaced).
     const n = open();
     const acts = [];
+    const when = $('[data-dates]', w);
+    if (when) when.hidden = true;
     if (t.wait && !run.stopped) acts.push(`<button type="button" class="btn" data-lw="${L.paused ? 'resume' : 'pause'}">${L.paused ? 'Carry on' : 'Pause'}</button>`);
     if (V.screen === 'ask') acts.push(`<button type="button" class="btn" data-lw="wall">See all ${L.kind === 'film' ? 'titles' : K().of}</button>`);
     else if (n) acts.push(`<button type="button" class="btn primary" data-lw="choose">${t.wait ? `Start choosing (${num(n)})` : `Choose for ${count(n, 'title', 'titles')}`}</button>`);
     if (!t.wait && V.screen !== 'ask') {
       const p = plan();
-      acts.push(`<button type="button" class="btn${n ? '' : ' primary'}" data-lw="add">${changes(p) || L.upgrade ? addLabel(p) : 'Done'}</button>`);
+      const days = when ? datesOf(p) : [];
+      if (days.length) {
+        when.hidden = false;
+        $('input', when).checked = L.dates === true;
+        $('p', when).textContent = datesText(days, changes(p) + moves(p).length);
+      }
+      acts.push(`<button type="button" class="btn${n ? '' : ' primary'}" data-lw="add">${todo(p) || L.upgrade ? addLabel(p) : 'Done'}</button>`);
     }
     const a = $('[data-acts]', w);
     const html = acts.join('');
@@ -1374,6 +1470,11 @@
       L.paused = false;
       save(0);
       render();
+    } else if (act === 'dates') {
+      L.dates = b.checked;
+      answers++; // kept like an answer
+      save(0);
+      tick();
     } else if (act === 'choose') {
       V.trail = [];
       const i = L.items.findIndex((x) => x.st === 'ask' && !x.skipped);
@@ -1502,6 +1603,7 @@
     flush,
     unsaved: () => !!L && answers > safe, // an answer by hand isn't in the file yet
     plan: (items, kind) => plan(items, kind), // and here
+    moves: (items, kind) => moves(plan(items, kind)),
     clean: (d) => cleanList(d),
     state: () => ({ list: L, view: V, run }), // the tests look here
   };
