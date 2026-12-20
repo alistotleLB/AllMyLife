@@ -24,11 +24,26 @@ if (require.main === module) {
   // The page is 328 px wide: the sidebar, a 20 px gap, then the header.
   execFileSync(findEdge(), [...OFFLINE, '--headless=new', '--disable-gpu', '--hide-scrollbars', `--user-data-dir=${path.join(tmp, 'p')}`, `--screenshot=${shot}`, '--window-size=328,762', `file:///${path.join(__dirname, 'installer-art.html').replace(/\\/g, '/')}`], { stdio: 'ignore', windowsHide: true });
 
-  const img = decodePng(fs.readFileSync(shot));
+  const img = decodePng(finishedPng(shot));
   writeBmp(path.join(ROOT, 'build', 'installerSidebar.bmp'), crop(img, 0, 0, 328, 628));
   writeBmp(path.join(ROOT, 'build', 'uninstallerSidebar.bmp'), crop(img, 0, 0, 328, 628));
   writeBmp(path.join(ROOT, 'build', 'installerHeader.bmp'), crop(img, 0, 648, 300, 114));
   console.log('  ✓ installer artwork saved in build/');
+  try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); } catch { /* Edge may still hold a file */ }
+}
+
+// The Edge started above hands over to another Edge and returns at once, about a second before the picture is saved.
+// So wait for the whole file: a PNG ends with its IEND chunk.
+function finishedPng(file) {
+  const until = Date.now() + 30000;
+  while (Date.now() < until) {
+    try {
+      const buf = fs.readFileSync(file);
+      if (buf.length > 12 && buf.toString('latin1', buf.length - 8, buf.length - 4) === 'IEND') return buf;
+    } catch { /* not there yet, or still being written */ }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+  }
+  throw new Error('Edge did not save the installer picture within 30 seconds');
 }
 
 function decodePng(buf) {
