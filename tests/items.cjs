@@ -302,7 +302,7 @@ async function app(api, shots) {
     await b.click('#menuBtn');
     await b.click('[data-act="library"]');
     await b.waitFor(`!document.querySelector('#libPanel').hidden && document.querySelectorAll('#libPanel .lib-item').length >= 3`, 3000).catch(() => { throw new Error('Your library did not open'); });
-    expect(await b.ev(`[...document.querySelectorAll('#libPanel .lib-own')].some((p) => p.dataset.ev === '${lone.id}' && p.textContent === 'No date yet')`), 'the movie with no date is not in Your library');
+    expect(await b.ev(`(() => { const g = [...document.querySelectorAll('#libPanel .lib-group')].find((x) => /^Not placed/.test(x.querySelector('h3').textContent)); const r = g && [...g.querySelectorAll('.lib-row')].find((x) => x.querySelector('b').textContent === ${JSON.stringify(lone.title)}); return !!r && !r.querySelector('.lib-when').textContent.trim(); })()`), 'the movie with no date is not in Your library');
     await b.ev(`(() => { const q = document.querySelector('[data-lib-q]'); q.value = 'whishaw'; q.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
     expect(await b.ev(`[...document.querySelectorAll('#libPanel .lib-row b')].map((x) => x.textContent).join() === 'Paddington 2'`), 'searching Your library for an actor did not find the movie');
     await b.ev(`(() => { const q = document.querySelector('[data-lib-q]'); q.value = ''; q.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
@@ -326,6 +326,12 @@ async function app(api, shots) {
     d = await waitSaved((x) => ((x.events.find((e) => e.id === host.id) || {}).titles || []).includes(rec.id), 'the dragged movie in the memory');
     const dl = await b.ev('__allmylifeUndo.labels()');
     expect(/^Add “Paddington 2” to /.test(dl[dl.length - 1] || ''), `the drop's Undo step reads ${JSON.stringify(dl.slice(-2))}`);
+
+    // An item saved with no synopsis (in a memory, from before): opening its row asks TMDB, and the open row fills in.
+    await b.ev(`(__allmylifeUndo.change((x) => { x.titles.push({ id: 'peru', kind: 'movie', title: 'Paddington in Peru', year: '2024', ids: { tmdb: '516486' } }); const e = x.events.find((v) => v.id === '${host.id}'); e.titles = [...e.titles, 'peru']; }, 'Test'), 1)`);
+    await b.ev(`(document.querySelector('[data-lib-item="t:peru"]').click(), 1)`);
+    await b.waitFor(`/Aunt Lucy/.test((document.querySelector('#libPanel .lib-item.open .item-syn') || {}).textContent)`, 8000).catch(() => { throw new Error('opening a row did not bring the synopsis it was missing'); });
+    expect(await b.ev(`document.activeElement === document.querySelector('[data-lib-item="t:peru"]')`), 'the details coming in took the keyboard off the open row');
 
     // 12. A game: Add date gives today; Release date, where Today was, gives the day it came out, and its card
     // says "Released", not "Played". Changed by hand, it is when you played it again.

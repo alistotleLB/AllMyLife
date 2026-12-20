@@ -69,7 +69,7 @@ function stub() {
       if (p === '/movie/346648') return setTimeout(() => json(200, { id: 346648, runtime: 103, imdb_id: 'tt4468740', credits: { crew: [{ job: 'Director', name: 'Paul King' }], cast: [{ name: 'Hugh Grant', order: 1 }, { name: 'Ben Whishaw', order: 0 }] } }), state.slowDetails);
       if (p === '/movie/516486') {
         if (state.peruBusy > 0) return (state.peruBusy--, json(503, {}));
-        return json(200, { id: 516486, runtime: 106, imdb_id: 'tt5822536', credits: { crew: [{ job: 'Director', name: 'Dougal Wilson' }] } });
+        return json(200, { id: 516486, runtime: 106, imdb_id: 'tt5822536', overview: 'Paddington looks for Aunt Lucy.', credits: { crew: [{ job: 'Director', name: 'Dougal Wilson' }] } });
       }
       if (p === '/movie/116149') return json(200, { id: 116149, release_date: '2014-11-24', runtime: 95, imdb_id: 'tt1109624', credits: { crew: [{ job: 'Producer', name: 'David Heyman' }, { job: 'Director', name: 'Paul King' }] } });
       if (p === '/tv/90001') return json(200, { id: 90001, first_air_date: state.noDay ? '' : '2019-12-20', number_of_seasons: 3, in_production: true, last_air_date: '2024-02-01', created_by: [{ name: 'Jon Foster' }] });
@@ -481,7 +481,7 @@ async function app(api, shots) {
     expect(await b.ev(`document.activeElement === document.querySelector('#libPanel [data-lib-q]')`), 'the keyboard is not in the find box');
     const before = await b.ev(`__allmylifeUndo.labels().length`);
     await b.click(`#libPanel .lib-item [data-lib-item^="t:"]`);
-    expect(await b.ev(`!!document.querySelector('#libPanel .lib-item.on [data-lib-item][aria-pressed="true"]')`), 'clicking a row did not pick it');
+    expect(await b.ev(`!!document.querySelector('#libPanel .lib-item.on [data-lib-item][aria-expanded="true"]')`), 'clicking a row did not open it');
     // Its memories stay bright and the rest fade, on the next frame.
     await b.waitFor(`(() => { const ids = [...document.querySelectorAll('#libPanel .lib-item.on .ml-mem')].map((m) => m.dataset.ev); const faded = document.querySelectorAll('#lanes [data-ev][opacity="0.16"]').length; const lit = ids.every((id) => { const g = document.querySelector('#lanes [data-ev="' + CSS.escape(id) + '"]'); return !!g && !g.hasAttribute('opacity'); }); return ids.length > 0 && faded > 3 && lit; })()`, 3000).catch(() => { throw new Error('picking a row did not light up its memories and fade the rest'); });
     expect(await b.ev(`document.querySelector('#filterBar').hidden`), 'the library highlight showed the filter bar');
@@ -499,6 +499,8 @@ async function app(api, shots) {
     if (shots) await b.shot(path.join(shots, 'titles-5-library.png'));
     expect(await b.ev(`__allmylifeUndo.labels().length`) === before, 'Your library added an Undo step');
     // A memory's pill brings it into view and closes nothing else; Esc closes the panel.
+    await b.ev(`[...document.querySelectorAll('#libPanel .lib-row')].find((r) => r.querySelector('b').textContent === 'Paddington').click()`);
+    await sleep(400);
     await b.click(`#libPanel .ml-mem[data-ev="${target.id}"]`);
     await sleep(400);
     expect(await b.ev(`!document.querySelector('#libPanel').hidden`), 'a memory pill closed Your library');
@@ -527,7 +529,7 @@ async function app(api, shots) {
     await b.click('#tagsBtn');
     await b.waitFor(`document.querySelector('#popover .tag-cloud [data-tag]')`, 2000).catch(() => { throw new Error('the Tags menu did not open'); });
     await b.click('#popover .tag-cloud [data-tag]');
-    expect(await b.ev(`!document.querySelector('#libPanel .lib-item.on') && !document.querySelector('#libPanel [data-lib-item][aria-pressed="true"]')`), 'picking a tag left the library row pressed');
+    expect(await b.ev(`!document.querySelector('#libPanel .lib-item.on') && !document.querySelector('#libPanel [data-lib-item][aria-expanded="true"]')`), 'picking a tag left the library row open');
     await b.ev(`document.querySelector('#libPanel [data-lib-q]').focus()`);
     await b.key('Escape');
     await b.waitFor(`document.querySelector('#libPanel').hidden`, 2000);

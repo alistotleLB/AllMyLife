@@ -397,7 +397,9 @@ async function app(api, shots) {
     await b.click('#menuBtn');
     await b.click('[data-act="library"]');
     await b.waitFor(`!document.querySelector('#libPanel').hidden && document.querySelectorAll('#libPanel [data-lib-item^="s:"]').length === 3`, 3000).catch(() => { throw new Error('Your library does not show the three songs'); });
-    expect(await b.ev(`[...document.querySelectorAll('#libPanel .lib-item')].every((li) => li.querySelector('.ml-mem span').textContent === ${JSON.stringify(target.title)})`), 'a song in Your library does not show its memory');
+    expect(await b.ev(`[...document.querySelectorAll('#libPanel .lib-item')].every((li) => li.querySelector('.lib-when small').textContent === 'In a memory')`), 'a song that is only in a memory does not say so in its row');
+    await b.click('#libPanel [data-lib-item^="s:"]');
+    expect(await b.ev(`document.querySelector('#libPanel .lib-item.open .ml-mem span').textContent === ${JSON.stringify(target.title)}`), 'a song opened in Your library does not show its memory');
     expect(await b.ev(`__allmylifeUndo.data().songs.some((x) => x.ids.isrc === '${ISRC}')`), 'the ISRC was not saved');
     await b.ev(`(() => { const q = document.querySelector('[data-lib-q]'); q.value = 'grandma'; q.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
     expect(await b.ev(`document.querySelectorAll('#libPanel .lib-item').length === 1`), 'finding a song in Your library did not narrow the list');

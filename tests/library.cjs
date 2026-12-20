@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /*
- * Deleting several items at once from Your library: ticking rows (the tick, a click while some are ticked,
+ * Your library: rows that open in place (what an open row shows, stars and Undo, More, Edit, Show on timeline,
+ * Delete, the timeline staying still, the order of the list), then deleting several at once: ticking rows (the tick, a click while some are ticked,
  * Ctrl and Shift + click, Select all, the Delete key, Esc), what goes and what stays (one on its own goes; a
  * memory that holds one stays, without it, after a question), one Undo step, and what the bar says.
  * Never goes online.
@@ -43,13 +44,26 @@ function timeline() {
   hosts[0].titles = ['t_0', 't_13'];
   hosts[0].songs = ['s_0'];
   hosts[1].titles = ['t_5'];
-  return { d, hosts };
+  // For the open row: a movie seen twice and in a memory too, with a synopsis, a wide picture (blocked here, so it
+  // falls back), notes, a rating and five photos; a game on its release date; a span.
+  const t1 = d.titles[1];
+  Object.assign(t1, { synopsis: 'Two sisters sail a homemade boat down a flooded river. '.repeat(8).trim(), cast: [], cover: 'https://image.tmdb.org/t/p/w185/none.jpg', backdrop: 'https://image.tmdb.org/t/p/w780/none.jpg' });
+  const pic = Object.values(JSON.parse(fs.readFileSync(path.join(ROOT, 'demo/photos/index.json'), 'utf8')));
+  Object.assign(d.events.find((e) => e.id === 'solo_1'), { rating: 4.5, notes: 'Saw it with Dad.', photos: pic.slice(0, 5).map((p, i) => ({ id: `lp_${i}`, ...p })) });
+  d.events.push({ id: 'again_1', title: 'Paper Boats', start: '2019-12-24', layerId: layer.id, solo: true, titles: ['t_1'], rating: 3, notes: 'Again, at home.' });
+  const third = d.events.find((e) => e.start && !e.solo && e.layerId !== layer.id && !hosts.includes(e));
+  third.titles = ['t_1'];
+  Object.assign(d.events.find((e) => e.id === 'solo_7'), { released: '2018-03-11', rating: 2 });
+  Object.assign(d.events.find((e) => e.id === 'solo_8'), { start: '2020-03', end: '2020-06' });
+  return { d, hosts, third };
 }
 
 async function check({ shots = null } = {}) {
   const browser = require('./browser.cjs');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'allmylife-test-library-'));
-  const { d, hosts } = timeline();
+  const { d, hosts, third } = timeline();
+  fs.mkdirSync(path.join(dir, 'photos'));
+  for (const f of fs.readdirSync(path.join(ROOT, 'demo/photos'))) if (f.endsWith('.jpg')) fs.copyFileSync(path.join(ROOT, 'demo/photos', f), path.join(dir, 'photos', f));
   fs.writeFileSync(path.join(dir, 'allmylife.json'), JSON.stringify(d));
   const b = await browser.open({ dataDir: dir, width: 1400, height: 900 });
   const shot = async (name) => { if (shots) await b.shot(path.join(shots, `library-${name}.png`)); };
@@ -72,6 +86,99 @@ async function check({ shots = null } = {}) {
     const picked = () => b.ev(`[...document.querySelectorAll('#libPanel .lib-item.picked')].map((x) => x.querySelector('b').textContent)`);
     const bar = () => b.ev(`(() => { const x = document.querySelector('[data-lib-bar]'); return x.hidden ? null : [x.querySelector('.pho-n').firstChild.textContent, (x.querySelector('small') || {}).textContent || '', [...x.querySelectorAll('button')].map((y) => y.textContent).join('|')].join(' / '); })()`);
     const find = (q) => b.ev(`(() => { const i = document.querySelector('[data-lib-q]'); i.value = ${JSON.stringify(q)}; i.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+    // Scrolls at once, not smoothly, so a click lands where it was aimed.
+    await b.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }, { name: 'prefers-color-scheme', value: 'light' }] });
+
+    // 0. The rows: one line each, the columns under one another, and what each says.
+    const rowText = (i) => b.ev(`[...document.querySelectorAll('${row('X')} > *'.replace('X', ${i}))].map((x) => x.matches('[aria-label]') ? x.getAttribute('aria-label') : x.querySelector('small') && x.matches('.lib-when') ? x.firstChild.textContent + '/' + x.querySelector('small').textContent : x.matches('.song-txt') ? [...x.children].map((y) => y.textContent).join('/') : x.matches('.lib-cov') ? '' : x.textContent).filter(Boolean).join(' | ')`);
+    const said = [await rowText(1), await rowText(7), await rowText(8), await rowText(13), await rowText(9)];
+    expect(said.join(' ; ') === `Movie | Paper Boats/2003 | 4½ out of 5 stars | 3 Jul 2004 ; Game | Tiny Orchard/2017 | 2 out of 5 stars | 11 Mar 2018/Released ; Game | Deep Signal/2020 | Mar–Jun 2020 ; Movie | Only in a memory/2010 | ${said[3].split(' | ')[2]} ; Game | Cloud Courier/2021` && /\/In a memory$/.test(said[3]), `the rows read ${said.join(' ; ')}`);
+    const cols = await b.ev(`(() => { const r = [...document.querySelectorAll('#libPanel .lib-row')]; const set = (q, k) => new Set(r.map((x) => x.querySelector(q)).filter(Boolean).map((x) => Math.round(x.getBoundingClientRect()[k]))).size; return { tall: Math.max(...r.map((x) => x.offsetHeight)), kind: set('.lib-kind', 'left'), stars: set('.lib-stars', 'left'), when: set('.lib-when', 'right'), cut: r.some((x) => x.querySelector('.lib-when').scrollWidth > x.querySelector('.lib-when').clientWidth) }; })()`);
+    expect(cols.tall <= 46 && cols.kind === 1 && cols.stars === 1 && cols.when === 1 && !cols.cut, `the rows do not line up, or are too tall: ${JSON.stringify(cols)}`);
+
+    // A. A click opens the row where it stands: the timeline doesn't move or blur, its memories light up.
+    const where = () => b.ev(`[...document.querySelectorAll('#lanes [data-ev] .shape')].slice(0, 12).map((x) => Math.round(x.getBoundingClientRect().left) + ':' + Math.round(x.getBoundingClientRect().top)).join()`);
+    const topOf = (i) => b.ev(`Math.round(document.querySelector(${JSON.stringify(row(i))}).closest('.lib-item').getBoundingClientRect().top)`);
+    const isOpen = () => b.ev(`[...document.querySelectorAll('#libPanel .lib-item.open')].map((x) => x.querySelector('b').textContent).join('|')`);
+    const was = await where();
+    await click(row(1));
+    expect(await isOpen() === 'Paper Boats' && await b.ev(`document.querySelector(${JSON.stringify(row(1))}).getAttribute('aria-expanded') === 'true' && document.activeElement === document.querySelector(${JSON.stringify(row(1))})`), 'a click did not open the row, or took the keyboard off it');
+    await b.waitFor(`document.querySelectorAll('#lanes [data-ev][opacity="0.16"]').length > 3 && ['solo_1', '${third.id}'].every((id) => { const g = document.querySelector('#lanes [data-ev="' + id + '"]'); return !g || !g.hasAttribute('opacity'); })`, 3000).catch(() => { throw new Error('an open row did not light up its memories'); });
+    expect(await where() === was && await b.ev(`document.querySelector('#popover').hidden`), 'opening a row moved the timeline or opened a card');
+    await b.waitFor(`document.querySelector('.lib-card.plain')`, 4000).catch(() => { throw new Error('a wide picture that can’t load left an empty top'); });
+    const card = await b.ev(`(() => { const c = document.querySelector('.lib-card'); const t = (q) => [...c.querySelectorAll(q)].map((x) => x.textContent.trim()); return { when: t('.lib-date span'), notes: t('.is-notes'), pics: c.querySelectorAll('.lib-pics button').length, plus: t('.peek-plus').join(), mems: t('.ml-mem span'), acts: t('.lib-acts button'), stars: [...c.querySelectorAll('[data-stars]')].map((x) => x.getAttribute('aria-valuenow')) }; })()`);
+    expect(/^Watched 3 Jul 2004 · Age \d+$/.test(card.when[0]) && /^Also watched 24 Dec 2019 · Age \d+$/.test(card.when[1]) && card.notes.join('|') === 'Saw it with Dad.|Again, at home.' && card.pics === 4 && card.plus === '+2' && card.mems.join() === third.title && card.acts.join('|') === 'Delete|Show on timeline|Edit' && card.stars.join() === '4.5,3', `the open row shows ${JSON.stringify(card)}`);
+    await shot('0-open');
+    // More shows the rest of a long synopsis, Less cuts it again.
+    const tall = () => b.ev(`document.querySelector('.lib-text .item-syn').clientHeight`);
+    const short = await tall();
+    await click('[data-lib-full="story"]');
+    expect(await tall() > short && await b.ev(`document.activeElement.textContent === 'Less'`), 'More did not show the whole synopsis, or lost the keyboard');
+    await click('[data-lib-full="story"]');
+    expect(await tall() === short, 'Less did not cut the synopsis again');
+    // A photo opens in the viewer.
+    await click('.lib-pics [data-pic="1"]');
+    await b.waitFor(`!document.querySelector('#lightbox').hidden`, 3000).catch(() => { throw new Error('a photo in an open row did not open'); });
+    await b.key('Escape');
+
+    // B. Stars, right in the list: one Undo step each, the keyboard stays, and they still work after an Undo.
+    const stars = `#libPanel .lib-item.open .lib-hero [data-stars]`;
+    const rating = async () => ((await D()).events.find((e) => e.id === 'solo_1') || {}).rating;
+    await b.ev(`(document.querySelector(${JSON.stringify(stars)}).focus(), 1)`);
+    await b.key('ArrowLeft');
+    expect(await rating() === 4 && (await steps()).pop() === 'Rate “Paper Boats” 4 stars' && await b.ev(`document.activeElement === document.querySelector(${JSON.stringify(stars)})`), 'a star by keyboard was not saved, or the keyboard left the stars');
+    await b.ev('(__allmylifeUndo.undo(), 1)');
+    expect(await rating() === 4.5 && await b.ev(`document.querySelector(${JSON.stringify(stars)}).getAttribute('aria-valuenow') === '4.5'`), 'Undo did not give the stars back in the open row');
+    await b.ev('(__allmylifeUndo.change((x) => { x.events[0].notes = "Test"; }, "Test"), __allmylifeUndo.undo(), 1)');
+    await b.ev(`(document.querySelector(${JSON.stringify(stars)}).focus(), 1)`);
+    await b.key('ArrowRight');
+    expect(await rating() === 5, 'the stars stopped working after an Undo');
+    await b.ev('(__allmylifeUndo.undo(), 1)');
+
+    // C. One open at a time, and the clicked row stays under the mouse even when the one above it closes.
+    await see(row(8));
+    const top8 = await topOf(8);
+    const room = await b.ev(`(() => { const p = document.querySelector('.lib-page').getBoundingClientRect(); return Math.round(p.bottom - ${top8}); })()`);
+    await b.click(row(8));
+    expect(await isOpen() === 'Deep Signal', `two rows are open, or none: ${await isOpen()}`);
+    const size8 = await b.ev(`document.querySelector('.lib-item.open').offsetHeight + 44`);
+    expect(Math.abs((await topOf(8)) - top8 + Math.max(0, size8 - room)) <= 2, `the clicked row jumped from ${top8} to ${await topOf(8)}`);
+    await b.click(row(8));
+    expect(await isOpen() === '' && !(await b.ev(`document.querySelectorAll('#lanes [data-ev][opacity="0.16"]').length`)), 'a second click did not close the row');
+
+    // D. Edit opens the short form, for the right time you saw it; closing it gives the keyboard back to the row.
+    await click(row(1));
+    await click('[data-lib-own="again_1"] [data-lib-do="edit"]');
+    await b.waitFor(`document.querySelector('#popover .item-form')`, 3000).catch(() => { throw new Error('Edit did not open the form'); });
+    expect(await b.ev(`document.querySelector('.item-form [name="sy"]').value`) === '2019', 'Edit opened the other time you watched it');
+    await b.key('Escape');
+    expect(await b.ev(`document.querySelector('#popover').hidden && document.activeElement === document.querySelector(${JSON.stringify(row(1))})`), 'closing the form did not give the keyboard back to the row');
+    // Show on timeline brings it into view, with no card over it.
+    await click('.lib-acts [data-lib-do="show"]');
+    await b.waitFor(`(() => { const g = document.querySelector('#lanes [data-ev="solo_1"]'); const w = document.querySelector('#lanesWrap').getBoundingClientRect(); const r = g && g.getBoundingClientRect(); return r && r.top >= w.top - 1 && r.top < w.bottom && r.left > w.left && r.left < w.right; })()`, 3000).catch(() => { throw new Error('Show on timeline did not bring it into view'); });
+    expect(await b.ev(`document.querySelector('#popover').hidden`) && await isOpen() === 'Paper Boats', 'Show on timeline opened a card or closed the row');
+
+    // E. Delete in the open row: the question, then all of it goes but the memory; one Undo step.
+    const was0 = (await D()).events.length;
+    await click('.lib-acts [data-lib-do="del"]');
+    await b.click('#modal [data-yes]');
+    await b.waitFor(`__allmylifeUndo.data().events.length === ${was0 - 2}`, 3000).catch(() => { throw new Error('Delete in the open row did not delete it'); });
+    expect(!('titles' in (await D()).events.find((e) => e.id === third.id)) && await isOpen() === '', 'the memory still holds the deleted movie, or a row stayed open');
+    await b.ev('(__allmylifeUndo.undo(), 1)');
+    expect((await D()).events.length === was0, 'Undo did not bring the movie back');
+
+    // F. The order: your stars (a heading each), A to Z, and back along your life.
+    const heads = () => b.ev(`[...document.querySelectorAll('#libPanel .lib-group h3 span')].map((x) => x.textContent).join('|')`);
+    const firstHeads = await heads();
+    const sort = (v) => b.ev(`(() => { const s = document.querySelector('[data-lib-sort]'); s.value = '${v}'; s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
+    const names = () => b.ev(`[...document.querySelectorAll('#libPanel .lib-row b')].map((x) => x.textContent)`);
+    await sort('stars');
+    expect(await heads() === '4½ stars|2 stars|Not rated yet' && (await names())[0] === 'Paper Boats', `by your stars the headings read ${await heads()}`);
+    await sort('title');
+    expect((await names()).slice(0, 2).join('|') === 'A Very Long Way Home from the Other Side of the Mountain and Back Again|Cloud Courier' && await heads() === '', `A to Z starts ${(await names()).slice(0, 2).join('|')}`);
+    await sort('life');
+    expect(await heads() === firstHeads, 'the order along your life changed');
+
     const before = await steps();
 
     // 1. Nothing is ticked: no bar, and Delete on a row removes nothing.
@@ -84,11 +191,11 @@ async function check({ shots = null } = {}) {
     await b.waitFor(`getComputedStyle(document.querySelector(${JSON.stringify(tickOf(7))})).opacity === '1'`, 2000).catch(() => { throw new Error('the tick does not show when the mouse is over a row'); });
     await shot('1-hover');
 
-    // 2. A lit row lets go when the first tick goes in; then a click on a row ticks it.
+    // 2. An open row closes when the first tick goes in; then a click on a row ticks it.
     await click(row(8));
-    expect(await b.ev(`document.querySelector(${JSON.stringify(row(8))}).getAttribute('aria-pressed') === 'true'`), 'a click on a row no longer lights it up');
+    expect(await b.ev(`document.querySelector(${JSON.stringify(row(8))}).getAttribute('aria-expanded') === 'true'`), 'a click on a row no longer opens it');
     await click(tickOf(7));
-    expect((await picked()).join() === 'Tiny Orchard' && await b.ev(`document.querySelectorAll('#libPanel .lib-item.on').length === 1`), `one tick picked ${await picked()}, or the lit row stayed lit`);
+    expect((await picked()).join() === 'Tiny Orchard' && await b.ev(`document.querySelectorAll('#libPanel .lib-item.on').length === 1`), `one tick picked ${await picked()}, or the open row stayed open`);
     await click(row(8));
     expect(await bar() === '2 selected /  / Delete|Select all|Clear', `with two ticked the bar reads ${await bar()}`);
     expect(await b.ev(`document.querySelector('[data-lib-more]').hidden`), 'Add a list still shows beside the bar');
@@ -190,6 +297,12 @@ async function check({ shots = null } = {}) {
     await b.key('Delete');
     now = await D();
     expect(!now.events.some((e) => e.id === 'solo_7') && two.every((id) => now.events.some((e) => e.id === id)) && (await steps()).length === had + 1, 'Delete on a ticked item also deleted the memories picked on the timeline');
+    await click(row(8));
+    for (const at of [row(8), '#libPanel .lib-item.open [data-stars]', '.lib-acts [data-lib-do="show"]']) {
+      await b.ev(`(document.querySelector(${JSON.stringify(at)}).focus(), 1)`);
+      await b.key('Delete');
+    }
+    expect((await steps()).length === had + 1 && two.every((id) => now.events.some((e) => e.id === id)), 'Delete inside an open row deleted something');
     await b.ev(`(__allmylifeUndo.undo(), __allmylifeOnThisDay.multi([]), 1)`);
 
     // 10. Closing the panel lets the ticks go.
