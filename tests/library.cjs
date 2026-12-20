@@ -179,6 +179,74 @@ async function check({ shots = null } = {}) {
     await sort('life');
     expect(await heads() === firstHeads, 'the order along your life changed');
 
+    // G. Rated while the list is in the order of your stars: the open row stays under the mouse, with the keyboard on it.
+    const n1 = (await steps()).length;
+    await sort('stars');
+    await click(row(8));
+    const at8 = await topOf(8);
+    await b.ev(`(document.querySelector(${JSON.stringify(stars)}).focus(), 1)`);
+    await b.key('ArrowRight');
+    expect(await heads() === '4½ stars|2 stars|½ star|Not rated yet', `with a half star given the headings read ${await heads()}`);
+    const went = await b.ev(`(() => { const r = document.activeElement.getBoundingClientRect(); const p = document.querySelector('.lib-page').getBoundingClientRect(); return document.activeElement.matches('[data-stars]') && r.top >= p.top && r.bottom <= p.bottom; })()`);
+    expect(went, `rating moved the open row out of sight (from ${at8} to ${await topOf(8)})`);
+    await b.ev('(__allmylifeUndo.undo(), 1)');
+    await click(row(8));
+
+    // H. An open row dragged onto a memory: it is let go there, though the drop draws that row again.
+    await sort('life');
+    await click(row(8));
+    const letGo = await b.ev(`(() => {
+      const r8 = document.querySelector(${JSON.stringify(row(8))});
+      const el = document.querySelector('#lanes [data-ev="${hosts[0].id}"]');
+      if (!el) return 'the memory is not on screen';
+      const o = { bubbles: true, cancelable: true, dataTransfer: new DataTransfer(), clientX: 300, clientY: 300 };
+      r8.dispatchEvent(new DragEvent('dragstart', o));
+      if (!document.body.classList.contains('lib-dragging')) return 'the drag did not start';
+      el.dispatchEvent(new DragEvent('dragover', o));
+      el.dispatchEvent(new DragEvent('drop', o));
+      r8.dispatchEvent(new DragEvent('dragend', o));
+      return r8.isConnected ? 'the open row was not drawn again' : document.body.classList.contains('lib-dragging') ? 'still dragging' : 'ok';
+    })()`);
+    expect(letGo === 'ok' && (await D()).events.find((e) => e.id === hosts[0].id).titles.includes('t_8'), `dragging an open row onto a memory: ${letGo}`);
+    await b.ev('(__allmylifeUndo.undo(), 1)');
+
+    // I. A small window: the open row's buttons all fit in its card.
+    await b.setSize(730, 700);
+    await see('.lib-acts');
+    const out = await b.ev(`(() => { const c = document.querySelector('.lib-card').getBoundingClientRect(); return [...document.querySelectorAll('.lib-acts .btn')].filter((x) => { const r = x.getBoundingClientRect(); return r.left < c.left || r.right > c.right; }).map((x) => x.textContent.trim()).join(); })()`);
+    expect(!out, `in a 730-wide window these are cut off: ${out}`);
+    await shot('0-narrow');
+    await b.setSize(1400, 900);
+    await click(row(8));
+
+    // J. Show me, after adding one, opens it and lets the ticks go (Delete there would take the ticked ones).
+    await click(tickOf(5));
+    await b.click('#addBtn');
+    await b.waitFor(`!document.querySelector('#ctxMenu').hidden`, 3000);
+    await b.ev(`([...document.querySelectorAll('#ctxMenu [data-ci]')].find((x) => /Game/.test(x.textContent)).click(), 1)`);
+    await b.waitFor(`document.querySelector('.item-form [data-media-q]')`, 4000);
+    await b.type('zz');
+    await b.waitFor(`(() => { const x = document.querySelector('.item-form [data-media-hand-open]'); return x && x.offsetParent !== null; })()`, 6000).catch(() => { throw new Error('the game form has no way to add one by hand'); });
+    await b.ev(`(document.querySelector('.item-form [data-media-hand-open]').click(), document.querySelector('[data-hand-title]').value = 'Zz top up', document.querySelector('[data-hand-add]').click(), 1)`);
+    await b.waitFor(`__allmylifeUndo.data().titles.some((t) => t.title === 'Zz top up')`, 4000).catch(() => { throw new Error('the game was not added by hand'); });
+    await b.ev(`(document.querySelector('.item-form [data-close], .item-form [data-done], .item-form button[type="submit"]').click(), 1)`);
+    await b.waitFor(`/Show me/.test(document.querySelector('#toast').textContent)`, 3000).catch(async () => { throw new Error(`after adding a game the message reads ${await b.ev(`document.querySelector('#toast').textContent`)}`); });
+    await b.click('#toast button');
+    expect(await isOpen() === 'Zz top up' && !(await picked()).length && await bar() === null, `Show me opened ${await isOpen()} with ${(await picked()).length} still ticked`);
+    while ((await steps()).length > n1) await b.ev('(__allmylifeUndo.undo(), 1)');
+
+    // K. The order chosen here changes nothing in Your photos, which keeps its chapters and years.
+    await sort('title');
+    await b.click('#menuBtn');
+    await b.click('[data-act="yourphotos"]');
+    await b.waitFor(`document.querySelector('.pho-grid')`, 4000);
+    const ph = await b.ev(`[...document.querySelectorAll('#photosPanel h3, .pho-page h3')].map((x) => x.textContent.trim())`);
+    expect(ph.length && ph.every(Boolean) && !ph.some((x) => /rated/.test(x)), `the headings in Your photos read ${JSON.stringify(ph)}`);
+    await b.click('#menuBtn');
+    await b.click('[data-act="library"]');
+    await b.waitFor(`document.querySelector('#libPanel .lib-item')`, 3000);
+    await sort('life');
+
     const before = await steps();
 
     // 1. Nothing is ticked: no bar, and Delete on a row removes nothing.
@@ -294,6 +362,13 @@ async function check({ shots = null } = {}) {
     await b.ev(`(__allmylifeUndo.change((x) => { x.titles.find((t) => t.id === 't_8').year = '2021'; }, 'Test'), 1)`);
     expect(await b.ev(`document.activeElement === document.querySelector(${JSON.stringify(tickOf(7))})`), 'a redraw of the list took the keyboard off its tick');
     const had = (await steps()).length;
+    // Esc on the bar's own button takes the ticks and that button away: Delete must still not reach the timeline.
+    await b.ev(`(document.querySelector('[data-lib-act="clear"]').focus(), 1)`);
+    await b.key('Escape');
+    expect(await bar() === null && await b.ev(`document.querySelector('#libPanel').contains(document.activeElement)`), 'Esc on Clear left the ticks, or took the keyboard out of the panel');
+    await b.key('Delete');
+    expect((await steps()).length === had, 'Delete after Esc on the bar deleted the memories picked on the timeline');
+    await click(tickOf(7));
     await b.key('Delete');
     now = await D();
     expect(!now.events.some((e) => e.id === 'solo_7') && two.every((id) => now.events.some((e) => e.id === id)) && (await steps()).length === had + 1, 'Delete on a ticked item also deleted the memories picked on the timeline');

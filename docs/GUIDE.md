@@ -46,7 +46,8 @@ Everything stays on this computer. The server only accepts connections from this
 | Add a batch of photos to the timeline | Drop them on the timeline, or **⋯ → Add photos to the timeline…**. Each lands on the day it was taken; photos taken close together become one memory, named after the place if the phone recorded it |
 | Add a list of movies, series or games | **⋯ → Add a list of titles…**, then choose, drop or paste a list with one title per line. Once they're found, turn on **Also put them on the timeline** to place each one on its release date |
 | Put a movie, series or game on the day it came out | In its form: **Add date**, then **Release date**. A series goes on the day of its first episode |
-| Delete several movies, series, games or songs at once | **⋯ → Your library**: point at a row and click the circle at its end. Click more rows, **Shift + click** for a run of them, or **Select all**, then **Delete**. Memories that hold one stay, without it |
+| See everything about a movie, series, game or song | **⋯ → Your library**, then click its row: it opens right there, with its picture, story, your stars, notes and photos, and the memories it is part of. Click a star to rate it. Click the top again to close it. The list at the top right puts them along your life, by your stars, or A to Z |
+| Delete several movies, series, games or songs at once | **⋯ → Your library**: point at a row and click the circle beside its cover. Click more rows, **Shift + click** for a run of them, or **Select all**, then **Delete**. Memories that hold one stay, without it |
 | Add photos or videos to a movie, series, song or game | On its card, the photo button beside the ×; or **Edit**, then **Photos and videos** |
 | Choose a memory's thumbnail | Click ★ on one of its photos |
 | Say who was there | **People** in a memory's form. Click a person (on a memory, or under **People** in the bar under the timeline) to light up everything you shared |

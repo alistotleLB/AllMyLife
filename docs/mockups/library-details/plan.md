@@ -22,7 +22,8 @@ His words: "I like C .. but make the background image fade slowly." Read as: the
 - Ticking several rows and deleting them together (2.11.0: `libPick`, `libMarks`, `libDelete`, check `library`), dragging a row onto a memory, the find box, the kinds with counts, chapter groups, "Add a list…" and "Look up … without details", the TMDB and RAWG credit, Esc's order, the keyboard staying on its row after a redraw.
 - The item's memories on the timeline light up while its row is open.
 
-## Open points, to settle while building
-- The sort control ("Along your life") is in the mockup; today there is only that order. Offer others only if they earn their place (title, your stars, year), else leave the control out.
-- An item can be in several memories and on its own more than once: the open card lists each, with its own date, stars and notes.
-- Width: the panel is 380 to 480 px today; the mockup is about 520. It must still work in a small window (1000 x 640).
+## Settled while building (2.12.0)
+- **Order menu: kept**, with Along your life, Your stars (a heading for each rating) and A to Z. It goes back to Along your life when the app closes. Year was left out: it is nearly the same as along your life.
+- **Several times, several memories:** the open row shows the first time you watched it, then an "Also watched …" part for each other time with its own stars, notes, photos and Edit; "Part of" lists the memories. The row in the list sits at the earliest day you watched, played or listened to it, else at its first memory.
+- **Width:** 400 to 540 px; in a window under 1000 px at least 400; under 720 px the whole window.
+- **Differences from the mockup:** the app's own bar, icons and stars; "Released" or "In a memory" under a date that isn't the day you watched it; a first letter when there is no cover; the tick takes the kind icon's place; games and songs have a softened cover behind the top (as on their cards), since they have no wide picture; long stories and notes are cut to three lines with More; the links to add a list and look up details stay at the bottom, and the TMDB and RAWG credit ends the list; an item that is only in memories has no Edit (there is no day or stars of its own to edit).

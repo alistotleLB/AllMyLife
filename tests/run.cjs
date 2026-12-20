@@ -6,7 +6,7 @@
  *   npm test -- --only server        one check (syntax, server, tidy, storage, missing, safety, undo, tour, flags,
  *                                    add, memform, dates, drag, undokeys, unsaved, keyboard, view, focus, search, startover, backup, bigbackup,
  *                                    reader, media, import, daysheet, daylayer, importscreen, instagram, x, desktop, health, lifeline, dblclick, card, photoimport,
- *                                    bigsave, songs, titles, items, library, list, onthisday, people, scrub, map, photos)
+ *                                    bigsave, songs, titles, items, library, list, onthisday, people, oldprofiles, scrub, map, photos, degree, lanenames, layermove, settings)
  *   node tests/import-reader.cjs     the Facebook reader, the media server and the import also run alone
  *   node tests/server-media.cjs      (import-flow.cjs --alone skips the part that needs the fixture)
  *   node tests/import-flow.cjs
@@ -16,7 +16,7 @@
  *   node tests/titles.cjs [--shots <dir>] movies, series and games, and Your library, against a stub of TMDB and RAWG
  *   node tests/list-import.cjs [--shots <dir>] adding a list of games, movies or series from a text file, against stubs of RAWG and TMDB
  *   node tests/items.cjs [--shots <dir>]  movies, series, songs and games on their own, against the same stub
- *   node tests/library.cjs [--shots <dir>] ticking and deleting several items in Your library
+ *   node tests/library.cjs [--shots <dir>] Your library: opening a row in place, the order, ticking and deleting several
  *   npm test -- --only tour --shots <folder>
  *                                    also save a picture of each tour step
  *   npm test -- --built              run the desktop check on the built app

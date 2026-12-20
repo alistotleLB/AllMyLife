@@ -2,6 +2,12 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. A fix-only release raises the last number, new features raise the middle one, and a big change, such as a new saved-file layout that older versions can't open, raises the first. 1.0.0 is the first Windows app published on GitHub.
 
+## 2.12.0 (20 December 2026)
+
+- Your library, redesigned: one tight list that fits about twice as many movies, series, games and songs, with their covers, your stars and dates lined up.
+- Details in the list: click one to open it right there, with its picture, story, your stars, notes and photos, and the memories it is part of. The timeline stays where it is.
+- Order: sort Your library along your life, by your stars, or from A to Z.
+
 ## 2.11.0 (20 December 2026)
 
 - Delete several at once: in Your library, tick the movies, series, games and songs you don’t want, then delete them together. Undo brings them back.

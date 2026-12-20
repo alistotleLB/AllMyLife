@@ -8232,8 +8232,11 @@
   function libHeading(it) {
     if (LB.sort === 'title') return { key: 'title', title: '' };
     if (LB.sort === 'stars') return { key: `r:${it.stars}`, title: it.stars ? `${starsWord(it.stars)} ${it.stars > 1 ? 'stars' : 'star'}` : 'Not rated yet', sub: '' };
-    if (!Number.isFinite(it.at)) return { key: 'undated', title: 'Not placed on your timeline yet', sub: '' };
-    const c = libChapter(it.at);
+    return Number.isFinite(it.at) ? lifeHeading(it.at) : { key: 'undated', title: 'Not placed on your timeline yet', sub: '' };
+  }
+  // A day's heading in a list along your life (also in Your photos): its chapter, else its year.
+  function lifeHeading(t) {
+    const c = libChapter(t);
     if (c) {
       const e = extent(c);
       const y1 = new Date(e.a).getUTCFullYear();
@@ -8243,8 +8246,8 @@
       const ages = a1 == null || a1 < 0 ? '' : a2 == null ? ` · from age ${a1}` : a1 === a2 ? ` · age ${a1}` : ` · age ${a1}–${a2}`;
       return { key: `c:${c.id}`, title: c.name, sub: `${y1 === y2 ? y1 : `${y1}–${y2}`}${ages}`, color: c.color };
     }
-    const y = new Date(it.at).getUTCFullYear();
-    const age = ageAt(it.at);
+    const y = new Date(t).getUTCFullYear();
+    const age = ageAt(t);
     return { key: `y:${y}`, title: String(y), sub: age != null && age >= 0 ? `age ${age}` : '' };
   }
   // An item's facts (Ali, 15 Dec 2026): the kind and year; a series' seasons, a song's artist and album.
@@ -8507,7 +8510,6 @@
           ${it.hosts.length ? `<div class="ml-mems"><span class="lbl">Part of</span><div>${it.hosts.map((e) => `<button type="button" class="ml-mem" data-ev="${e.id}" title="Open this memory on your timeline"><i style="background:${evColor(e)}"></i><span dir="auto">${esc(e.title)}</span><small>${esc(e.start ? whenText(e) : 'Unplaced')}</small></button>`).join('')}</div></div>` : ''}
           <div class="lib-acts">
             <button type="button" class="btn ghost danger" data-lib-do="del"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6h12M8 6V4.5h4V6M5.5 6l.8 10a1.5 1.5 0 0 0 1.5 1.4h4.4a1.5 1.5 0 0 0 1.5-1.4l.8-10M8.5 9v5M11.5 9v5"/></svg>Delete</button>
-            <span class="sp"></span>
             ${shown ? `<button type="button" class="btn outline" data-lib-do="show" data-lib-show="${shown}"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="5"/><path d="M10 2.5V6M10 14v3.5M2.5 10H6M14 10h3.5"/></svg>Show on timeline</button>` : ''}
             ${first ? `<button type="button" class="btn primary" data-lib-do="edit" data-lib-edit="${first.id}">${ICON.pencil}Edit</button>` : ''}
           </div>
@@ -8518,7 +8520,7 @@
   function libText(id, text, cls = '') {
     if (!text) return '';
     const full = LB.full.has(id);
-    return `<div class="lib-text"><p class="item-syn ${cls}${full ? '' : ' cut'}" dir="auto">${esc(text)}</p><button type="button" class="link-btn" data-lib-full="${id}" aria-expanded="${full}"${full ? '' : ' hidden'}>${full ? 'Less' : 'More'}</button></div>`;
+    return `<div class="lib-text"><p class="item-syn ${cls}${full ? '' : ' cut'}" dir="auto">${esc(text)}</p><button type="button" class="link-btn" data-lib-full="${id}" aria-label="${full ? 'Less' : 'More'} of ${id === 'story' ? 'the story' : 'your notes'}" aria-expanded="${full}"${full ? '' : ' hidden'}>${full ? 'Less' : 'More'}</button></div>`;
   }
   function libFit() {
     for (const el of $$('.lib-text .item-syn.cut', libEl)) el.nextElementSibling.hidden = el.scrollHeight <= el.clientHeight + 1;
@@ -8544,12 +8546,15 @@
     const bar = $('[data-lib-bar]', libEl);
     bar.hidden = !n;
     const here = LB.shown.filter((k) => LB.pick.has(k)).length;
+    const held = bar.contains(document.activeElement);
     // Ticked ones that a kind or the find box hides are still deleted, so the bar says so.
     bar.innerHTML = !n ? '' : `<span class="pho-n" aria-live="polite">${fmtInt(n)} selected${here < n ? `<small>${fmtInt(n - here)} not shown</small>` : ''}</span>
       <button type="button" class="btn danger-text" data-lib-act="del">Delete</button>
       <span class="sp"></span>
       ${here < LB.shown.length ? '<button type="button" class="link-btn" data-lib-act="all">Select all</button>' : ''}
       <button type="button" class="link-btn" data-lib-act="clear">Clear</button>`;
+    // Its button is gone: the keyboard stays in the panel, or the next Delete would be the timeline's.
+    if (held) ($('[data-lib-act="clear"]', bar) || $('.lib-page', libEl)).focus({ preventScroll: true });
   }
   // Ticks rows, or takes their ticks away. The open row closes first: while rows are ticked, a click ticks.
   function libPick(keys, on) {
@@ -8570,6 +8575,10 @@
   // scroll to show all of it with the row before and the row after. The timeline stays where it is.
   function libToggle(key, open = LB.sel !== key) {
     LB.full.clear();
+    if (open) { // never an open row beside ticked ones (Show me, after adding one): Delete would take those
+      LB.pick.clear();
+      LB.anchor = null;
+    }
     const it = libSelect(open ? key : null);
     const row = libKeep(key, renderLibrary);
     if (!row) return;
@@ -8656,8 +8665,6 @@
       if (a === 'del') return void libDelete();
       if (a === 'all') libPick(LB.shown, true);
       else libUnpick();
-      // The button is gone: the keyboard goes to the bar's Clear, or to the list.
-      ($('[data-lib-act="clear"]', libEl) || $('.lib-page', libEl)).focus({ preventScroll: true });
       return;
     }
     const tick = e.target.closest('[data-lib-tick]');
@@ -8717,11 +8724,13 @@
     e.dataTransfer.setData('text/plain', libDrag.rec.title);
     document.body.classList.add('lib-dragging');
   });
-  libEl.addEventListener('dragend', () => {
+  const libDragOff = () => {
     libDrag = null;
     libDropOff();
     document.body.classList.remove('lib-dragging');
-  });
+  };
+  libEl.addEventListener('dragend', libDragOff);
+  document.addEventListener('dragstart', libDragOff, true); // a row redrawn while it was dragged never sent its dragend
   // The memory under the pointer that can take it, or null.
   function libDropTarget(e) {
     const el = e.target.closest && e.target.closest('[data-ev]');
@@ -8758,11 +8767,11 @@
   lanesSvg.addEventListener('drop', (e) => {
     if (!libDrag) return;
     const t = libDropTarget(e);
-    libDropOff();
+    const { rec, song } = libDrag;
+    libDragOff(); // here too: the drop redraws an open row, so its dragend never reaches libEl
     hideTooltip();
     if (!t) return;
     e.preventDefault();
-    const { rec, song } = libDrag;
     const list = song ? 'songs' : 'titles';
     const ev = t.ev;
     const have = ev[list] || [];
@@ -8800,7 +8809,13 @@
   });
   // After any change (an edit, Undo, a deleted memory): the list as it now is.
   function refreshLibrary() {
-    if (LB.open) renderLibrary();
+    if (!LB.open) return;
+    // The open row stays put on screen while the list moves around it (rated, in the order of your stars).
+    const row = LB.sel && $(`[data-lib-item="${CSS.escape(LB.sel)}"]`, libEl);
+    const r = row && row.closest('.lib-item').getBoundingClientRect();
+    const p = $('.lib-page', libEl).getBoundingClientRect();
+    if (r && r.bottom > p.top && r.top < p.bottom) libKeep(LB.sel, renderLibrary);
+    else renderLibrary();
   }
 
   // ═══════════════════════════════════════════════════════════ People (2.3.0)
@@ -9588,7 +9603,7 @@
     return dated.concat(list.filter((it) => !Number.isFinite(it.t)));
   }
   const phoMonthKey = (it) => (Number.isFinite(it.t) ? new Date(it.t).toISOString().slice(0, 7) : 'none');
-  const phoHead = (it) => (Number.isFinite(it.t) ? libHeading({ at: it.t }) : { key: 'undated', title: 'No date yet', sub: 'In memories that aren’t placed on your timeline' });
+  const phoHead = (it) => (Number.isFinite(it.t) ? lifeHeading(it.t) : { key: 'undated', title: 'No date yet', sub: 'In memories that aren’t placed on your timeline' });
 
   function openPhotos() {
     if (T.on) return; // the tour's card would cover it
@@ -11369,6 +11384,12 @@
   // A movie or series saved before synopses were (in a memory, say): TMDB's details are asked for once, then `then`.
   function askItemDetails(it, then) {
     const t = it.rec;
+    const asked = TitleDetails.form.get(t.id);
+    if (asked && asked.then) { // already on their way, for the library or the card: both hear of it
+      const { then: first } = asked;
+      asked.then = () => { first(); then(); };
+      return;
+    }
     if (!isFilm(it) || (t.synopsis && Array.isArray(t.cast)) || t.byHand || !t.ids || !t.ids.tmdb || t.needsDetails || TitleDetails.tries.has(t.id) || TitleDetails.found.has(t.id)) return;
     t.needsDetails = true;
     lookUpTitleDetails([t.id], { [t.id]: { rec: t, then } });
