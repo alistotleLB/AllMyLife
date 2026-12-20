@@ -219,6 +219,50 @@ async function review({ withDemo }) {
     const set = (await data()).settings;
     expect(birth && set.birth === birth && set.name === 'Maya P.', `a birthday year of 0 left “${set.birth}”, name “${set.name}”`);
 
+    // What Fable's review found.
+    // a. Esc ends Select first; the library stays open.
+    await b.click('#libraryBtn');
+    await sleep(300);
+    await b.click('[data-lib-act="pick"]');
+    await b.key('Escape');
+    expect(await b.ev(`!document.querySelector('#libPanel').hidden && document.querySelector('[data-lib-bar]').hidden`), 'Esc in Select closed the library, or left Select on');
+    await b.click('[data-lib-close]');
+    // b. A highlight from before the library opened doesn't come back over a search.
+    await b.click('#tagsBtn');
+    await b.ev(`[...document.querySelectorAll('#popover .lens-pop button')].find((x) => /probetag/.test(x.textContent)).click()`);
+    await sleep(700);
+    await b.click('#libraryBtn');
+    await sleep(300);
+    await b.ev(`(() => { const s = document.querySelector('#search'); s.focus(); s.select(); return 1; })()`);
+    await b.type('lisbon');
+    await sleep(250);
+    await b.ev(`document.querySelector('[data-lib-close]').click()`);
+    await sleep(250);
+    expect(/^Search: lisbon/.test(await text('#filterBar')), `with the library closed the bar reads “${await text('#filterBar')}”`);
+    await b.ev(`document.querySelector('#searchClear').click()`);
+    // c. Delete after choosing a person's picture: the picked memories stay.
+    await b.ev(`document.querySelector('#lanesWrap').scrollTop = 0`);
+    await sleep(200);
+    const two = await b.ev(`[...document.querySelectorAll('#lanes [data-ev] .shape')].map((m) => m.getBoundingClientRect()).filter((r) => r.top > 150 && r.bottom < 700 && r.left > 200 && r.right < 800).slice(0, 2).map((r) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 }))`);
+    for (const m of two) {
+      for (const type of ['mousePressed', 'mouseReleased']) await b.cdp('Input.dispatchMouseEvent', { type, x: m.x, y: m.y, button: 'left', clickCount: 1, modifiers: 8 });
+      await sleep(120);
+    }
+    const all = (await data()).events.length;
+    await b.click('#peopleBtn');
+    await sleep(400);
+    await b.ev(`[...document.querySelectorAll('#pplPanel button')].find((x) => /Probe Person/.test(x.textContent)).click()`);
+    await sleep(300);
+    await b.click('#pplPanel .pp-spot');
+    await b.click('[data-pp-use]');
+    await sleep(200);
+    expect(await b.ev(`document.querySelector('#pplPanel').contains(document.activeElement)`), 'the keyboard left the profile after its picture was chosen');
+    await b.ev('document.activeElement.blur()');
+    await b.key('Delete');
+    await sleep(150);
+    expect((await data()).events.length === all, 'Delete after choosing a picture took memories off the timeline');
+    await b.ev(`(() => { const p = document.querySelector('#pplPanel'); [...p.querySelectorAll('button')].find((x) => /close/i.test(x.getAttribute('aria-label') || '')).click(); return 1; })()`);
+
     // 7. The bar beside an open panel in a narrow window: every button fits.
     await b.setSize(730, 640);
     await b.ev(`document.querySelector('#libraryBtn').click()`);
@@ -234,6 +278,8 @@ async function review({ withDemo }) {
       d.events.push({ id: 'solo_sf', title: 'Saffron', start: '2015-05-09', layerId: d.layers[1].id, solo: true, titles: ['sf'] });
       d.events.push({ id: 'solo_lt', title: 'The Last Tram', start: '', layerId: 'wait', solo: true, titles: ['lt'], notes: 'quincequartz' });
       d.events.push({ id: 'tram', title: 'A night out', start: '2020-02-02', layerId: d.layers[1].id, titles: ['lt'] });
+      d.people.push({ id: 'probe', name: 'Probe Person' });
+      d.events.push({ id: 'withprobe', title: 'With Probe', start: '2019-03-03', layerId: d.layers[1].id, people: ['probe'], tags: ['probetag'], photos: [{ id: 'auditpic1', file: 'auditpic1.jpg', thumb: 'auditpic1.thumb.jpg', w: 1, h: 1 }] });
       d.events.push({ id: 'nodate', title: 'Someday', start: '', layerId: d.layers[1].id });
     },
   });

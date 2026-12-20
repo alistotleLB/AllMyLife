@@ -2131,10 +2131,22 @@
     const L = dayInfo().get(layer.id);
     return L && L.day ? L : null;
   };
+  // What the same search or highlight lights up on the day layers, kept until either changes (or the memories do).
+  function dlLit() {
+    const key = `${S.search}|${S.filter ? `${S.filter.type}:${S.filter.id}` : ''}`;
+    if (!dlCache.dim || dlCache.dim.key !== key) dlCache.dim = { key, m: new Map(), days: new Map() };
+    return dlCache.dim;
+  }
+  // When each lit-up day of a day layer is: [{ a, b }].
+  function dlLitDays(layerId) {
+    dayInfo(); // the cache, up to date
+    const { days } = dlLit();
+    if (!days.has(layerId)) days.set(layerId, S.data.events.filter((e) => e.layerId === layerId && e.start && !isDimmed(e)).map(extent));
+    return days.get(layerId);
+  }
   // How much of a month bin a search or a highlight lights up (cached for the same search).
   function binLit(info, k, b) {
-    const key = `${S.search}|${S.filter ? `${S.filter.type}:${S.filter.id}` : ''}`;
-    if (!dlCache.dim || dlCache.dim.key !== key) dlCache.dim = { key, m: new Map() };
+    dlLit();
     const id = `${info.list.length ? info.list[0].ev.layerId : ''}|${k}`;
     let n = dlCache.dim.m.get(id);
     if (n === undefined) {
@@ -5959,7 +5971,8 @@
     // A movie, series, song or game on its own, or a new one on its kind's layer: the short form.
     const solo = ev && !preset.post && !preset.details ? soloOf(ev) : null;
     if (solo) return openItemForm(solo.kind, ev, preset, anchor);
-    const holds = !ev && preset.layerId && (layerById(preset.layerId) || {}).holds;
+    // A layer of your own that also has ordinary memories on it (see itemLayer) still takes those.
+    const holds = !ev && preset.layerId && !S.data.events.some((e) => e.layerId === preset.layerId && !e.solo) && (layerById(preset.layerId) || {}).holds;
     if (holds && ITEM_KINDS[holds] && (holds === 'song' ? songsOn() : titlesOn())) return openItemForm(holds, null, preset, anchor);
     const isNew = !ev;
     // Details only (from the day sheet): one post of an imported day (preset.post, its id), or a whole
@@ -8753,10 +8766,25 @@
       ($(`[data-lib-item="${CSS.escape(key)}"]`, libEl) || $('.lib-page', libEl)).focus({ preventScroll: true }); // the menu took the keyboard with it
       toast(`“${now.title}” is on your timeline, ${fmtD(start)}`, { label: 'Show me', fn: () => libShow(now.id) });
     };
+    // One added before 2.10.0 has only its year: RAWG or TMDB is asked for the day, as in the form.
+    const exact = !!day && day.length > 4;
+    const [src, from] = one.kind === 'game' ? ['rawg', 'RAWG'] : ['tmdb', 'TMDB'];
+    const ask = !exact && one.kind !== 'song' && one.rec.ids && one.rec.ids[src];
+    const out = async () => {
+      if (!ask) return put(day, true);
+      const d = await LLTitles.details(one.kind, one.rec.ids[src]);
+      const now = eventById(ev.id);
+      const rec = titleById(one.rec.id);
+      if (!now || !rec || now.start) return; // deleted, or dated by hand meanwhile
+      if (d && LLTitles.dayOf(d.released)) rec.released = d.released; // part of the same Undo step as the date
+      const best = LLTitles.releaseOf(rec);
+      if (!best) return toast(d ? `${from} has no release date for “${rec.title}”.` : `Couldn’t get the release date from ${from}. Try again in a moment.`);
+      put(best, true);
+    };
     const r = btn.getBoundingClientRect();
     openCtx([
       { label: 'Today', fn: () => { const t = todayParts(); put(buildD(t.y, t.m, t.d), false); } },
-      { label: day ? `The day it came out, ${fmtD(day)}` : 'The day it came out', disabled: !day, fn: () => put(day, true) },
+      { label: exact ? `The day it came out, ${fmtD(day)}` : day && !ask ? `The year it came out, ${day}` : 'The day it came out', disabled: !day && !ask, fn: out },
       { label: 'Another date…', fn: () => {
         openItemForm(one.kind, ev, { when: true }, null);
         LB.form = key;
@@ -9358,6 +9386,9 @@
       else delete now.photo;
       closeModal();
       commit(`${label} ${now.name}’s profile picture`);
+      refreshPeople();
+      const spot = $('.pp-spot', pplEl) || $('.pp-page', pplEl);
+      if (spot) spot.focus({ preventScroll: true }); // the window took the keyboard with it
     };
     const word = p.photo ? 'Change' : 'Add';
     card.addEventListener('click', (e) => {
@@ -11067,8 +11098,8 @@
     }
     return null;
   }
-  // Where one without a date waits: its kind's layer, else any of yours; with no layers left, its own is made.
-  const waitLayer = (kind) => itemLayer(kind, false) || S.data.layers.find((l) => !isCountryLayer(l)) || S.data.layers[0] || itemLayer(kind, true);
+  // Where one without a date waits: its kind's layer, else any of yours but Countries; with none left, its own is made.
+  const waitLayer = (kind) => itemLayer(kind, false) || S.data.layers.find((l) => !isCountryLayer(l)) || itemLayer(kind, true);
   // The kind's layer. With `make`, one is made when there's none, at the bottom of every layer.
   function itemLayer(kind, make) {
     let l = S.data.layers.find((x) => x.holds === kind);
@@ -12291,7 +12322,7 @@
     const spots = [];
     for (const ln of S.layout.lanes) {
       if (ln.dl || !ln.items) { // a layer of days: all of it counts as one place
-        if (ln.layer && S.data.events.some((e) => e.layerId === ln.layer.id && e.start && extent(e).b > S.view.start && extent(e).a < S.view.end && !isDimmed(e))) spots.push({ a: ln.y, b: ln.y + Math.min(ln.h, 40) });
+        if (ln.layer && dlLitDays(ln.layer.id).some((x) => x.b > S.view.start && x.a < S.view.end)) spots.push({ a: ln.y, b: ln.y + Math.min(ln.h, 40) });
         continue;
       }
       const from = (it) => (it.period ? it.x0 : it.x);
@@ -12320,7 +12351,11 @@
     const down = spots.filter((s) => s.b > end).length;
     const up = !down && spots.some((s) => s.a < lanesWrap.scrollTop - 2);
     const html = down ? '<button type="button" class="link-btn" data-fb="next">More matches below ↓</button>' : up ? '<button type="button" class="link-btn" data-fb="next">More matches above ↑</button>' : '';
-    if (el.dataset.html !== html) (el.innerHTML = html), (el.dataset.html = html);
+    if (el.dataset.html === html) return;
+    const held = el.contains(document.activeElement); // the keyboard stays in the bar
+    el.innerHTML = html;
+    el.dataset.html = html;
+    if (held) ($('button', el) || $('[data-fb="clear"]', filterBar)).focus({ preventScroll: true });
   }
   lanesWrap.addEventListener('scroll', () => requestAnimationFrame(drawFurther), { passive: true });
 
@@ -15975,6 +16010,7 @@
       S.filter = null;
       renderLensBar();
     }
+    if (searchIn.value.trim()) LB.prevFilter = O.prevFilter = null; // nor does a panel that closes bring one back over it
     S.search = searchIn.value;
     const q = S.search.trim().toLowerCase();
     S.tq = timeQuery(q) || chapterQuery(q);
@@ -16056,8 +16092,8 @@
   document.addEventListener(
     'pointerdown',
     (e) => {
-      // A menu or a message belongs to the place it was opened from.
-      if (!e.target.closest || !e.target.closest('#ctxMenu, #toast')) lastDown = (e.target.closest && e.target.closest('.day-sheet')) || document.body;
+      // A menu, a message, a window, a form or the viewer belongs to the place it was opened from.
+      if (!e.target.closest || !e.target.closest('#ctxMenu, #toast, #popover, .modal, .lightbox')) lastDown = (e.target.closest && e.target.closest('.day-sheet')) || document.body;
       S.popJustClosed = false;
       if (
         !pop.hidden &&
@@ -16804,8 +16840,8 @@
         return;
       }
       if (LB.open) {
-        // First the ticks go, then the panel.
-        if (LB.pick.size) libUnpick();
+        // First the ticks go (and Select), then the panel.
+        if (LB.pick.size || LB.picking) libUnpick();
         else closeLibrary();
         return;
       }
