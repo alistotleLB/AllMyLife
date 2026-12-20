@@ -97,6 +97,12 @@ function seed(dir) {
   }));
 }
 
+// Highlights (or lets go of) a color code from ⋯ → Color codes: `id`, or the first one.
+async function lightColor(b, id = '') {
+  await b.click('#menuBtn');
+  await b.click('#menu [data-act="colors"]');
+  await b.click(`#popover .lens-pop li[data-id${id ? `="${id}"` : ''}] [data-pick]`);
+}
 async function sheet() {
   const browser = require('./browser.cjs');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'allmylife-daysheet-'));
@@ -333,11 +339,11 @@ async function sheet() {
     const agg = await b.ev(`(() => { const mark = (id) => document.querySelector('#lanes [data-ev="' + id + '"]'); return {
       badge: !!mark('d13').querySelector('.code-badge'), people: document.querySelector('#peopleCount').textContent, tags: !document.querySelector('#tagsBtn').hidden }; })()`);
     expect(agg.badge && agg.people === '2' && agg.tags, `the day should carry its post's color code and count its people and tags: ${JSON.stringify(agg)}`);
-    await b.click('#colorChips [data-code="c1"]');
+    await lightColor(b, 'c1');
     await sleep(250);
     const lit = await b.ev(`[document.querySelector('#lanes [data-ev="d13"]').getAttribute('opacity'), document.querySelector('#lanes [data-ev="d09"]').getAttribute('opacity'), (document.querySelector('#filterBar .fb-sub') || {}).textContent]`);
     expect(lit[0] === null && lit[1] === '0.16' && lit[2] === '1 memory', `highlighting "Family" should light up the day whose post has it: ${JSON.stringify(lit)}`);
-    await b.click('#colorChips [data-code="c1"]');
+    await lightColor(b, 'c1');
     await b.ev(`(() => { const i = document.querySelector('#search'); i.value = 'Sam Adeyemi'; i.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
     await sleep(400);
     const found = await b.ev(`[document.querySelector('#lanes [data-ev="d13"]').getAttribute('opacity'), document.querySelector('#lanes [data-ev="d09"]').getAttribute('opacity')]`);
@@ -553,12 +559,14 @@ async function memoryVideos() {
     // The card: the still fills it with a play button, and isn't listed again under the title.
     await b.click('#lanes [data-ev="e1"] .shape');
     await b.waitFor(`!!document.querySelector('#popover .ev-card')`, 3000);
-    const card = await b.ev(`(() => { const p = document.querySelector('#popover'); return { hero: (p.querySelector('.card-media img') || {}).src || '', play: !!p.querySelector('.hero-tools [data-peek-video]'), again: !!p.querySelector('.peek-vid'), player: !!p.querySelector('.card-body > video[data-video]') }; })()`);
+    const card = await b.ev(`(() => { const p = document.querySelector('#popover'); return { hero: (p.querySelector('.card-media img') || {}).src || '', play: !!p.querySelector('.hero-tools [data-peek-video]'), again: !!p.querySelector('.peek-thumb.peek-vid'), player: !!p.querySelector('.card-body [data-peek-video]') }; })()`);
     expect(card.hero.includes(v.poster) && card.play && !card.again && card.player, `the card should show the video once, with a play button: ${JSON.stringify(card)}`);
     // play() is watched, so the check holds even where this browser can't decode the clip (focus alone isn't enough).
     await b.ev(`(() => { window.__played = []; const play = HTMLMediaElement.prototype.play; HTMLMediaElement.prototype.play = function () { window.__played.push(this.getAttribute('src') || ''); return play.call(this); }; return 1; })()`);
     await b.click('#popover .hero-tools [data-peek-video]');
-    await b.waitFor(`(() => { const x = document.querySelector('#popover .card-body > video'); return !!x && (!x.paused || x.currentTime > 0 || window.__played.some((s) => s.includes(${JSON.stringify(v.file)}))); })()`, 4000).catch(() => { throw new Error('the card\'s play button did not start the video'); });
+    await b.waitFor(`(() => { const x = document.querySelector('#lightbox:not([hidden]) #lbVid'); return !!x && (!x.paused || x.currentTime > 0 || window.__played.some((s) => s.includes(${JSON.stringify(v.file)}))); })()`, 4000).catch(() => { throw new Error('the card\'s play button did not start the video'); });
+    await b.key('Escape'); // the viewer
+    await sleep(200);
     await b.key('Escape');
     await sleep(300);
     // Removing it leaves no empty list behind.

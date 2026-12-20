@@ -685,7 +685,7 @@ async function desktop() {
   expect(!st.hasX && st.heads && st.heads.join('|') === 'You|Your timeline|Keeping your memories safe|Search keys|The app|Start over…', `Settings rows: ${JSON.stringify(st.heads)}, × shown: ${st.hasX}`);
   expect(/All changes saved/.test(st.status || ''), `Settings header: "${st.status}"`);
   expect(st.update && st.update.includes(`AllMyLife ${VERSION} is up to date`) && /Checked 5 minutes ago/.test(st.update) && /Check for updates/.test(st.update), `Settings, updates: "${st.update}"`);
-  expect(/No backup yet/.test(st.backupBefore || '') && /Back up now/.test(st.backupBefore), `Settings, backup before: "${st.backupBefore}"`);
+  expect(/No backup of your own yet/.test(st.backupBefore || '') && /Back up now/.test(st.backupBefore), `Settings, backup before: "${st.backupBefore}"`);
   expect(/Last backup: today at/.test(st.backupAfter || '') && (st.backupAfter || '').includes('Backups'), `Settings, backup after: "${st.backupAfter}"`);
   expect(/All changes saved .*Last backup: today at/.test(st.pillTitle || ''), `the Saved chip's tooltip after a backup: "${st.pillTitle}"`);
   const zips = fs.readdirSync(backups).filter((f) => /^AllMyLife backup \d{4}-\d\d-\d\d \d\d\.\d\d\.zip$/.test(f));
@@ -2133,7 +2133,7 @@ async function toastHold(b) {
   await new Promise((r) => setTimeout(r, 11000)); // longer than the message would stay
   expect(/^Moved “.*Undo$/.test(await toastText(b)), `the Undo message went while the mouse was over it: "${await toastText(b)}"`);
   await b.hover({ x: 700, y: 30 }); // with a message waiting, the Undo message goes after a few seconds
-  await b.waitFor(`/^All changes saved .*No backup yet/.test(document.querySelector('#toast').hidden ? '' : document.querySelector('#toast').textContent)`, 6000)
+  await b.waitFor(`/^All changes saved .*No backup of your own yet/.test(document.querySelector('#toast').hidden ? '' : document.querySelector('#toast').textContent)`, 6000)
     .catch(async () => { throw new Error(`the plain message didn't show within a few seconds of the Undo message going: "${await toastText(b)}"`); });
   // Clicking Undo drops a message that was waiting: it was about what came before.
   await b.waitFor(`document.querySelector('#toast').hidden`, 6000);
@@ -2772,6 +2772,12 @@ function otdSeed(d) {
   const md = `${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   d.events.push(ev('o_realtoday', 'l_hobby', 'A year ago today', `${now.getFullYear() - 1}-${md === '02-29' ? '02-28' : md}`));
 }
+// Highlights (or lets go of) a color code from ⋯ → Color codes: `id`, or the first one.
+async function lightColor(b, id = '') {
+  await b.click('#menuBtn');
+  await b.click('#menu [data-act="colors"]');
+  await b.click(`#popover .lens-pop li[data-id${id ? `="${id}"` : ''}] [data-pick]`);
+}
 async function onThisDayCheck() {
   const T0 = '2026-12-13';
   await withDemo('onthisday', async (b, dir) => {
@@ -2870,7 +2876,7 @@ async function onThisDayCheck() {
     await b.click('[data-otd-close]');
     await b.waitFor('!__allmylifeOnThisDay.state().open', 3000).catch(() => { throw new Error('✕ did not close On this day'); });
     // A highlight (a color code) picked before opening comes back on close, and one picked while open stays.
-    await b.click('#colorChips [data-code]'); // a highlight from the bar under the timeline (People opens its own panel since 2.3.0)
+    await lightColor(b); // a highlight from ⋯ → Color codes
     const pf = (await st()).filter;
     expect(/^color:/.test(pf), `picking a color code gave the highlight "${pf}"`);
     await b.ev(`__allmylifeOnThisDay.open('12-13', '${T0}'); 1`);
@@ -2878,7 +2884,7 @@ async function onThisDayCheck() {
     await b.ev(`document.querySelector('[data-otd-close]').click(); 1`);
     expect((await st()).filter === pf, `closing On this day did not give back the person highlight (got "${(await st()).filter}")`);
     await b.ev(`__allmylifeOnThisDay.open('12-13', '${T0}'); 1`);
-    await b.click('#colorChips [data-code]'); // a highlight from the bar under the timeline (People opens its own panel since 2.3.0)
+    await lightColor(b); // a highlight from ⋯ → Color codes
     await b.ev(`document.querySelector('#otdPanel [data-otd-step="1"]').click(); 1`);
     expect((await st()).filter === pf, `stepping a day swapped the person picked while the panel was open for "${(await st()).filter}"`);
     await b.ev(`document.querySelector('[data-otd-close]').click(); 1`);
@@ -3086,9 +3092,9 @@ async function onThisDayCheck() {
     // 11. Highlights picked while it is open: turning yours off gives back the day's (and the one from
     // before it opened is not given back on close); a highlight whose person is gone lights nothing.
     await b.ev(`document.querySelector('[data-otd-close]').click(); 1`);
-    await b.click('#colorChips [data-code]'); // a highlight from the bar under the timeline (People opens its own panel since 2.3.0)
+    await lightColor(b); // a highlight from ⋯ → Color codes
     await b.ev(`__allmylifeOnThisDay.open('12-13', '${T0}'); 1`);
-    await b.click('#colorChips [data-code]'); // a highlight from the bar under the timeline (People opens its own panel since 2.3.0)
+    await lightColor(b); // a highlight from ⋯ → Color codes
     await b.ev(`(document.querySelector('#filterBar [data-fb="clear"]').click(), 1)`);
     const s11 = await st();
     expect(s11.filter === `otd:${T0}` && await b.ev(`document.querySelector('#filterBar').hidden`), `turning a person off with the panel open left the highlight "${s11.filter}"`);
@@ -3799,7 +3805,7 @@ async function mapCheck() {
         above: co.bottom <= pin.top + 1, inside: co.left >= stage.left && co.right <= stage.right && co.top >= stage.top,
         focus: document.activeElement && document.activeElement.className };
     })()`);
-    expect(st.h === 'Lisbon' && st.sub === '20 memories · 2018 to today', `the Lisbon head says "${st.h}" / "${st.sub}"`);
+    expect(st.h === 'Lisbon' && st.sub === '20 memories · 2018 to now', `the Lisbon head says "${st.h}" / "${st.sub}"`);
     expect(st.n === 20 && st.sorted && st.marks === 20, `Lisbon should show 20 cards in date order with 20 marks: ${JSON.stringify(st)}`);
     expect(st.imgs === 5 && st.icons === 15, `cards with a photo show it and the rest their layer's icon: ${st.imgs} photos, ${st.icons} icons`);
     expect(st.label === 'Lisbon · 20' && st.photos === 3 && st.above && st.inside, `the pin's callout: ${JSON.stringify(st)}`);
@@ -3917,6 +3923,8 @@ async function mapCheck() {
     scrub: scrubCheck,
     // Your map: the places, a place's memories as a film strip with its year axis, the pin's callout, Show on the timeline.
     map: mapCheck,
+    // What the audit of 20 Dec 2026 found, fixed in 2.13.0.
+    audit: () => require('./audit.cjs').check({ withDemo }),
     // Your photos: the panel, its filters, the outline and month line, the viewer, picking and what picked photos can do.
     photos: () => require('./photos.cjs').check({ withDemo, PHOTO_DROP, waitSavedFile, shots: SHOTS }) };
   for (const [name, fn] of Object.entries(checks)) {

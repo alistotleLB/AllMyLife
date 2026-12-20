@@ -82,7 +82,7 @@ async function app(api, shots) {
     await b.click('#addBtn');
     await b.waitFor(`!document.querySelector('#ctxMenu').hidden`, 3000).catch(() => { throw new Error('Add memory did not open its menu'); });
     const menu = await b.ev(`[...document.querySelectorAll('#ctxMenu [data-ci]')].map((x) => x.textContent.replace(/N$/, '').trim()).join(',')`);
-    expect(menu === 'Memory,Movie,Series,Song,Game', `Add memory's menu reads ${menu}`);
+    expect(menu === 'Memory,Movie,Series,Song,Game,A list of movies, series or games…', `Add memory's menu reads ${menu}`);
     if (shots) await b.shot(path.join(shots, 'items-1-menu.png'));
     await b.click('#ctxMenu [data-ci="1"]');
     await b.waitFor(`document.querySelector('#popover form.item-form [data-media-q]')`, 4000).catch(() => { throw new Error('Movie did not open the short form'); });

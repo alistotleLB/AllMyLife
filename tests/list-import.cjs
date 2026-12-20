@@ -389,7 +389,7 @@ async function app(api, shots) {
     let g = await games();
     expect(g.map((t) => t.title).join() === 'Celeste,Hades 2,Some Unknown Thing' && g.every((t) => t.byHand), `a plain list saved as ${JSON.stringify(g)}`);
     expect((await b.ev('__allmylifeUndo.labels()')).slice(-1)[0] === 'Add a list of 3 games', 'a plain list has the wrong Undo step');
-    expect(/Look up 3 games without details/.test(await text('[data-lib-more]')), `Your library offers “${await text('[data-lib-more]')}”`);
+    expect(/Look up 3 games/.test(await text('[data-lib-more]')), `Your library offers “${await text('[data-lib-more]')}”`);
 
     // 2. A key saved in the window; then the plain games get their details, keeping their records.
     await b.click('[data-lib-add="game"]');
@@ -444,6 +444,9 @@ async function app(api, shots) {
     await b.click('.lw-opt[data-id="4"]');
     await b.click('[data-lw="these"]');
     expect(/Which “Dead Space” did you play/.test(await text('.lw-q')), `the second question reads “${await text('.lw-q')}”`);
+    // The second click of a double-click lands on the question that has just come: it answers nothing.
+    await b.ev(`document.querySelector('.lw-answers [data-lw="skip"]').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 }))`);
+    expect(/Which “Dead Space” did you play/.test(await text('.lw-q')), 'a double-click answered the next question too');
     await b.click('[data-lw="back"]');
     expect(/God of War/.test(await text('.lw-q')) && (await b.ev(`document.querySelectorAll('.lw-opt.on').length`)) === 2, 'Back did not bring the last answer back');
     await b.click('[data-lw="these"]');
@@ -1047,7 +1050,7 @@ async function auditApp(api, shots) {
 
     // A12. The Music tab has nothing to add as a list.
     await b.ev(`document.querySelector('[data-lib-kind="music"]').click()`);
-    expect(await b.ev(`document.querySelector('[data-lib-more]').hidden`), `the Music tab offers “${await text('[data-lib-more]')}”`);
+    expect(!/Add a list|Look up/.test(await text('[data-lib-more]')), `the Music tab offers “${await text('[data-lib-more]')}”`);
 
     // A list finished or thrown away elsewhere is not added here as well.
     await open('game', 'Celeste');

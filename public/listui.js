@@ -759,7 +759,7 @@
   const changes = (p) => p.adds.length + p.updates.length;
   // What the button does: with the switch on, also for the ones that are only missing their date.
   const todo = (p) => changes(p) + (L && L.dates ? moves(p).length : 0);
-  const addLabel = (p) => (L && L.upgrade ? `Update ${some(changes(p))}` : !changes(p) ? `Put ${num(todo(p))} on timeline` : `Add ${num(todo(p))} to library${L && L.dates && datesOf(p).length ? ' and timeline' : ''}`);
+  const addLabel = (p) => (!todo(p) ? 'Done' : L && L.upgrade ? `Update ${some(changes(p))}` : !changes(p) ? `Put ${num(todo(p))} on timeline` : todo(p) > changes(p) ? `Add ${num(changes(p))} new, and put ${num(todo(p) - changes(p))} on timeline` : `Add ${num(todo(p))} to library${L && L.dates && datesOf(p).length ? ' and timeline' : ''}`);
   let adding = null; // closing the app waits for it (flush)
   const finish = (p) => adding || (adding = finishNow(p).finally(() => (adding = null)));
   async function finishNow(p) {
@@ -934,10 +934,14 @@
     if (el) el.textContent = t;
   };
 
+  let drawn = -1; // the question on the screen
   function render() {
     const w = root();
     if (!w) return;
     tip(null);
+    const was = $('[data-q]', w);
+    const typing = was && was === document.activeElement ? { i: drawn, text: was.value, at: was.selectionStart } : null;
+    drawn = V.i;
     w.dataset.screen = V.screen;
     w.dataset.art = films() ? 'poster' : 'wide';
     w.innerHTML = V.screen === 'add' ? addHtml() : `${headHtml()}${V.screen === 'ask' ? askHtml() : wallHtml()}<p class="sr-only" data-live aria-live="polite"></p><div class="lw-tip" hidden></div>`;
@@ -946,6 +950,12 @@
     if (V.screen === 'add') fillAdd();
     tick();
     size();
+    // Redrawn by the answer to a search: what you were typing meanwhile stays.
+    const box = typing && V.screen === 'ask' && V.search && typing.i === V.i && $('[data-q]', w);
+    if (box) {
+      box.value = typing.text;
+      box.setSelectionRange(typing.at, typing.at);
+    }
     const f = $(V.screen === 'ask' ? (V.search ? '[data-q]' : '.lw-q') : V.screen === 'add' ? '[data-text]' : '.lw-tile[tabindex="0"]', w);
     if (f && !V.keepFocus) f.focus({ preventScroll: true });
     V.keepFocus = false;
@@ -958,7 +968,7 @@
     const up = V.upgrade;
     return `<header class="lw-head"><div class="lw-title"><h2>${heading(up)}</h2><p>${up ? `${K().of[0].toUpperCase()}${K().of.slice(1)} added by name get their picture and year from ${K().service}.` : 'A text file or a pasted list, one title per line.'}</p></div><span class="sp"></span>${closeX('Close')}</header>
       <div class="lw-add">
-        <div class="lw-paper">${up ? '' : `<fieldset class="lw-kinds"><legend>What’s on the list?</legend>${Object.entries(KINDS).map(([k, x]) => `<button type="button" class="chip" data-lw="kind" data-kind="${k}" aria-pressed="${V.kind === k}">${x.chip}</button>`).join('')}</fieldset>`}${up ? `<ul class="lw-names">${up.slice(0, 500).map((t) => `<li dir="auto">${H.esc(t.line)}</li>`).join('')}</ul>` : `
+        <div class="lw-paper">${up ? '' : `<fieldset class="lw-kinds"><legend>What’s on the list?</legend>${Object.entries(KINDS).map(([k, x]) => `<button type="button" class="chip" data-lw="kind" data-kind="${k}" aria-pressed="${V.kind === k}">${x.chip}</button>`).join('')}</fieldset>`}${up ? `<ul class="lw-names">${up.slice(0, 500).map((t) => `<li dir="auto">${H.esc(t.line)}</li>`).join('')}${up.length > 500 ? `<li><em>and ${num(up.length - 500)} more</em></li>` : ''}</ul>` : `
           <textarea data-text spellcheck="false" aria-label="Your list, one title per line" placeholder="${H.esc((KINDS[V.kind] || { eg: 'One title per line' }).eg).replace(/\n/g, '&#10;')}">${H.esc(V.text)}</textarea>
           <div class="lw-file"><button type="button" class="btn" data-lw="file">Choose a file…</button><span data-file>${V.name ? H.esc(V.name) : 'or drop one here'}</span><input type="file" accept=".txt,.text,.md,.csv,text/plain" hidden></div>`}
         </div>
@@ -998,6 +1008,7 @@
     }
     const known = await H.titleKeys(true);
     if (known) V.keys = known;
+    V.keysBad = !known; // no answer: the window says so, with Try again
     if (root() === w && V.screen === 'add') side();
   }
   let reading = null; // the file chosen last
@@ -1038,7 +1049,7 @@
       ${V.problem ? `<p class="lw-bad" role="alert">${V.problem}</p>` : ''}${notes.map((n) => `<p class="lw-note">${n}</p>`).join('')}</div>`;
     const foot = `<div class="lw-go">${key === false ? '' : `<button type="button" class="btn primary big" data-lw="start"${p.lines && key ? '' : ' disabled'}>${p.lines && x ? `Look up ${someOf(p.titles.length, !V.upgrade && mixed(p.titles, V.kind))}` : x ? `Look up the ${x.of}` : 'Look them up'}</button>`}
         ${V.upgrade || !x ? '' : `<button type="button" class="${key === false ? 'btn big' : 'link-btn'}" data-lw="plain"${p.lines ? '' : ' disabled'}>Add as a plain list</button>`}</div>
-      <p class="lw-note">${!x ? (p.lines ? 'Choose what’s on the list first.' : '') : key === false ? (V.upgrade ? '' : `A plain list has names only. You can look the ${x.of} up later from Your library.`) : key ? `Each title is sent to ${x.service}, ${DATABASE[x.key]}, to find its picture and year. You see everything before it’s added.` : ''}</p>`;
+      <p class="lw-note">${!x ? (p.lines ? 'Choose what’s on the list first.' : '') : key === false ? (V.upgrade ? '' : `A plain list has names only. You can look the ${x.of} up later from Your library.`) : V.keysBad ? '<span role="alert">AllMyLife couldn’t check whether the search is connected.</span> <button type="button" class="link-btn" data-lw="keys">Try again</button>' : key ? `Each title is sent to ${x.service}, ${DATABASE[x.key]}, to find its picture and year. You see everything before it’s added.` : ''}</p>`;
     if (key === false && box) {
       $('[data-top]', el).outerHTML = html;
       $('[data-foot]', el).innerHTML = foot;
@@ -1113,7 +1124,7 @@
         $('input', when).checked = L.dates === true;
         $('p', when).textContent = datesText(days, changes(p) + moves(p).length);
       }
-      acts.push(`<button type="button" class="btn${n ? '' : ' primary'}" data-lw="add">${todo(p) || L.upgrade ? addLabel(p) : 'Done'}</button>`);
+      acts.push(`<button type="button" class="btn${n ? '' : ' primary'}" data-lw="add">${addLabel(p)}</button>`);
     }
     const a = $('[data-acts]', w);
     const html = acts.join('');
@@ -1127,12 +1138,13 @@
     const failed = t.wait ? 0 : lines((x) => x.why === 'failed' && x.st === 'none');
     // Waiting on the service for a while, or paused: the list can be finished without the rest.
     const down = t.wait && !run.stopped && (L.paused ? 'paused' : run.trouble && run.trouble.tries ? `down${run.trouble.kind}` : '');
-    const what = run.stopped || (run.unsaved ? 'unsaved' : failed ? `failed${failed}` : down || '');
+    const what = (run.stopped && run.unsaved ? 'both' : '') || run.stopped || (run.unsaved ? 'unsaved' : failed ? `failed${failed}` : down || '');
     const rest = `<button type="button" class="btn" data-lw="rest">${L.upgrade ? 'Finish without the rest' : 'Keep the rest by name only'}</button>`;
     tr.hidden = !what;
     if (tr.dataset.what !== what) {
       tr.dataset.what = what;
-      tr.innerHTML = !what ? '' : what === down ? `<p><b>${down === 'paused' ? 'Paused.' : down === 'downnetwork' ? `${K().service} can’t be reached right now.` : `${K().service} is having trouble right now.`}</b> ${down === 'paused' ? 'Carry on whenever you like, or finish with what was found so far.' : 'AllMyLife keeps trying. You can also finish with what was found so far.'}</p>${rest}` : what === 'unsaved' ? '<p><b>Your progress isn’t being kept right now.</b> AllMyLife keeps trying. Leave it open until this message goes.</p>' : failed && !run.stopped ? `<p><b>${K().service} couldn’t answer for ${count(failed, 'title', 'titles')}.</b> Try again, or add ${failed === 1 ? 'it' : 'them'} by name only.</p><button type="button" class="btn" data-lw="retry">Try again</button>` : `<p><b>${K().service} ${run.stopped === 'key' ? 'didn’t accept your key.' : 'isn’t connected any more.'}</b> ${run.stopped === 'key' ? (K().key === 'rawg' ? 'It may have been removed, or this month’s free searches may be used up. ' : 'It may have been removed. You can add a new one in Settings. ') : 'You can add your key again in Settings. '}What was found so far is kept.</p><button type="button" class="btn" data-lw="resume">Try again</button>${rest}`;
+      const lost = what === 'both' ? '<p role="alert"><b>Your list couldn’t be saved just now.</b> Keep this window open: it’s tried again by itself.</p>' : '';
+      tr.innerHTML = lost + (!what ? '' : what === down ? `<p><b>${down === 'paused' ? 'Paused.' : down === 'downnetwork' ? `${K().service} can’t be reached right now.` : `${K().service} is having trouble right now.`}</b> ${down === 'paused' ? 'Carry on whenever you like, or finish with what was found so far.' : 'AllMyLife keeps trying. You can also finish with what was found so far.'}</p>${rest}` : what === 'unsaved' ? '<p><b>Your progress isn’t being kept right now.</b> AllMyLife keeps trying. Leave it open until this message goes.</p>' : failed && !run.stopped ? `<p><b>${K().service} couldn’t answer for ${count(failed, 'title', 'titles')}.</b> Try again, or add ${failed === 1 ? 'it' : 'them'} by name only.</p><button type="button" class="btn" data-lw="retry">Try again</button>` : `<p><b>${K().service} ${run.stopped === 'key' ? 'didn’t accept your key.' : 'isn’t connected any more.'}</b> ${run.stopped === 'key' ? (K().key === 'rawg' ? 'It may have been removed, or this month’s free searches may be used up. ' : 'It may have been removed. You can add a new one in Settings. ') : 'You can add your key again in Settings. '}What was found so far is kept.</p><button type="button" class="btn" data-lw="resume">Try again</button>${rest}`);
     }
     if (V.screen === 'wall') found();
     if (V.screen === 'ask') strip();
@@ -1148,7 +1160,11 @@
     const text = run.stopped ? `Looking up ${K().of} stopped` : t.wait ? `${L.paused ? 'Paused' : `Looking up ${K().of}`} · ${num(all - t.wait)} of ${num(all)}` : open() ? `${count(open(), 'title needs', 'titles need')} a look` : `${some(all)} ready to add`;
     if (el.dataset.text === text) return;
     el.dataset.text = text;
-    el.innerHTML = `<span>${text}</span>${t.wait ? `<i><u style="width:${((all - t.wait) / all) * 100}%"></u></i>` : ''}`;
+    // A narrow window shows the short one; the long one is its name and its tooltip.
+    const short = run.stopped ? 'List stopped' : t.wait ? `${num(all - t.wait)} of ${num(all)}` : open() ? `${num(open())} to check` : `${num(all)} ready`;
+    el.title = text;
+    el.setAttribute('aria-label', text);
+    el.innerHTML = `<span class="long">${text}</span><span class="short">${short}</span>${t.wait ? `<i><u style="width:${((all - t.wait) / all) * 100}%"></u></i>` : ''}`;
     el.classList.toggle('look', !t.wait && !!open());
   }
 
@@ -1156,11 +1172,23 @@
   const said = (it) => (it ? `${it.line}${it.year ? ` (${it.year})` : ''}` : ''); // as on the list
   const nameOf = (it) => (it.st === 'ok' && it.pick.length === 1 ? (films() ? R().tidy(it.pick[0].title) : R().titleFor(it.line, it.pick[0], it.why)) : it.st === 'ok' ? it.line : said(it));
   const kindText = (g) => (films() && g.kind && g.kind !== L.kind ? window.LLTitles.KINDS[g.kind] : '');
+  // "Fleabag season 1" adds Fleabag, all of it: said on its picture.
+  const oneSeason = (it, g) => g.kind === 'series' && /\b(?:seasons?|saison|temporada|staffel)\b|\bs\d{1,2}\b/i.test(it.line) && !/\bseason\b/i.test(g.title);
+  // Which titles Your library has, kept for a moment: a wall asks it of every picture.
+  let libHas = { at: -1e9, ids: new Set() };
+  const inLibrary = (g) => {
+    if (performance.now() - libHas.at > 1000) {
+      const D = H.data();
+      const held = new Set(D.events.flatMap((e) => e.titles || []));
+      libHas = { at: performance.now(), ids: new Set((D.titles || []).filter((t) => held.has(t.id) && t.ids && t.ids.tmdb).map((t) => `${t.kind}:${t.ids.tmdb}`)) };
+    }
+    return libHas.ids.has(g.id);
+  };
   const stateText = (it, i) => {
     if (films() && it.st === 'ok' && it.pick.length === 1) {
       const g = it.pick[0];
       // What you typed, when the name found is another one: a wrong match shows at a glance.
-      return [kindText(g), g.year || 'Year unknown', isName(it, g) && (!it.year || it.year === g.year) ? '' : `you wrote “${said(it)}”`].filter(Boolean).join(' · ');
+      return [kindText(g), g.year || 'Year unknown', isName(it, g) && (!it.year || it.year === g.year) ? '' : `you wrote “${said(it)}”`, oneSeason(it, g) ? 'adds the whole series' : '', inLibrary(g) ? 'already in Your library' : ''].filter(Boolean).join(' · ');
     }
     const other = it.st === 'ok' && it.year && !it.pick.some((g) => g.year === it.year) ? ` · ${it.year} on your list` : '';
     if (it.st === 'ok') return (it.pick.length > 1 ? `${it.pick.length} versions: ${it.pick.map((g) => g.year || 'no year').join(', ')}` : [R().nameKey(it.pick[0].title) === R().nameKey(nameOf(it)) ? '' : R().tidy(it.pick[0].title), it.pick[0].year || 'Year unknown'].filter(Boolean).join(' · ')) + other;
@@ -1328,7 +1356,9 @@
     });
     el.innerHTML = `<div><svg viewBox="0 0 1000 30" preserveAspectRatio="none">${Object.entries(d).map(([k, x]) => (x ? `<path class="${k}" d="${x}"/>` : '')).join('')}</svg><i style="left:${((V.i + 0.5) / n) * 100}%"></i></div>`;
   }
+  let turnedAt = -1e9; // when the question last changed (see onClick)
   function goAsk(i, { single = false, back = false } = {}) {
+    turnedAt = performance.now();
     if (aux) aux.abort();
     if (V.screen === 'ask' && !back && V.i >= 0) V.trail.push(V.i);
     const it = L.items[i];
@@ -1373,6 +1403,7 @@
     toWall();
   }
   function toWall() {
+    turnedAt = performance.now();
     if (aux) aux.abort();
     const i = V.i;
     Object.assign(V, { screen: 'wall', trail: [], search: null, multi: null, single: false, keepFocus: true });
@@ -1426,6 +1457,8 @@
 
   // ── Clicks and keys ────────────────────────────────────────────────────
   async function onClick(e) {
+    // The second click of a double-click lands on the next question (or the list after the last one): it answers nothing.
+    if (e.detail > 1 && performance.now() - turnedAt < 600) return;
     const t = e.target.closest('.lw-tile');
     if (t) {
       const i = Number(t.dataset.i);
@@ -1437,6 +1470,12 @@
     const b = e.target.closest('[data-lw]');
     if (!b || b.disabled) return;
     const act = b.dataset.lw;
+    if (act === 'keys') {
+      const known = await H.titleKeys(true);
+      if (known) V.keys = known;
+      V.keysBad = !known;
+      return side();
+    }
     const it = L && L.items[V.i];
     if (act === 'close') H.closeModal();
     else if (act === 'file') $('input[type=file]', root()).click();

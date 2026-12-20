@@ -3160,7 +3160,7 @@
     const p = [`<rect x="0" y="0" width="${W}" height="${OV_H}" fill="${t.panel}"/>`];
     const st = S.data.settings;
     p.push(`<text x="16" y="25" font-size="11" font-weight="700" letter-spacing="0.06em" fill="${t.faint}">WHOLE LIFE</text>`);
-    p.push(`<text x="16" y="42" font-size="12" font-weight="500" fill="${t.muted}">${new Date(R.first).getUTCFullYear()} – ${R.limitedEnd ? st.endYear : 'today'}</text>`);
+    p.push(`<text x="16" y="42" font-size="12" font-weight="500" fill="${t.muted}">${new Date(R.first).getUTCFullYear()} – ${R.limitedEnd ? st.endYear : 'now'}</text>`);
     for (const c of S.data.chapters) {
       const ex = chapterExtent(c);
       const x0 = clamp(xOf(ex.a), g, W);
@@ -3328,6 +3328,7 @@
     updateCursor();
     placeScrub();
     placePhoLine();
+    drawFurther();
   }
   // Scrolling down a long timeline draws the next rows before they come into view.
   lanesWrap.addEventListener(
@@ -3356,7 +3357,7 @@
 
   function renderHeader() {
     const st = S.data.settings;
-    const n = S.data.events.length;
+    const n = S.data.events.filter((e) => !libOnly(e)).length; // what is in Your library only is counted on its button
     $('#lifeTitle').textContent = `${st.name ? `${st.name}’s life` : 'Your life, layer by layer'} · ${plural(n, 'memory', 'memories')}`;
   }
 
@@ -3369,21 +3370,13 @@
   const colorOn = () => (S.filter && S.filter.type === 'color' ? S.filter.id : null);
 
   function renderLensBar() {
-    const colorCounts = codeCounts();
-    const on = colorOn();
-    $('#colorChips').innerHTML = S.data.colors
-      .map(
-        (c) =>
-          `<button type="button" class="lchip${on === c.id ? ' on' : ''}" data-code="${c.id}" aria-pressed="${on === c.id}" title="Highlight memories marked “${esc(c.name)}” (right-click to edit)"><i style="background:${c.hex}"></i>${esc(c.name)}</button>`
-      )
-      .join('') + '<button type="button" class="lchip more" data-more hidden></button>';
-    fitChips();
-
     $('#peopleCount').textContent = S.data.people.length || '';
     // Your photos: hidden until there is a photo or video (⋯ → Your photos still opens it).
     const nPho = phoAll().items.length;
     $('#photosBtn').hidden = !nPho;
     $('#photosCount').textContent = nPho ? fmtInt(nPho) : '';
+    const nLib = libItems().length;
+    $('#libraryCount').textContent = nLib ? fmtInt(nLib) : '';
     const nTags = allTags().length;
     $('#tagsBtn').hidden = !nTags;
     $('#tagCount').textContent = nTags || '';
@@ -3405,44 +3398,9 @@
 
   // Only what a highlight changes (On this day steps through days this way: no recounting).
   function renderLensState() {
-    const on = colorOn();
-    const chips = $$('#colorChips [data-code]');
-    chips.forEach((c) => {
-      c.classList.toggle('on', c.dataset.code === on);
-      c.setAttribute('aria-pressed', String(c.dataset.code === on));
-    });
-    const more = $('#colorChips [data-more]');
-    if (more) more.classList.toggle('on', chips.some((c) => c.hidden && c.classList.contains('on')));
     $('#peopleBtn').classList.toggle('on', !!(S.filter && S.filter.type === 'person'));
     $('#tagsBtn').classList.toggle('on', !!(S.filter && S.filter.type === 'tag'));
     renderOtdButton();
-  }
-
-  // Chips that don't fit go behind "+N more", which opens the full list.
-  function fitChips() {
-    const box = $('#colorChips');
-    const chips = $$('[data-code]', box);
-    const more = $('[data-more]', box);
-    if (!more) return; // the bar isn't drawn yet (the resize watcher fires once at start-up)
-    chips.forEach((c) => (c.hidden = false));
-    more.hidden = true;
-    if (!chips.length || box.scrollWidth <= box.clientWidth + 1) return;
-    more.hidden = false;
-    let hidden = 0;
-    for (let i = chips.length - 1; i >= 0 && box.scrollWidth > box.clientWidth + 1; i--) {
-      chips[i].hidden = true;
-      hidden++;
-      more.textContent = `+${hidden} more`;
-    }
-    more.removeAttribute('aria-label');
-    if (box.scrollWidth > box.clientWidth + 1) {
-      more.textContent = `+${hidden}`; // a timeline narrowed by a panel
-      more.setAttribute('aria-label', `${hidden} more color codes`);
-    }
-    // Keep the highlighted chip in view.
-    const on = chips.find((c) => c.classList.contains('on'));
-    if (on && on.hidden) more.classList.add('on');
-    else more.classList.remove('on');
   }
 
   const above = (el) => {
@@ -3450,7 +3408,10 @@
     return { x: r.left, y: r.top, above: true };
   };
 
-  function openColorMenu(btn) {
+  // ⋯ → Color codes: highlight, edit or add one (they left the bar under the timeline in 2.13.0, Ali: little value for the room).
+  function openColorMenu() {
+    const r = $('#menuBtn').getBoundingClientRect();
+    const at = { x: r.right - 12, y: r.bottom - 6 };
     const counts = codeCounts();
     const on = colorOn();
     openPopover(
@@ -3463,12 +3424,12 @@
           .join('') || '<li class="empty">No color codes yet.</li>'}</ul>
         <button type="button" class="link-btn" data-add>+ Add color code</button>
       </div>`,
-      above(btn)
+      at
     );
     $('.lens-pop', pop).addEventListener('click', (e) => {
       const li = e.target.closest('[data-id]');
-      if (e.target.closest('[data-add]')) openColorEditor(null, above(btn));
-      else if (li && e.target.closest('[data-edit]')) openColorEditor(li.dataset.id, above(btn));
+      if (e.target.closest('[data-add]')) openColorEditor(null, at);
+      else if (li && e.target.closest('[data-edit]')) openColorEditor(li.dataset.id, at);
       else if (li) setColorFilter(colorOn() === li.dataset.id ? null : li.dataset.id);
     });
   }
@@ -3514,25 +3475,13 @@
   }
 
   function wireLensBar() {
-    $('#colorChips').addEventListener('click', (e) => {
-      const b = e.target.closest('[data-code]');
-      if (b) setColorFilter(colorOn() === b.dataset.code ? null : b.dataset.code);
-      else if (e.target.closest('[data-more]')) openColorMenu(e.target.closest('[data-more]'));
-    });
-    $('#colorChips').addEventListener('contextmenu', (e) => {
-      const b = e.target.closest('[data-code]');
-      if (!b) return;
-      e.preventDefault();
-      openColorEditor(b.dataset.code, above(b));
-    });
-    $('#colorMenuBtn').addEventListener('click', (e) => openColorMenu(e.currentTarget));
-    $('#addColorBtn').addEventListener('click', (e) => openColorEditor(null, above(e.currentTarget)));
     $('#peopleBtn').addEventListener('click', () => (PP.open ? closePeople() : openPeople()));
     $('#photosBtn').addEventListener('click', () => (PH.open ? closePhotos() : openPhotos()));
+    $('#libraryBtn').addEventListener('click', () => (LB.open ? closeLibrary() : openLibrary()));
+    $('#mapBtn').addEventListener('click', () => openMap({}));
     $('#tagsBtn').addEventListener('click', (e) => openTagsMenu(e.currentTarget));
     $('#unplacedBtn').addEventListener('click', (e) => openUnplacedMenu(e.currentTarget));
     $('#otdBtn').addEventListener('click', () => (O.open && !otdEl.hidden ? closeOnThisDay() : openOnThisDay()));
-    new ResizeObserver(() => fitChips()).observe($('#colorChips'));
   }
 
   // Hover line + date/age readout.
@@ -3676,6 +3625,8 @@
     const L = S.layout;
     return L.range.start + ((x - L.g) / L.plotW) * L.span;
   }
+  // Scrolling by itself glides, unless Windows is set to show less movement.
+  const glide = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
   const localX = (e) => e.clientX - lanesSvg.getBoundingClientRect().left;
   // How finely you can place things at this zoom: days once a day is 3px wide, months once a month is 4px.
   function clickPrecision() {
@@ -4142,10 +4093,13 @@
   }
   function openLightboxList(list, i, { lib = false } = {}) {
     if (!list.length) return;
-    lbState = { list, i: clamp(i, 0, list.length - 1), lib };
+    lbState = { list, i: clamp(i, 0, list.length - 1), lib, opener: document.activeElement };
     showLightboxPhoto();
     lb.hidden = false;
     hideTooltip();
+    $('.lb-close', lb).focus({ preventScroll: true });
+    // Opened on a video: it was asked to play. (One that can't says so: lbBroken.)
+    if (lbState.list[lbState.i].video) $('#lbVid').play().catch(() => {});
   }
   function showLightboxPhoto() {
     const { list, i, lib } = lbState;
@@ -4207,8 +4161,20 @@
     vid.pause();
     vid.removeAttribute('src');
     vid.load();
+    const back = lbState && lbState.opener;
     lbState = null;
+    if (back && back.isConnected && back !== document.body) back.focus({ preventScroll: true });
   }
+  // Tab stays in the viewer while it is open.
+  lb.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab' || lb.hidden) return;
+    const f = $$('button, video', lb).filter((el) => el.offsetParent !== null);
+    const i = f.indexOf(document.activeElement);
+    const to = e.shiftKey ? (i <= 0 ? f.length - 1 : -1) : i < 0 || i === f.length - 1 ? 0 : -1;
+    if (to < 0) return;
+    e.preventDefault();
+    f[to].focus();
+  });
   lb.addEventListener('click', (e) => {
     const b = e.target.closest('[data-lb]');
     if (b) {
@@ -4804,7 +4770,9 @@
     if (!root.isConnected) return;
     const picking = !!opts.pick;
     const scopes = mapScopes();
-    let sc = {};
+    // Back from a memory opened here: the same choice above the map, and (opts.focus) its place.
+    const was = opts.sc ? scopes.findIndex((x) => JSON.stringify(x.sc) === JSON.stringify(opts.sc)) : -1;
+    let sc = was > 0 ? scopes[was].sc : {};
     let view = { x: 0, y: 0, w: MAP_W, h: MAP_H };
     let picked = null;
     let selKey = null;
@@ -4876,15 +4844,16 @@
       });
     };
     function drawPins() {
-      const s = view.w / MAP_W;
+      const box = svg.getBoundingClientRect();
+      const s = 1 / (Math.min(box.width / view.w, box.height / view.h) || MAP_W / view.w); // one real pixel
       pinsG.innerHTML =
         groups
           .slice()
           .reverse()
           .map((g) => {
-            const r = (4.5 + Math.sqrt(g.evs.length) * 2.2) * s;
+            const r = (g.evs.length > 1 ? Math.min(20, Math.max(g.evs.length > 99 ? 14 : 10, 6.5 + Math.sqrt(g.evs.length) * 2.2)) : 7) * s;
             const c = evColor(g.evs[g.evs.length - 1]);
-            return `<g class="m-pin${g.key === selKey ? ' on' : ''}" data-pin="${esc(g.key)}"><circle cx="${g.X.toFixed(2)}" cy="${g.Y.toFixed(2)}" r="${(r + 6 * s).toFixed(2)}" fill="transparent"/><circle class="m-dot" cx="${g.X.toFixed(2)}" cy="${g.Y.toFixed(2)}" r="${r.toFixed(2)}" fill="${c}" stroke-width="${(2 * s).toFixed(2)}"/>${g.evs.length > 1 ? `<text x="${g.X.toFixed(2)}" y="${(g.Y + r * 0.36).toFixed(2)}" font-size="${(r * 1.05).toFixed(2)}" text-anchor="middle">${g.evs.length}</text>` : ''}</g>`;
+            return `<g class="m-pin${g.key === selKey ? ' on' : ''}" data-pin="${esc(g.key)}"><circle cx="${g.X.toFixed(2)}" cy="${g.Y.toFixed(2)}" r="${Math.max(r + 5 * s, 13 * s).toFixed(2)}" fill="transparent"/><circle class="m-dot" cx="${g.X.toFixed(2)}" cy="${g.Y.toFixed(2)}" r="${r.toFixed(2)}" fill="${c}" stroke-width="${(2 * s).toFixed(2)}"/>${g.evs.length > 1 ? `<text x="${g.X.toFixed(2)}" y="${(g.Y + Math.max(11 * s, r * 0.95) * 0.35).toFixed(2)}" font-size="${(Math.max(11 * s, r * 0.95)).toFixed(2)}" fill="${inkOn(c)}" text-anchor="middle">${g.evs.length}</text>` : ''}</g>`;
           })
           .join('') +
         (picked ? `<g class="m-picked"><circle cx="${picked.X}" cy="${picked.Y}" r="${(7 * s).toFixed(2)}" stroke-width="${(2.5 * s).toFixed(2)}"/></g>` : '');
@@ -4908,13 +4877,13 @@
       return tail && pl.name.endsWith(tail) && pl.name.length > tail.length ? pl.name.slice(0, -tail.length) : pl.name;
     };
     const yearOf = (t) => new Date(t).getUTCFullYear();
-    // "2018 to today", "2019 to 2023", "2021", or '' when nothing there has a date.
+    // "2018 to now", "2019 to 2023", "2021", or '' when nothing there has a date.
     function spanText(evs) {
       const dated = evs.filter((e) => parseD(e.start));
       if (!dated.length) return '';
       const a = Math.min(...dated.map((e) => extent(e).a));
       const y0 = yearOf(a);
-      if (dated.some((e) => e.ongoing)) return `${y0} to today`;
+      if (dated.some((e) => e.ongoing)) return `${y0} to now`;
       const y1 = yearOf(Math.max(...dated.map((e) => extent(e).b)) - 1);
       return y0 === y1 ? String(y0) : `${y0} to ${y1}`;
     }
@@ -5091,12 +5060,14 @@
     }
     const selectGroup = (key, zoom) => {
       selKey = key;
+      hideTooltip();
       const g = groups.find((x) => x.key === key);
       if (g && zoom) setView({ x: g.X - Math.min(view.w, 160) / 2, y: g.Y - (Math.min(view.w, 160) * MAP_H) / MAP_W / 2, w: Math.min(view.w, 160) });
       fillCallout();
       drawPins();
       drawDrawer();
     };
+    if (was > 0 && $('.map-scope', root)) $('.map-scope', root).value = String(was);
     regroup();
     drawDrawer();
     if (opts.focus) {
@@ -5117,7 +5088,7 @@
     // The map's box changes with the window: keep the callout on its pin and the band on its cards.
     const resized = new ResizeObserver(() => {
       if (!root.isConnected) return resized.disconnect();
-      placeCallout();
+      drawPins(); // and its callout: the pins keep their size
       fitCards();
       syncStrip();
     });
@@ -5185,7 +5156,8 @@
       }
       const pin = e.target.closest('[data-pin]');
       const g = pin && groups.find((x) => x.key === pin.dataset.pin);
-      if (g) tipText([g.place.name, plural(g.evs.length, 'memory', 'memories'), ...g.evs.slice(0, 4).map((ev) => ev.title), g.evs.length > 4 ? `and ${g.evs.length - 4} more` : ''].filter(Boolean).join(' · '), e);
+      if (g && g.key === selKey) hideTooltip(); // its callout says it
+      else if (g) tipText([g.place.name, plural(g.evs.length, 'memory', 'memories'), ...g.evs.slice(0, 4).map((ev) => ev.title), g.evs.length > 4 ? `and ${g.evs.length - 4} more` : ''].filter(Boolean).join(' · '), e);
       else {
         const [X, Y] = svgPoint(e);
         const [lon, lat] = fromMap(X, Y);
@@ -5244,7 +5216,7 @@
       }
       const arrow = e.target.closest('[data-strip]');
       if (arrow && strip) {
-        strip.el.scrollBy({ left: Number(arrow.dataset.strip) * strip.el.clientWidth * 0.85, behavior: 'smooth' });
+        strip.el.scrollBy({ left: Number(arrow.dataset.strip) * strip.el.clientWidth * 0.85, behavior: glide() });
         return;
       }
       // A click on the year axis brings the first memory from that time into view.
@@ -5272,8 +5244,19 @@
       }
       const evb = e.target.closest('[data-ev]');
       if (evb) {
+        const g = groups.find((x) => x.key === selKey);
+        const from = { focus: evb.dataset.ev, sc };
         closeModal();
-        focusEvent(evb.dataset.ev);
+        focusEvent(evb.dataset.ev).then(() => {
+          // The way back, on the card that opened: the map again, at this place.
+          const acts = !pop.hidden && S.sel === from.focus && $('.card-actions', pop);
+          if (!g || !acts) return;
+          $('.sp', acts).insertAdjacentHTML('beforebegin', '<button type="button" class="btn ghost" data-map-back title="Back to Your map, at this place">Back to map</button>');
+          $('[data-map-back]', acts).addEventListener('click', () => {
+            closePopover();
+            openMap(from);
+          });
+        });
         return;
       }
       if (e.target.closest('[data-pick-cancel]')) {
@@ -5698,7 +5681,7 @@
             const on = p.id === star;
             const what = !on ? 'Use as the timeline thumbnail' : o.unstar && o.unstar() ? 'This is the timeline thumbnail. Click to stop using it' : 'This is the timeline thumbnail';
             return `<div class="ph${on ? ' is-cover' : ''}" data-id="${p.id}">
-            <img src="${photoUrl(p.thumb)}" alt="" data-view title="See it large">
+            <button type="button" class="ph-see" data-view aria-label="See this photo large" title="See it large"><img src="${photoUrl(p.thumb)}" alt=""></button>
             ${o.stars() ? `<button type="button" class="ph-star" data-cover aria-pressed="${on}" aria-label="${what}" title="${what}">★</button>` : ''}
             <button type="button" class="ph-x" data-remove title="Remove this photo" aria-label="Remove this photo">×</button>
           </div>`;
@@ -5707,7 +5690,7 @@
         videos
           .map(
             (v) => `<div class="ph vid" data-id="${v.id}" data-video>
-            ${v.poster ? `<img src="${photoUrl(v.poster)}" alt="">` : ''}<span class="ph-play" aria-hidden="true">${DS_IC.play}</span>${clipLength(v.dur) ? `<span class="ph-len">${clipLength(v.dur)}</span>` : ''}
+            <button type="button" class="ph-see" data-view aria-label="Play this video" title="Play it">${v.poster ? `<img src="${photoUrl(v.poster)}" alt="">` : ''}<span class="ph-play" aria-hidden="true">${DS_IC.play}</span></button>${clipLength(v.dur) ? `<span class="ph-len">${clipLength(v.dur)}</span>` : ''}
             <button type="button" class="ph-x" data-remove title="Remove this video" aria-label="Remove this video">×</button>
           </div>`
           )
@@ -5738,10 +5721,15 @@
       const remove = e.target.closest('[data-remove]');
       if (tile.hasAttribute('data-video')) {
         if (remove) change({ videos: videos.filter((v) => v.id !== id) });
+        else if (e.target.closest('[data-view]')) see(id);
       } else if (remove) change({ photos: photos.filter((p) => p.id !== id), cover: cover === id ? null : cover });
       else if (e.target.closest('[data-cover]')) change({ cover: o.unstar && o.unstar() && o.starred() === id ? null : id });
-      else if (e.target.closest('[data-view]')) openLightbox({ title: o.title() || 'Photo', photos }, id);
+      else if (e.target.closest('[data-view]')) see(id);
     });
+    const see = (id) => {
+      const all = itemPics({ ...o.get(), title: o.title() || 'Photo' });
+      openLightboxList(all, Math.max(0, all.findIndex((x) => x.id === id)));
+    };
     fileIn.addEventListener('change', () => {
       const files = Array.from(fileIn.files || []);
       fileIn.value = '';
@@ -6083,7 +6071,7 @@
         : `${countryMode
         ? `<input type="hidden" name="title" value="${esc(ev ? ev.title : '')}"><input type="hidden" name="layer" value="${layerId}">
       <div class="field country-field"><span>Country</span><div class="place-field" data-country-field></div></div>${colorField}`
-        : `<input class="title-in" name="title" type="text" maxlength="200" placeholder="What do you remember?" value="${esc(ev ? ev.title : '')}" aria-label="Title">
+        : `<input class="title-in" name="title" type="text" maxlength="200" placeholder="What do you remember?" value="${esc(ev ? ev.title : '')}" aria-label="Title"><p class="title-err" role="alert" hidden></p>
       <label class="field" data-degree${isEducationLayer(layer) || (ev && ev.degree) ? '' : ' hidden'}><span>Degree <em>— shows under the name</em></span><input name="degree" type="text" maxlength="120" placeholder="e.g. BA in Media Studies" value="${esc((ev && ev.degree) || '')}"></label>
       <input type="hidden" name="layer" value="${layerId}">
       <div class="form-row lc-row">
@@ -6152,6 +6140,8 @@
     const markTitle = (bad) => {
       const el = titleBox();
       if (el) el.classList.toggle('invalid', bad);
+      const under = $('.title-err', form);
+      if (under && !bad) under.hidden = true;
     };
 
     // A details-only form: the pictures and the More details fields.
@@ -6893,7 +6883,12 @@
       // No title yet: say so and keep the form open, so nothing you entered is lost.
       if (!detailsOnly && !field('title').value.trim()) {
         clearTimeout(applyTimer);
-        showErr(countryMode ? 'Pick a country before you press Done.' : 'Give this memory a title before you press Done.');
+        const under = $('.title-err', form); // right under the box it is about
+        if (countryMode || !under) showErr('Pick a country before you press Done.');
+        else {
+          under.textContent = 'Give this memory a name first, then press Done.';
+          under.hidden = false;
+        }
         markTitle(true);
         const el = countryMode ? $('input', titleBox()) : titleBox();
         if (el) el.focus();
@@ -7533,13 +7528,13 @@
     return TK.known;
   }
   const KEY_STEPS = {
-    tmdb: { name: 'TMDB', what: 'movies and series', steps: ['Make a free account at <a href="https://www.themoviedb.org/signup" target="_blank" rel="noopener noreferrer">themoviedb.org</a>.', 'Open <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener noreferrer">Settings → API</a> and ask for a key (personal use).', 'Copy the <b>API Key</b> and paste it here.'] },
-    rawg: { name: 'RAWG', what: 'games', steps: ['Make a free account at <a href="https://rawg.io/signup" target="_blank" rel="noopener noreferrer">rawg.io</a>.', 'Open <a href="https://rawg.io/apidocs" target="_blank" rel="noopener noreferrer">rawg.io/apidocs</a> and choose <b>Get API key</b>.', 'Copy the key and paste it here.'] },
+    tmdb: { name: 'TMDB', what: 'movies and series', steps: ['Make a free account at <a href="https://www.themoviedb.org/signup" target="_blank" rel="noopener noreferrer">themoviedb.org</a>.', 'Open <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener noreferrer">Settings → API</a> and ask for a key. If it asks what for, say personal use.', 'Copy the long code called <b>API Key</b> and paste it here.'] },
+    rawg: { name: 'RAWG', what: 'games', steps: ['Make a free account at <a href="https://rawg.io/signup" target="_blank" rel="noopener noreferrer">rawg.io</a>.', 'Open <a href="https://rawg.io/apidocs" target="_blank" rel="noopener noreferrer">rawg.io/apidocs</a> and choose <b>Get API key</b>.', 'Copy the long code it gives you and paste it here.'] },
   };
   // Both keys' parts: how to get one, a box to paste it, Save, and Remove once it's set.
   const tkPart = (s, known) => `<section class="tk-part" data-tk="${s}">
       <h3>${KEY_STEPS[s].name} <span class="tk-what">for ${KEY_STEPS[s].what}</span> <span class="tk-state${known[s] ? ' on' : ''}">${known[s] ? 'Key saved' : 'No key yet'}</span></h3>
-      ${known[s] ? '' : `<ol>${KEY_STEPS[s].steps.map((x) => `<li>${x}</li>`).join('')}</ol>`}
+      ${known[s] ? '' : `<p class="tk-why">A key is a free code, like a password, that lets AllMyLife look things up on ${KEY_STEPS[s].name} for you.</p><ol>${KEY_STEPS[s].steps.map((x) => `<li>${x}</li>`).join('')}</ol>`}
       <div class="tk-row"><input type="text" data-tk-key data-no-apply autocomplete="off" spellcheck="false" maxlength="1200" aria-label="${KEY_STEPS[s].name} key" placeholder="${known[s] ? 'Paste a new key to replace it' : `Paste your ${KEY_STEPS[s].name} key`}">
         <button type="button" class="btn" data-tk-save>Save</button>${known[s] ? '<button type="button" class="btn" data-tk-remove>Remove</button>' : ''}</div>
       <p class="tk-msg" data-tk-msg role="status" aria-live="polite"></p>
@@ -8171,7 +8166,7 @@
   // sel: the key of the open row; full: its texts shown in full; pick: the keys of the ticked rows; anchor: the
   // last one ticked, where Shift + click starts; shown: the keys listed; frame and rows: what the list was last
   // drawn from, so only rows that changed are drawn again; form: the row whose Edit form is open.
-  const LB = { open: false, kind: 'all', sort: 'life', q: '', sel: null, full: new Set(), prevFilter: null, opener: null, pick: new Set(), anchor: null, shown: [], frame: null, rows: [], form: null };
+  const LB = { open: false, kind: 'all', sort: 'life', q: '', sel: null, full: new Set(), prevFilter: null, opener: null, pick: new Set(), picking: false, anchor: null, shown: [], frame: null, rows: [], form: null };
   const LIB_KINDS = [['all', 'All'], ['movie', 'Movies'], ['series', 'Series'], ['game', 'Games'], ['music', 'Music']];
   const LIB_SORTS = [['life', 'Along your life'], ['stars', 'Your stars'], ['title', 'A to Z']];
   // Which memories hold each movie, series, game and song, from one pass over the memories, kept until
@@ -8289,11 +8284,13 @@
       LB.sel = null;
       LB.full.clear();
       LB.pick.clear();
+      LB.picking = false;
       LB.anchor = null;
     }
     LB.open = true;
     LB.frame = null;
     LB.form = null;
+    libBtnState();
     libEl.hidden = false;
     libEl.innerHTML = `<div class="ds-head lib-head">
         <div class="lib-title"><h2 id="libTitle">Your library</h2><button type="button" class="x" data-lib-close aria-label="Close Your library" title="Close (Esc)">×</button></div>
@@ -8313,10 +8310,16 @@
       (f && !f.closest('[hidden]') ? f : $('.lib-page', libEl)).focus({ preventScroll: true });
     }, 0);
   }
+  function libBtnState() {
+    const b = $('#libraryBtn');
+    b.classList.toggle('on', LB.open);
+    b.setAttribute('aria-pressed', String(LB.open));
+  }
   function closeLibrary({ restoreFocus = true } = {}) {
     if (!LB.open) return;
     const had = libEl.contains(document.activeElement) || document.activeElement === document.body;
     LB.open = false;
+    libBtnState();
     LB.sel = null;
     LB.form = null;
     LB.frame = null;
@@ -8394,9 +8397,9 @@
     const film = LB.kind === 'movie' || LB.kind === 'series';
     const bareFilms = LB.kind === 'all' || film ? LLListUI.plain('film').length : 0;
     const bareGames = LB.kind === 'all' || LB.kind === 'game' ? LLListUI.plain('game').length : 0;
-    const lookUp = (n, kind, one, many) => (n ? `<button type="button" class="link-btn" data-lib-add="${kind}">Look up ${plural(n, one, many)} without details</button>` : '');
+    const lookUp = (n, kind, one, many) => (n ? `<button type="button" class="link-btn" data-lib-add="${kind}" title="Added by name only: find their pictures and years">Look up ${plural(n, one, many)}</button>` : '');
     const more = $('[data-lib-more]', libEl);
-    more.innerHTML = LB.kind === 'music' ? '' : `<button type="button" class="link-btn" data-lib-add="list">Add a list${LB.kind === 'all' ? '' : ` of ${LB.kind === 'movie' ? 'movies' : LB.kind === 'series' ? 'series' : 'games'}`}…</button>${lookUp(bareFilms, 'film', 'movie or series', 'movies and series')}${lookUp(bareGames, 'game', 'game', 'games')}`;
+    more.innerHTML = `${all.length ? '<button type="button" class="link-btn" data-lib-act="pick" title="Pick several, to delete them">Select</button>' : ''}${LB.kind === 'music' ? '' : `<button type="button" class="link-btn" data-lib-add="list">Add a list${LB.kind === 'all' ? '' : ` of ${LB.kind === 'movie' ? 'movies' : LB.kind === 'series' ? 'series' : 'games'}`}…</button>${lookUp(bareFilms, 'film', 'movie or series', 'movies and series')}${lookUp(bareGames, 'game', 'game', 'games')}`}`;
     // Nothing yet: the kinds, the find box and the order would do nothing, so they wait until there is something.
     $('.lib-kinds', libEl).hidden = !all.length;
     $('.lib-tools', libEl).hidden = !all.length;
@@ -8409,7 +8412,7 @@
     const shownItems = all.filter((it) => (LB.kind === 'all' || it.kind === LB.kind) && (!LB.q || it.find.includes(LB.q) || it.evs.some((e) => e.title.toLowerCase().includes(LB.q))));
     if (!shownItems.length) {
       const kindName = (LIB_KINDS.find(([k]) => k === LB.kind) || [])[1];
-      return bare(`<p class="lib-none">${LB.q ? `Nothing matches “${esc(LB.q)}”.` : `No ${esc(kindName.toLowerCase())} yet.`}</p>`);
+      return bare(`<p class="lib-none">${LB.q ? `Nothing matches “${esc(LB.q)}”.` : `No ${esc(kindName.toLowerCase())} yet.`}</p>${LB.q || (LB.kind === 'music' ? !songsOn() : !titlesOn()) ? '' : `<button type="button" class="btn outline" data-lib-new="${LB.kind === 'music' ? 'song' : LB.kind}">${ICON.plus}Add a ${LB.kind === 'music' ? 'song' : LB.kind}</button>`}`);
     }
     LB.shown = shownItems.map((it) => it.key);
     list.classList.toggle('no-stars', !all.some((it) => it.stars)); // nothing rated yet: the titles get that room
@@ -8492,7 +8495,7 @@
       const nUp = pics.length > 4 ? 3 : pics.length;
       const when = itemWhen(e, kind);
       return `<div class="lib-own" data-lib-own="${e.id}">
-          <p class="lib-date">${CAL_ICON}<span>${esc(again ? `Also ${when[0].toLowerCase()}${when.slice(1)}` : when)}</span>${again ? `<button type="button" class="link-btn" data-lib-do="edit" data-lib-edit="${e.id}">Edit</button>` : ''}</p>
+          <p class="lib-date">${CAL_ICON}${e.start ? '' : `<button type="button" class="link-btn lib-when" data-lib-do="when" data-lib-edit="${e.id}" aria-haspopup="menu">Put it on your timeline…</button>`}<span${e.start ? '' : ' hidden'}>${esc(again ? `Also ${when[0].toLowerCase()}${when.slice(1)}` : when)}</span>${again ? `<button type="button" class="link-btn" data-lib-do="edit" data-lib-edit="${e.id}">Edit</button>` : ''}</p>
           ${again ? starsMarkup(e.rating) : libText('story', story)}
           ${libText(`n:${e.id}`, String(e.notes || '').trim(), 'is-notes')}
           ${pics.length ? `<div class="lib-pics">${pics.slice(0, nUp).map((x, i) => itemPicBtn(x, i, 'peek-thumb')).join('')}${pics.length > nUp ? `<button type="button" class="peek-thumb peek-plus" data-pic="${nUp}" aria-label="See ${pics.length - nUp} more" title="See them">+${pics.length - nUp}</button>` : ''}</div>` : ''}
@@ -8528,7 +8531,8 @@
   // How the rows look as they are now (open, ticked), and the bar under the list while any is ticked.
   function libMarks() {
     const n = LB.pick.size;
-    libEl.classList.toggle('picking', n > 0);
+    const ticking = n > 0 || LB.picking; // after the first tick, or after Select
+    libEl.classList.toggle('picking', ticking);
     for (const li of $$('.lib-item', libEl)) {
       const row = $('.lib-row', li);
       const key = row.dataset.libItem;
@@ -8537,28 +8541,29 @@
       li.classList.toggle('on', lit || on);
       li.classList.toggle('picked', on);
       // A click opens or closes the row; while any is ticked, it ticks.
-      if (n) row.setAttribute('aria-pressed', String(on));
+      if (ticking) row.setAttribute('aria-pressed', String(on));
       else row.removeAttribute('aria-pressed');
-      row.title = n ? '' : `${$('b', row).textContent}\n${lit ? 'Click to close' : 'Click for its details'}. Drag it onto a memory to add it there.`;
+      row.title = ticking ? '' : `${$('b', row).textContent}\n${lit ? 'Click to close' : 'Click for its details'}. Drag it onto a memory to add it there.`;
       $('[data-lib-tick]', li).setAttribute('aria-checked', String(on));
     }
-    $('[data-lib-more]', libEl).hidden = n > 0 || LB.kind === 'music';
+    $('[data-lib-more]', libEl).hidden = ticking || !$('[data-lib-more]', libEl).innerHTML;
     const bar = $('[data-lib-bar]', libEl);
-    bar.hidden = !n;
+    bar.hidden = !ticking;
     const here = LB.shown.filter((k) => LB.pick.has(k)).length;
     const held = bar.contains(document.activeElement);
     // Ticked ones that a kind or the find box hides are still deleted, so the bar says so.
-    bar.innerHTML = !n ? '' : `<span class="pho-n" aria-live="polite">${fmtInt(n)} selected${here < n ? `<small>${fmtInt(n - here)} not shown</small>` : ''}</span>
-      <button type="button" class="btn danger-text" data-lib-act="del">Delete</button>
+    bar.innerHTML = !ticking ? '' : `<span class="pho-n" aria-live="polite">${n ? `${fmtInt(n)} selected` : 'Click the ones you want'}${here < n ? `<small>${fmtInt(n - here)} not shown</small>` : ''}</span>
+      ${n ? '<button type="button" class="btn danger-text" data-lib-act="del">Delete</button>' : ''}
       <span class="sp"></span>
       ${here < LB.shown.length ? '<button type="button" class="link-btn" data-lib-act="all">Select all</button>' : ''}
-      <button type="button" class="link-btn" data-lib-act="clear">Clear</button>`;
+      <button type="button" class="link-btn" data-lib-act="clear">${n ? 'Clear' : 'Cancel'}</button>`;
     // Its button is gone: the keyboard stays in the panel, or the next Delete would be the timeline's.
     if (held) ($('[data-lib-act="clear"]', bar) || $('.lib-page', libEl)).focus({ preventScroll: true });
   }
   // Ticks rows, or takes their ticks away. The open row closes first: while rows are ticked, a click ticks.
   function libPick(keys, on) {
     const shut = !!LB.sel;
+    if (on && keys.length && S.multi.size) setMulti([]); // one selection at a time
     if (shut) libSelect(null);
     for (const k of keys) {
       if (on) LB.pick.add(k);
@@ -8568,6 +8573,7 @@
     else libMarks();
   }
   function libUnpick() {
+    LB.picking = false;
     LB.anchor = null;
     libPick([...LB.pick], false);
   }
@@ -8577,6 +8583,7 @@
     LB.full.clear();
     if (open) { // never an open row beside ticked ones (Show me, after adding one): Delete would take those
       LB.pick.clear();
+      LB.picking = false;
       LB.anchor = null;
     }
     const it = libSelect(open ? key : null);
@@ -8591,7 +8598,7 @@
     const near = 44; // a row's height
     const up = r.top - (p.top + near);
     const by = up < 0 ? up : Math.min(Math.max(0, r.bottom + near - p.bottom), up);
-    if (Math.abs(by) > 1) page.scrollBy({ top: by, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    if (Math.abs(by) > 1) page.scrollBy({ top: by, behavior: glide() });
   }
   // Deletes every ticked movie, series, game and song: the ones on their own go, and a memory that holds
   // one stays, without it (asked first, since it changes that memory). One Undo step. `only`: the open row's Delete.
@@ -8642,8 +8649,10 @@
     LB.sel = key;
     const it = key ? libItems().find((x) => x.key === key) : null;
     if (!it) LB.sel = null;
-    if (it) S.filter = libFilter(it);
-    else if (S.filter && S.filter.type === 'lib') S.filter = LB.prevFilter;
+    if (it && it.evs.some((e) => e.start)) {
+      S.filter = libFilter(it);
+      dropSearch();
+    } else if (S.filter && S.filter.type === 'lib') S.filter = LB.prevFilter;
     renderFilterBar();
     renderLensBar();
     requestRender();
@@ -8653,6 +8662,8 @@
     if (e.target.closest('[data-lib-close]')) return closeLibrary();
     const la = e.target.closest('[data-lib-add]');
     if (la) return la.dataset.libAdd === 'list' ? LLListUI.open(LB.kind) : LLListUI.upgrade(la.dataset.libAdd);
+    const fresh = e.target.closest('[data-lib-new]');
+    if (fresh) return openItemForm(fresh.dataset.libNew, null, {}, null);
     const k = e.target.closest('[data-lib-kind]');
     if (k) {
       LB.kind = k.dataset.libKind;
@@ -8664,13 +8675,18 @@
       const a = act.dataset.libAct;
       if (a === 'del') return void libDelete();
       if (a === 'all') libPick(LB.shown, true);
-      else libUnpick();
+      else if (a === 'pick') {
+        LB.picking = true;
+        if (S.multi.size) setMulti([]); // one selection at a time
+        libPick([], true);
+        $('[data-lib-bar] [data-lib-act="all"]', libEl).focus({ preventScroll: true });
+      } else libUnpick();
       return;
     }
     const tick = e.target.closest('[data-lib-tick]');
     const row = tick ? $('.lib-row', tick.parentElement) : e.target.closest('[data-lib-item]');
     // As in Your photos: the tick, Ctrl + click, or any click while some are ticked. Shift + click: all from the last one.
-    if (row && (tick || e.ctrlKey || e.metaKey || LB.pick.size)) {
+    if (row && (tick || e.ctrlKey || e.metaKey || LB.pick.size || LB.picking)) {
       const key = row.dataset.libItem;
       const a = e.shiftKey ? LB.shown.indexOf(LB.anchor) : -1;
       const b = LB.shown.indexOf(key);
@@ -8698,6 +8714,7 @@
       }
       const ev = eventById(todo.dataset.libEdit);
       const key = LB.sel;
+      if (what === 'when') return libWhen(ev, key, todo);
       openItemForm(soloOf(ev).kind, ev, {}, null);
       LB.form = key; // closing it gives the keyboard back to this row (closePopover)
       return;
@@ -8705,6 +8722,32 @@
     const m = e.target.closest('[data-ev]');
     if (m) focusEvent(m.dataset.ev);
   });
+  // "Put it on your timeline…": today, the day it came out, or a date of your own. Nothing is saved until one is picked.
+  function libWhen(ev, key, btn) {
+    const one = soloOf(ev);
+    const day = one.kind === 'song' ? '' : LLTitles.releaseOf(one.rec);
+    const put = (start, released) => {
+      const now = eventById(ev.id);
+      if (!now) return;
+      now.start = start;
+      if (released) now.released = start;
+      const l = itemLayer(one.kind, true);
+      l.hidden = false;
+      now.layerId = l.id;
+      now.updatedAt = nowIso();
+      commit(`Put “${shortName(now.title)}” on the timeline`);
+      toast(`“${now.title}” is on your timeline, ${fmtD(start)}`, { label: 'Show me', fn: () => focusEvent(now.id, null, { card: false }) });
+    };
+    const r = btn.getBoundingClientRect();
+    openCtx([
+      { label: 'Today', fn: () => put(msToD(Date.now(), 'd'), false) },
+      { label: day ? `The day it came out, ${fmtD(day)}` : 'The day it came out', disabled: !day, fn: () => put(day, true) },
+      { label: 'Another date…', fn: () => {
+        openItemForm(one.kind, ev, { when: true }, null);
+        LB.form = key;
+      } },
+    ].filter((x) => one.kind !== 'song' || !x.disabled), { x: r.left, y: r.bottom + 6 });
+  }
   // Drag a row onto a memory on the timeline to add that movie, series, game or song to it (Ali, 15 Dec 2026).
   // Not onto a movie, series, song or game on its own (it holds just itself). One Undo step.
   const LIB_DRAG = 'text/x-allmylife-lib';
@@ -8899,6 +8942,10 @@
     const want = has ? { type: 'person', id: p.id } : p && S.filter && S.filter.type === 'person' ? null : S.filter;
     if (p && !(S.filter === want || (S.filter && want && S.filter.type === want.type && S.filter.id === want.id))) {
       S.filter = want;
+      if (want) {
+        dropSearch(); // one at a time
+        showLit();
+      }
       renderFilterBar();
       renderLensBar();
       requestRender();
@@ -8937,6 +8984,7 @@
       if (!PP.open) return;
       const el = (f && $(f, pplEl)) || $(PP.view === 'list' ? '[data-pp-q]' : PP.view === 'edit' ? '[name="pname"]' : '.pp-page', pplEl);
       if (el) el.focus({ preventScroll: true });
+      if (el && f && PP.view === 'edit') el.scrollIntoView({ block: 'center' }); // "+ Phone" and the like: its box is in view
     }, 0);
   }
   // After any change (an edit here or elsewhere, Undo): the view as it now is. The edit form is only
@@ -9057,7 +9105,8 @@
     if (p.how || p.met) items.push({ how: true, y: p.met ? parseD(p.met).y : null });
     for (const e of evs) items.push({ e, y: e.start ? new Date(extent(e).a).getUTCFullYear() : null });
     const head = `<h3 class="pp-story-h">Your story together${evs.length ? ` <small>· ${plural(evs.length, 'memory', 'memories')}</small>` : ''}</h3>`;
-    if (!items.length) return `${head}<p class="pp-none-yet">No memories together yet. Add ${esc(p.name)} to a memory’s <b>People</b> and it shows here.</p>`;
+    const add = `<button type="button" class="btn small outline pp-add-mem" data-pp-newmem>${ICON.plus}<span dir="auto">Add a memory with ${esc(shortName(p.name))}</span></button>`;
+    if (!items.length) return `${head}<p class="pp-none-yet">No memories together yet.</p>${add}`;
     let lastY;
     const li = items.map((it) => {
       const yr = it.y === lastY ? '' : it.y == null ? (it.how ? '' : 'No date') : String(it.y);
@@ -9069,10 +9118,10 @@
       const thumbs = ph.length
         ? `<div class="pp-photos">${ph.slice(0, 3).map((x) => `<button type="button" data-pp-ev="${e.id}" tabindex="-1" aria-hidden="true"><img src="${photoUrl(x.thumb)}" alt="" loading="lazy"></button>`).join('')}${ph.length > 3 ? `<span class="pp-more">+${ph.length - 3}</span>` : ''}</div>`
         : '';
-      return `<li class="pp-ev" data-pp-hover="${e.id}"><span class="pp-y">${yr}</span><i class="pp-dot" style="background:${evColor(e)}" aria-hidden="true"></i><div class="pp-ev-main"><button type="button" class="pp-ev-top" data-pp-ev="${e.id}" title="${e.start ? 'See it on your timeline' : 'Give it a date to put it on your timeline'}"><b dir="auto">${esc(e.title)}</b><small>${esc(e.start ? whenText(e).replace(' – now', ' – today') : 'Not placed yet')}</small></button>${thumbs}</div></li>`;
+      return `<li class="pp-ev" data-pp-hover="${e.id}"><span class="pp-y">${yr}</span><i class="pp-dot" style="background:${evColor(e)}" aria-hidden="true"></i><div class="pp-ev-main"><button type="button" class="pp-ev-top" data-pp-ev="${e.id}" title="${e.start ? 'See it on your timeline' : 'Give it a date to put it on your timeline'}"><b dir="auto">${esc(e.title)}</b><small>${esc(e.start ? whenText(e) : 'Not placed yet')}</small></button>${thumbs}</div></li>`;
     });
-    const none = evs.length ? '' : `<p class="pp-none-yet">No memories together yet. Add ${esc(p.name)} to a memory’s <b>People</b> and it shows here.</p>`;
-    return `${head}<ol class="pp-story">${li.join('')}</ol>${none}`;
+    const none = evs.length ? '' : '<p class="pp-none-yet">No memories together yet.</p>';
+    return `${head}${evs.length ? add : ''}<ol class="pp-story">${li.join('')}</ol>${none}${evs.length ? '' : add}`;
   }
 
   // ── Editing a profile: every field, saved as you type (one Undo step per visit).
@@ -9083,7 +9132,7 @@
     return `<div class="pp-bar"><button type="button" class="link-btn pp-back" data-pp-done>${PP_IC.back}Back to ${esc(shortName(p.name))}</button><span class="sp"></span><span class="autosave-note">Saves as you type</span>
         <button type="button" class="x" data-pp-close aria-label="Close People" title="Close (Esc)">×</button></div>
       <form class="ds-page pp-page pp-form" tabindex="-1" autocomplete="off" novalidate>
-        <h2 id="pplTitle" class="pp-form-h">Edit ${esc(shortName(p.name))}</h2>
+        <h2 id="pplTitle" class="pp-form-h" dir="auto">Edit ${esc(p.name)}</h2>
         <div class="field"><span>Profile picture</span><div class="pp-photo-edit" data-pp-photo="photo"></div></div>
         <div class="field"><span>Header photo</span><div class="pp-photo-edit" data-pp-photo="cover"></div><p class="hint pp-cover-hint">Optional, across the top of their profile. Without one, a soft blur of the profile picture is used.</p></div>
         <input type="file" accept="image/*" hidden data-pp-file>
@@ -9164,6 +9213,8 @@
       if (JSON.stringify(next) === JSON.stringify(p)) return;
       for (const k of Object.keys(p)) delete p[k];
       Object.assign(p, next);
+      $('.pp-form-h', form).textContent = `Edit ${p.name}`;
+      $('.pp-back', pplEl).lastChild.textContent = `Back to ${shortName(p.name)}`;
       save(p, `Edit ${p.name}`);
     }
     let timer = 0;
@@ -9271,6 +9322,56 @@
       toast(n ? `Deleted ${p.name} and took them off ${plural(n, 'memory', 'memories')}` : `Deleted ${p.name}`, { label: 'Undo', fn: undo });
     });
   }
+  // Their profile picture, from the profile itself: one of the photos of your memories together, or a file.
+  function pickPersonPic(id) {
+    const p = personById(id);
+    if (!p) return;
+    const pics = new Map(); // newest first, each photo once
+    for (const e of memoriesWith(id).slice().reverse()) for (const x of e.photos || []) if (!pics.has(x.file)) pics.set(x.file, x);
+    const list = [...pics.values()].slice(0, 120);
+    openModal(`<div class="pp-pick"><div class="snap-head"><h2>Profile picture of ${esc(shortName(p.name))}</h2><span class="sp"></span><button type="button" class="x" data-close aria-label="Close">×</button></div>
+      ${list.length ? `<p class="pho-pick-note">From your memories together</p><div class="pp-pick-grid">${list.map((x, i) => `<button type="button" data-pp-use="${i}" aria-label="Use photo ${i + 1}" title="Use this photo"><img src="${photoUrl(x.thumb)}" alt="" loading="lazy"></button>`).join('')}</div>` : '<p class="pho-pick-note">Choose a photo of them from your computer. Photos of the memories you add them to will show here too.</p>'}
+      <p class="form-err" data-pp-pickerr role="alert" hidden></p>
+      <div class="modal-actions">${p.photo ? '<button type="button" class="btn ghost" data-pp-nopic>Remove the picture</button>' : ''}<span class="sp"></span><button type="button" class="btn${list.length ? '' : ' primary'}" data-pp-file-btn>Choose a file…</button></div>
+      <input type="file" accept="image/*" hidden></div>`);
+    const card = $('.pp-pick', modalCard);
+    const file = $('input', card);
+    const put = (ph, label) => {
+      const now = personById(id);
+      if (!now) return;
+      if (ph) now.photo = { id: ph.id, file: ph.file, thumb: ph.thumb, w: ph.w, h: ph.h };
+      else delete now.photo;
+      closeModal();
+      commit(`${label} ${now.name}’s profile picture`);
+    };
+    const word = p.photo ? 'Change' : 'Add';
+    card.addEventListener('click', (e) => {
+      const use = e.target.closest('[data-pp-use]');
+      if (use) return put(list[Number(use.dataset.ppUse)], word);
+      if (e.target.closest('[data-pp-nopic]')) return put(null, 'Remove');
+      if (e.target.closest('[data-pp-file-btn]')) file.click();
+    });
+    file.addEventListener('change', async () => {
+      const f = file.files && file.files[0];
+      file.value = '';
+      if (!f) return;
+      const btn = $('[data-pp-file-btn]', card);
+      btn.disabled = true;
+      btn.textContent = 'Adding…';
+      try {
+        const ph = await uploadPhoto(f);
+        if (card.isConnected) put(ph, word); // closed meanwhile: nothing changes
+      } catch (er) {
+        btn.disabled = false;
+        btn.textContent = 'Choose a file…';
+        const el = $('[data-pp-pickerr]', card);
+        el.textContent = `That photo couldn’t be added: ${er.message}.`;
+        el.hidden = false;
+      }
+    });
+    const first = $('[data-pp-use], [data-pp-file-btn]', card);
+    setTimeout(() => first.focus(), 0);
+  }
   function deletePerson(p) {
     S.data.people = S.data.people.filter((x) => x.id !== p.id);
     for (const ev of S.data.events) {
@@ -9298,6 +9399,8 @@
       return showPeople('profile', PP.id, { focus: '[data-pp-edit]' });
     }
     if (t.closest('[data-pp-edit]')) return showPeople('edit', PP.id);
+    if (t.closest('[data-pp-newmem]')) return openEventForm(null, { people: [PP.id] }, null);
+    if (t.closest('.pp-spot')) return pickPersonPic(PP.id);
     const rv = t.closest('[data-pp-reveal]');
     if (rv) {
       const k = rv.dataset.ppReveal;
@@ -9865,20 +9968,28 @@
     const bar = $('[data-pho-bar]', phoEl);
     if (!bar) return;
     phoEl.classList.toggle('picking', PH.sel.size > 0);
+    const held = bar.contains(document.activeElement) ? document.activeElement.dataset.phoAct || 'clear' : '';
     if (!PH.sel.size) {
       bar.hidden = true;
       bar.innerHTML = '';
+      // Its button is gone: the keyboard stays in the panel, or the next Delete would be the timeline's.
+      if (held) $('[data-pho-list]', phoEl).focus({ preventScroll: true });
       return;
     }
     bar.hidden = false;
-    bar.innerHTML = `<span class="pho-n" aria-live="polite">${fmtInt(PH.sel.size)} selected</span>
+    // Picked ones that a filter or the find box hides still count, so the bar says so.
+    const here = PH.shown.filter((it) => PH.sel.has(it.key)).length;
+    bar.innerHTML = `<span class="pho-n" aria-live="polite">${fmtInt(PH.sel.size)} selected${here < PH.sel.size ? `<small>${fmtInt(PH.sel.size - here)} not shown</small>` : ''}</span>
       <button type="button" class="btn primary" data-pho-act="new">Make a memory</button>
       <button type="button" class="btn" data-pho-act="add">Add to a memory</button>
       <button type="button" class="btn icon" data-pho-act="more" aria-haspopup="menu" aria-label="More for the selected photos" title="More"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="4.5" cy="10" r="1.3" class="fill"/><circle cx="10" cy="10" r="1.3" class="fill"/><circle cx="15.5" cy="10" r="1.3" class="fill"/></svg></button>
       <span class="sp"></span>
+      ${here < PH.shown.length ? '<button type="button" class="link-btn" data-pho-act="all">Select all</button>' : ''}
       <button type="button" class="link-btn" data-pho-act="clear">Clear</button>`;
+    if (held) ($(`[data-pho-act="${held}"]`, bar) || $('[data-pho-act="clear"]', bar)).focus({ preventScroll: true });
   }
   function phoPick(key, on) {
+    if (on && S.multi.size) setMulti([]); // one selection at a time
     if (on) PH.sel.add(key);
     else PH.sel.delete(key);
     const tile = $(`[data-pho="${CSS.escape(key)}"]`, phoEl);
@@ -10088,6 +10199,10 @@
   function phoAct(act, btn) {
     const picked = phoPicked();
     if (act === 'clear') return phoUnpick();
+    if (act === 'all') {
+      for (const it of PH.shown) phoPick(it.key, true);
+      return phoBar();
+    }
     if (!picked.length) return;
     if (act === 'new') return phoNewMemory(picked);
     if (act === 'add') return phoAddTo(picked);
@@ -10397,7 +10512,7 @@
   // the day sheet; one that no longer can (made a period, say) shows its pictures and words here.
   function cardMedia(ev, cov) {
     const videos = ev.videos || [];
-    const players = videos.map((v) => `<video data-video="${esc(v.id)}" controls preload="none" playsinline${v.poster ? ` poster="${photoUrl(v.poster)}"` : ''} src="${photoUrl(v.file)}"${v.cap ? ` title="${esc(v.cap)}"` : ''}></video>`).join('');
+    const players = videos.length ? `<div class="card-photos">${videos.map((v) => `<button type="button" class="peek-vid" data-peek-video="${esc(v.id)}" aria-label="Play the video${clipLength(v.dur) ? `, ${clipLength(v.dur)}` : ''}" title="${v.cap ? esc(v.cap) : 'Play it'}">${v.poster ? `<img src="${photoUrl(v.poster)}" alt="">` : ''}<span class="peek-play" aria-hidden="true">${DS_IC.play}</span></button>`).join('')}</div>` : '';
     const poster = (videos.find((v) => v.poster) || {}).poster || '';
     return { others: ev.photos.filter((p) => !cov || p.id !== cov.id), tail: players, poster };
   }
@@ -10944,6 +11059,13 @@
     let l = S.data.layers.find((x) => x.holds === kind);
     if (l || !make) return l || null;
     const k = ITEM_KINDS[kind];
+    // A layer of your own with that name (Movies, Series, Games, Music) becomes theirs: never two called the same.
+    const taken = new Set(S.data.events.filter((e) => e.source).map((e) => e.layerId));
+    l = S.data.layers.find((x) => !x.holds && !isCountryLayer(x) && !taken.has(x.id) && x.name.trim().toLowerCase() === k.layer.toLowerCase());
+    if (l) {
+      l.holds = kind;
+      return l;
+    }
     l = { id: uid(), name: k.layer, icon: '', glyph: k.glyph, color: k.color, kind: 'moment', places: '', size: SIZE_DEFAULT, hidden: false, folded: false, locked: false, holds: kind };
     S.data.layers.push(l);
     return l;
@@ -10981,7 +11103,8 @@
     const show = (v) => { fg.style.width = `${(v || 0) * 20}%`; };
     const valueAt = (x) => {
       const r = el.getBoundingClientRect();
-      return clamp(Math.ceil(((x - r.left) / r.width) * 10) / 2, 0.5, 5);
+      const at = ((x - r.left) / r.width) * 5;
+      return clamp(Math.floor(at) + (at % 1 < 0.3 ? 0.5 : 1), 0.5, 5);
     };
     const set = (v) => {
       const ev = eventById(id);
@@ -11018,6 +11141,7 @@
       const off = k === 'song' ? !songsOn() : !titlesOn();
       items.push({ label: v.name, icon: v.glyph, disabled: off, fn: () => openItemForm(k, null, {}, null) });
     }
+    if (titlesOn()) items.push({ sep: true }, { label: 'A list of movies, series or games…', d: 'M9 6.5h11M9 12h11M9 17.5h11M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01', fn: () => LLListUI.open() });
     openCtx(items, { x: r.left, y: r.bottom + 6 });
   }
 
@@ -11192,7 +11316,7 @@
     const host = $('[data-media]', form);
     const relBtn = $('[data-release]', form);
     let dateTurn = 0; // goes up each time the date is changed: a slow answer about the release never replaces a newer choice
-    for (const t of ['input', 'change']) form.addEventListener(t, (e) => { if (/^s[ymd]$/.test(e.target.name)) dateTurn++; });
+    for (const t of ['input', 'change']) form.addEventListener(t, (e) => { if (/^([se][ymd]|ongoing)$/.test(e.target.name)) dateTurn++; });
     // Who knows the day: RAWG for a game, TMDB for a movie (its first release) or series (its very first episode).
     const [relSrc, relName] = kind === 'game' ? ['rawg', 'RAWG'] : ['tmdb', 'TMDB'];
     // Today or Add date on the very day it came out: that is when you watched it, not when it was released.
@@ -11302,6 +11426,11 @@
       setKind('moment');
       field('sy').focus();
     });
+    if (preset.when && !dated) { // "Another date…" in Your library: the boxes, empty, with nothing saved yet
+      dated = true;
+      setKind('moment');
+      setTimeout(() => field('sy').focus(), 0);
+    }
     $('[data-clear-date]', form).addEventListener('click', () => {
       dateTurn++;
       ['sy', 'sm', 'sd', 'ey', 'em', 'ed'].forEach((n) => (field(n).value = ''));
@@ -11379,7 +11508,7 @@
     return ev.start ? `${itemVerb(ev, kind)} ${whenText(ev)}${age ? ` · ${age[0].toUpperCase()}${age.slice(1)}` : ''}` : 'Not placed in time yet';
   }
   // Your photos and videos of it, as the viewer takes them.
-  const itemPics = (ev) => [...(ev.photos || []).map((p) => ({ file: p.file, thumb: p.thumb, ev })), ...(ev.videos || []).map((v) => ({ file: v.file, thumb: v.poster, video: true, poster: v.poster, dur: v.dur, ev }))];
+  const itemPics = (ev) => [...(ev.photos || []).map((p) => ({ id: p.id, file: p.file, thumb: p.thumb, ev })), ...(ev.videos || []).map((v) => ({ id: v.id, file: v.file, thumb: v.poster, video: true, poster: v.poster, dur: v.dur, ev }))];
   const itemPicBtn = (x, i, cls) => `<button type="button" class="${cls}${x.video ? ' peek-vid' : ''}" data-pic="${i}" aria-label="${x.video ? `Play the video${clipLength(x.dur) ? `, ${clipLength(x.dur)}` : ''}` : `See photo ${i + 1} large`}" title="${x.video ? 'Play it' : 'See it large'}">${x.thumb ? `<img src="${photoUrl(x.thumb)}" alt="">` : ''}${x.video ? `<span class="peek-play" aria-hidden="true">${DS_IC.play}</span>` : ''}</button>`;
   // A movie or series saved before synopses were (in a memory, say): TMDB's details are asked for once, then `then`.
   function askItemDetails(it, then) {
@@ -11451,7 +11580,7 @@
           </div>
         </div>
         <button type="button" class="card-more" data-card-more hidden aria-label="Show the details" title="The synopsis and more"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5.5 8 4.5 4.5L14.5 8"/></svg></button></div>
-        <div class="card-body">${syn ? `<p class="notes" dir="auto" data-full-syn>${esc(syn)}</p>` : ''}${ev.notes && !notesUp ? `<p class="notes" dir="auto">${esc(ev.notes)}</p>` : ''}${pics.length > nUp ? `<div class="card-photos">${pics.map((x, i) => itemPicBtn(x, i, '')).join('')}</div>` : ''}</div>
+        <div class="card-body">${ev.notes && !notesUp ? `<p class="notes" dir="auto">${esc(ev.notes)}</p>` : ''}${pics.length > nUp ? `<div class="card-photos">${pics.map((x, i) => itemPicBtn(x, i, '')).join('')}</div>` : ''}</div>
       </div>
       <div class="card-actions">
         <button type="button" class="btn ghost danger" data-del title="Delete (Del key)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6h12M8 6V4.5h4V6M5.5 6l.8 10a1.5 1.5 0 0 0 1.5 1.4h4.4a1.5 1.5 0 0 0 1.5-1.4l.8-10M8.5 9v5M11.5 9v5"/></svg>Delete</button>
@@ -11462,6 +11591,7 @@
       <input type="file" accept="image/*,video/mp4,video/webm,.mp4,.m4v,.webm" multiple hidden data-pics-file>
     </div>`;
     openPopover(html, anchor, 'pop-card pop-dark pop-item-card');
+    $('[data-edit]', pop).focus({ preventScroll: true });
     S.sel = ev.id;
     requestRender();
     $('[data-close]', pop).addEventListener('click', closePopover);
@@ -11522,7 +11652,7 @@
     // The synopsis fills the space under the title, beside the poster and below it, down to the card's
     // foot; cut short, it ends with "More ›" and is in full below (the ⌄ arrow).
     const synEl = $('.item-syn', pop);
-    const fullSyn = $('[data-full-syn]', pop);
+    let whole = false; // "More" was clicked: all of it, where it stands
     const hasBody = () => [...body.children].some((c) => !c.hidden);
     // At most 3 lines of synopsis (or notes), 2 above your photos, fewer when a small window leaves less
     // room; cut short, it ends with "More ›" and is in full below. With photos, "More ›" ends their row.
@@ -11536,6 +11666,10 @@
           synEl.classList.toggle('cut', !!n);
         };
         clampTo(0);
+        if (whole) {
+          more.hidden = !hasBody();
+          return;
+        }
         const lh = parseFloat(getComputedStyle(synEl).lineHeight) || 20;
         const total = Math.round(synEl.scrollHeight / lh);
         let lines = Math.min(maxLines, total);
@@ -11549,13 +11683,23 @@
           synMore.hidden = false;
           clampTo(lines);
         }
-        fullSyn.hidden = !cut;
       }
       // One way down to the rest: "More ›" when the text is cut, else the arrow when there are notes below.
-      if (pics.length) synMore.hidden = !hasBody();
+      if (pics.length) synMore.hidden = !cut && !hasBody();
       more.hidden = cut || !!pics.length || !hasBody();
     };
-    if (synMore) synMore.addEventListener('click', toDetails);
+    if (synMore) {
+      synMore.addEventListener('click', () => {
+        if (!synEl || (!whole && !synEl.classList.contains('cut'))) return toDetails();
+        whole = !whole;
+        synMore.firstChild.textContent = whole ? 'Less' : 'More';
+        synMore.setAttribute('aria-expanded', String(whole));
+        synMore.classList.toggle('up', whole);
+        if (!whole) stage.scrollTop = 0;
+        fitSyn();
+      });
+    }
+    markScrolled(stage);
     fitSyn();
     const ro = new ResizeObserver(() => (stage.isConnected ? fitSyn() : ro.disconnect()));
     ro.observe(stage);
@@ -11565,6 +11709,8 @@
     askItemDetails(it, () => { if (card.isConnected && t.synopsis && !had) openItemCard(ev, S.popAnchor); });
     return true;
   }
+  // A card scrolled down: its text fades out under the top edge, clear of the ×.
+  const markScrolled = (stage) => stage.addEventListener('scroll', () => stage.parentElement.classList.toggle('scrolled', stage.scrollTop > 8), { passive: true });
   const isSongRec = (it) => it.kind === 'song';
 
   function fitPeek(peekEl, body, nOthers, showArrow) {
@@ -11741,6 +11887,7 @@
       <input type="file" accept="image/*" hidden data-cover-file>
     </div>`;
     openPopover(html, anchor, 'pop-card pop-dark');
+    $('[data-edit]', pop).focus({ preventScroll: true });
     S.sel = id;
     requestRender();
     const again = (extra) => openEventCard(id, S.popAnchor, extra);
@@ -11770,6 +11917,7 @@
       more.addEventListener('click', toDetails);
       stage.addEventListener('scroll', () => more.classList.toggle('gone', stage.scrollTop > 20), { passive: true });
     }
+    markScrolled(stage);
     // The ⌄ button shows only on a card without a peek (its "More ›" link does the same job).
     const showArrow = (on) => { more.hidden = !on || !body.children.length; };
     const peekEl = $('[data-peek]', pop);
@@ -11780,13 +11928,10 @@
       const ro = new ResizeObserver(() => (peekEl.isConnected ? fit() : ro.disconnect()));
       ro.observe(stage);
     } else showArrow(true);
-    // A video's still in the peek: scroll down to its player and start it.
+    // A video's still plays it in the viewer, with the memory's other pictures beside it.
     $$('[data-peek-video]', pop).forEach((b) => b.addEventListener('click', () => {
-      const v = $$('.card-body > video', pop).find((x) => x.dataset.video === b.dataset.peekVideo);
-      if (!v) return;
-      v.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      v.play().catch(() => {});
-      v.focus();
+      const all = itemPics(ev);
+      openLightboxList(all, Math.max(0, all.findIndex((x) => x.id === b.dataset.peekVideo)));
     }));
     const unlockBtn = $('[data-unlock]', pop);
     if (unlockBtn) {
@@ -11876,6 +12021,10 @@
 
   function setMulti(ids) {
     S.multi = new Set(ids);
+    if (S.multi.size) { // one selection at a time: what was ticked in a panel lets go
+      if (PH.sel.size) phoUnpick();
+      if (LB.pick.size) libUnpick();
+    }
     renderSelBar();
     requestRender();
   }
@@ -12017,6 +12166,7 @@
   function setFilter(f) {
     const same = S.filter && f && S.filter.type === f.type && S.filter.id === f.id && JSON.stringify(S.filter.within || null) === JSON.stringify(f.within || null);
     S.filter = same ? null : f;
+    if (S.filter) dropSearch(); // one at a time: the new highlight replaces an old search
     // With On this day open, the highlight you pick replaces the one from before it opened, and
     // turning yours off gives back the day's.
     if (O.open) {
@@ -12033,6 +12183,17 @@
     renderLensBar();
     renderFilterBar();
     requestRender();
+    showLit();
+  }
+  // A person, place, tag or color code was lit up: when none of its memories is in view, the timeline goes to them.
+  function showLit() {
+    const f = S.filter;
+    if (!f || f.type === 'otd' || f.type === 'lib') return;
+    requestAnimationFrame(() => {
+      if (S.filter !== f) return;
+      render();
+      if (!matchSpots().some(seenSpot)) fitFiltered();
+    });
   }
   const filterBar = $('#filterBar');
   function renderFilterBar() {
@@ -12075,13 +12236,15 @@
         return;
       }
       const hits = S.data.events.filter((ev) => !isDimmed(ev));
-      const n = hits.length;
+      const nLib = hits.filter(libOnly).length; // in Your library only: nothing of them shows on the timeline
+      const n = hits.length - nLib;
+      const found = n ? `${plural(n, 'memory matches', 'memories match')} · the rest are faded${nLib ? ` · ${fmtInt(nLib)} more in Your library` : ''}` : nLib ? `${nLib === 1 ? 'Found' : `${fmtInt(nLib)} found`} in Your library, not on the timeline` : 'No memories match · everything is faded';
       const placed = hits.some((ev) => ev.start); // Show them all can only fit memories that have a date
-      filterBar.innerHTML = `<span class="fb-who fb-query" title="${esc(q)}">Search: ${esc(q)}</span><span class="fb-sub">${n ? `${plural(n, 'memory matches', 'memories match')} · the rest are faded` : 'No memories match · everything is faded'}</span><span class="sp"></span>${placed ? '<button type="button" class="btn small" data-fb="fit">Show them all</button>' : ''}<button type="button" class="x" data-fb="clear" title="Clear search (Esc)" aria-label="Clear search">×</button>`;
+      filterBar.innerHTML = `<span class="fb-who fb-query" title="${esc(q)}">Search: ${esc(q)}</span><span class="fb-sub">${found}</span><span data-fb-more></span><span class="sp"></span>${placed ? '<button type="button" class="btn small" data-fb="fit">Show them all</button>' : ''}<button type="button" class="x" data-fb="clear" title="Clear search (Esc)" aria-label="Clear search">×</button>`;
       filterBar.hidden = false;
       return;
     }
-    filterBar.innerHTML = `${html}<span class="sp"></span>${typeof playLife === 'function' ? '<button type="button" class="btn small" data-fb="play">▶ Play these</button>' : ''}<button type="button" class="btn small" data-fb="fit">Show them all</button><button type="button" class="x" data-fb="clear" title="Show everything (Esc)" aria-label="Show everything">×</button>`;
+    filterBar.innerHTML = `${html}<span data-fb-more></span><span class="sp"></span>${typeof playLife === 'function' ? '<button type="button" class="btn small" data-fb="play">▶ Play these</button>' : ''}<button type="button" class="btn small" data-fb="fit">Show them all</button><button type="button" class="x" data-fb="clear" title="Show everything (Esc)" aria-label="Show everything">×</button>`;
     filterBar.hidden = false;
   }
   filterBar.addEventListener('click', (e) => {
@@ -12090,16 +12253,56 @@
     if (b.dataset.fb === 'clear') S.filter && S.filter.type !== 'otd' && S.filter.type !== 'lib' ? setFilter(null) : clearSearch();
     else if (b.dataset.fb === 'play') playLife({ filter: S.filter });
     else if (b.dataset.fb === 'fit') fitFiltered();
+    else if (b.dataset.fb === 'next') showMatch(true);
   });
   // Show them all: a filter fits to its memories; a search alone fits to the ones it leaves unfaded.
-  function fitFiltered() {
+  async function fitFiltered() {
     const evs = S.data.events.filter((ev) => ev.start && (S.filter && S.filter.type !== 'otd' && S.filter.type !== 'lib' ? filterHit(ev) : !isDimmed(ev)));
     if (!evs.length) return;
     const a = Math.min(...evs.map((ev) => extent(ev).a));
     const z = Math.max(...evs.map((ev) => extent(ev).b));
     const pad = (z - a) * 0.08 + 60 * DAY;
-    animateTo({ start: a - pad, end: z + pad });
+    if (await animateTo({ start: a - pad, end: z + pad })) showMatch();
   }
+  // Where the lit-up memories are in the layers: top and bottom of each one's row, from the top down.
+  function matchSpots() {
+    const f = S.filter && S.filter.type !== 'otd' && S.filter.type !== 'lib';
+    if (!S.layout || (!f && !S.search.trim())) return [];
+    const spots = [];
+    for (const ln of S.layout.lanes) {
+      if (ln.dl || !ln.items) { // a layer of days: all of it counts as one place
+        if (ln.layer && S.data.events.some((e) => e.layerId === ln.layer.id && e.start && extent(e).b > S.view.start && extent(e).a < S.view.end && !isDimmed(e))) spots.push({ a: ln.y, b: ln.y + Math.min(ln.h, 40) });
+        continue;
+      }
+      const from = (it) => (it.period ? it.x0 : it.x);
+      const to = (it) => (it.period ? it.x1 : it.x);
+      const rows = new Set(ln.items.filter((it) => !it.ghost && to(it) > S.layout.g && from(it) < S.layout.width && !isDimmed(it.ev)).map((it) => it.row || 0));
+      for (const r of rows) spots.push(ln.folded ? { a: ln.y, b: ln.y + ln.h } : { a: ln.y + LANE_PAD + r * ln.stride, b: ln.y + LANE_PAD + r * ln.stride + ln.M.rowH });
+    }
+    return spots.sort((x, y) => x.a - y.a);
+  }
+  const seenSpot = (s) => s.a >= lanesWrap.scrollTop - 2 && s.b <= lanesWrap.scrollTop + lanesWrap.clientHeight + 2;
+  // At least one of them is in view: else the layers scroll to the first (next: to the next one below, then round to the top).
+  function showMatch(next = false) {
+    render();
+    const spots = matchSpots();
+    if (!spots.length || (!next && spots.some(seenSpot))) return drawFurther();
+    const to = (next && spots.find((s) => s.b > lanesWrap.scrollTop + lanesWrap.clientHeight + 2)) || spots[0];
+    lanesWrap.scrollTop = Math.max(0, to.a - lanesWrap.clientHeight / 4);
+    drawFurther();
+  }
+  // "More further down" in the bar, while lit-up memories are out of sight.
+  function drawFurther() {
+    const el = $('[data-fb-more]', filterBar);
+    if (!el || filterBar.hidden) return;
+    const spots = matchSpots();
+    const end = lanesWrap.scrollTop + lanesWrap.clientHeight + 2;
+    const down = spots.filter((s) => s.b > end).length;
+    const up = !down && spots.some((s) => s.a < lanesWrap.scrollTop - 2);
+    const html = down ? '<button type="button" class="link-btn" data-fb="next">More further down ↓</button>' : up ? '<button type="button" class="link-btn" data-fb="next">More further up ↑</button>' : '';
+    if (el.dataset.html !== html) (el.innerHTML = html), (el.dataset.html = html);
+  }
+  lanesWrap.addEventListener('scroll', () => requestAnimationFrame(drawFurther), { passive: true });
 
   function duplicateMany(evs, anchor) {
     if (!evs.length) return;
@@ -12146,7 +12349,8 @@
       if (it.sub) {
         return `<div class="ctx-sub"><button type="button" role="menuitem" data-ci="${i}" aria-haspopup="menu">${dot}<span>${esc(it.label)}</span><b>›</b></button><div class="ctx-menu inner" role="menu">${it.sub.map(row).join('')}</div></div>`;
       }
-      const ico = it.icon && GLYPHS[it.icon] ? `<svg class="ctx-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="${GLYPHS[it.icon].d}"/></svg>` : '';
+      const icoD = it.d || (it.icon && GLYPHS[it.icon] && GLYPHS[it.icon].d);
+      const ico = icoD ? `<svg class="ctx-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="${icoD}"/></svg>` : '';
       return `<button type="button" role="menuitem" data-ci="${i}" class="${it.danger ? 'danger' : ''}"${it.disabled ? ' disabled' : ''}>${dot}${ico}<span>${esc(it.label)}</span>${it.key ? `<kbd>${esc(it.key)}</kbd>` : ''}</button>`;
     };
     ctxEl.innerHTML = items.map(row).join('');
@@ -14306,7 +14510,7 @@
   }
 
   // What leaves the computer: shown in Settings (Your files) and About.
-  const SONG_PRIVACY = 'When you search for a song, only the words you type go to Apple’s song search, and a song’s name, artist and length go to MusicBrainz to find its ISRC. When you search for a movie, series or game, only the words you type go to TMDB or RAWG, with your own key.';
+  const SONG_PRIVACY = 'When you search for a song, only the words you type go to Apple’s song search, and a song’s name, artist and length go to MusicBrainz to find the exact recording. When you search for a movie, series or game, only the words you type go to TMDB or RAWG, with your own key.';
   function storageNote() {
     return Store.mode === 'server'
       ? `Everything is saved on this computer as you go, and AllMyLife keeps a backup for each of the last 30 days. Your memories are never sent anywhere. ${SONG_PRIVACY}`
@@ -14484,7 +14688,7 @@
       return `<div class="set-card bad" role="alert">${SET_ICON.warn}<div><p class="set-card-t">${title}</p><p>${what}</p><p class="set-note">${lastGood}Your memories on this computer are safe.</p>${acts('Try again', true)}</div></div>`;
     }
     const card = (body) => `<div class="set-card">${SET_ICON.disk}<div><p class="set-card-t">Backup</p>${body}</div></div>`;
-    if (!last) return card(`<p>No backup yet</p><p class="set-note">Save one to another drive, so your memories are safe if this computer breaks.</p>${acts('Back up now')}`);
+    if (!last) return card(`<p>No backup of your own yet</p><p class="set-note">AllMyLife keeps a copy for each of the last 30 days on this computer. Save one to another drive too, so your memories are safe if this computer breaks.</p>${acts('Back up now')}`);
     let where = '';
     if (last.folder) {
       where = `<p class="set-note"><span title="${esc(last.folder)}">In ${esc(shortPath(last.folder, 46))}</span> · <button type="button" class="link-btn small" data-backup-show>Show</button></p>`;
@@ -14495,7 +14699,7 @@
   // For the "Saved" chip's tooltip and its click message.
   function backupStatusText() {
     const last = lastBackup();
-    return last ? `Last backup: ${stampText(last.at)}` : 'No backup yet';
+    return last ? `Last backup: ${stampText(last.at)}` : 'No backup of your own yet';
   }
   function refreshBackupRow() {
     const row = $('[data-backup-row]', modalCard);
@@ -14670,7 +14874,7 @@
               <div class="set-preview" data-preview></div>
             </div>
             <div class="set-sub"><h4>Appearance</h4><div class="seg" data-theme-seg>${['auto', 'light', 'dark']
-              .map((v) => `<button type="button" data-v="${v}" class="${(st.theme || 'auto') === v ? 'on' : ''}">${v === 'auto' ? 'Match system' : v === 'light' ? 'Light' : 'Dark'}</button>`)
+              .map((v) => `<button type="button" data-v="${v}" class="${(st.theme || 'auto') === v ? 'on' : ''}" aria-pressed="${(st.theme || 'auto') === v}">${v === 'auto' ? 'Match system' : v === 'light' ? 'Light' : 'Dark'}</button>`)
               .join('')}</div></div>
             ${server || S.data.events.some((ev) => ev.source) ? `<div class="set-sub"><h4 id="setSocialH">Social media layers</h4><div class="seg" role="radiogroup" aria-labelledby="setSocialH" data-social-seg>${SOCIAL_MODES
               .map(([v, t]) => `<button type="button" role="radio" data-v="${v}" class="${socialMode() === v ? 'on' : ''}" aria-checked="${socialMode() === v}" tabindex="${socialMode() === v ? 0 : -1}">${t}</button>`)
@@ -14805,26 +15009,29 @@
       const ey = yearOrNull(rawEnd);
       let yearErr = '';
       if ((rawStart && !sy) || (rawEnd && !ey)) yearErr = 'Type a year from 1800 to 2200. Not saved yet.';
+      else if (sy && sy > new Date().getFullYear()) yearErr = `The timeline can’t start after ${new Date().getFullYear()}, this year. Not saved yet.`;
       else if (sy && ey && ey < sy) yearErr = 'The timeline can’t end before it starts. Not saved yet.';
       showErr('years', yearErr);
-      field('startYear').classList.toggle('bad', !!(rawStart && (!sy || yearErr && ey && ey < sy)));
+      field('startYear').classList.toggle('bad', !!(rawStart && (!sy || sy > new Date().getFullYear() || yearErr && ey && ey < sy)));
       field('endYear').classList.toggle('bad', !!(rawEnd && (!ey || yearErr && sy && ey < sy)));
       settingsInvalid = !!(b.err || yearErr);
       paintSettingsStatus();
       drawPreview();
-      if (settingsInvalid) return false;
+      // A birthday or years that aren't right stay as they were; everything else is saved.
       const name = field('name').value.trim();
-      if (name === st.name && b.s === st.birth && theme === st.theme && sy === st.startYear && ey === st.endYear) return true;
+      const birth = b.err ? st.birth : b.s;
+      const [from, to] = yearErr ? [st.startYear, st.endYear] : [sy, ey];
+      if (name === st.name && birth === st.birth && theme === st.theme && from === st.startYear && to === st.endYear) return !settingsInvalid;
       const oldBirth = st.birth;
-      const limitsChanged = sy !== st.startYear || ey !== st.endYear;
+      const limitsChanged = from !== st.startYear || to !== st.endYear;
       const themeChanged = theme !== st.theme;
-      Object.assign(st, { name, birth: b.s, theme, startYear: sy, endYear: ey });
-      if (b.s !== oldBirth) syncBornEvent(oldBirth);
+      Object.assign(st, { name, birth, theme, startYear: from, endYear: to });
+      if (birth !== oldBirth) syncBornEvent(oldBirth);
       if (themeChanged) applyTheme();
       commit('Change settings', histGroup);
       settingsSaved();
       if (limitsChanged) fitLife();
-      return true;
+      return !settingsInvalid;
     }
     form.addEventListener('input', (e) => {
       clearTimeout(timer);
@@ -14843,7 +15050,7 @@
     $$('[data-theme-seg] [data-v]', form).forEach((btn) =>
       btn.addEventListener('click', () => {
         theme = btn.dataset.v;
-        $$('[data-theme-seg] button', form).forEach((x) => x.classList.toggle('on', x === btn));
+        $$('[data-theme-seg] button', form).forEach((x) => (x.classList.toggle('on', x === btn), x.setAttribute('aria-pressed', String(x === btn))));
         apply();
       })
     );
@@ -14910,7 +15117,11 @@
     const needs = setFlags();
     showPane(focus || (needs.safe ? 'safe' : needs.app ? 'app' : setLastPane) || 'you');
 
-    modalOnClose = () => apply();
+    modalOnClose = () => {
+      if (apply()) return;
+      const bad = $$('[data-err]', form).filter((p) => !p.hidden).map((p) => (p.dataset.err === 'birth' ? 'birthday' : 'years shown'));
+      toast(`Your ${bad.join(' and ')} stayed as ${bad.length === 1 && bad[0] === 'birthday' ? 'it was' : 'they were'}: what you typed wasn’t valid. Everything else is saved.`);
+    };
     form.addEventListener('click', async (e) => {
       if (e.target.closest('[data-backup]')) {
         apply();
@@ -14972,7 +15183,7 @@
       openModal(
         `<h2>Start over with an empty timeline?</h2>
         <p class="erase-warn"><b>Everything on your timeline will be deleted:</b> ${n ? `all ${plural(n, 'memory', 'memories')}` : 'your layers'}${extra}, and your layers and color codes go back to the starting set. Only your name, birthday and timeline years are kept.${LLListUI.state().list ? ' The list you haven’t finished adding is forgotten too.' : ''}</p>
-        ${keep ? `<label class="check erase-backup"><input type="checkbox" data-backup checked><span>Save a backup file first <em>(recommended)</em><small>You can bring everything back later with Settings → Restore from backup.</small></span></label>` : ''}
+        ${keep ? `<label class="check erase-backup"><input type="checkbox" data-backup checked><span>Save a backup file first <em>(recommended)</em><small>You can bring everything back later with Settings → Restore from backup${LLListUI.state().list ? ', except the list you’re adding' : ''}.</small></span></label>` : ''}
         <p class="form-err erase-msg" data-erase-msg role="alert" hidden></p>
         <div class="modal-actions"><span class="sp"></span>
           <button type="button" class="btn" data-no>Cancel</button>
@@ -15108,7 +15319,8 @@
         <li><b>Chapters</b> are the big stretches of your life (“University”, “Canada”). Add them in the strip under the dates, or right-click the timeline; click one to zoom to it.</li>
         <li><b>People:</b> open <b>People</b> in the bar under the timeline to see everyone, add someone with <b>Add person</b>, and open their profile: photo, how you met, contact details and every memory you share. Add people to a memory in its form.</li>
           <li><b>Tags:</b> add them in a memory’s form. Click a person or a tag on a memory, or a tag in the bar under the timeline, to light up everything with them.</li>
-        <li><b>Places:</b> give a memory a town or country, or pick a spot on the map. <b>⋯ → Your map</b> shows everywhere your life has been — it works without the internet.</li>
+        <li><b>Movies, series, songs and games:</b> choose one from <b>Add memory</b>, or <b>A list of movies, series or games…</b> there to add many at once. <b>Library</b> in the bar under the timeline has all of them, with your stars and notes.</li>
+        <li><b>Places:</b> give a memory a town or country, or pick a spot on the map. <b>Map</b> in the bar under the timeline shows everywhere your life has been — it works without the internet.</li>
       </ul>
       <h3 class="help-h">Change memories</h3>
       <ul class="help-tips">
@@ -15191,7 +15403,7 @@
     const st = S.data.settings;
     const title = st.name ? `${st.name}’s life` : 'My life';
     const placed = S.data.events.filter((e) => e.start);
-    const sub = `${new Date(range.first).getUTCFullYear()} – ${range.limitedEnd ? st.endYear : 'today'}   ·   ${plural(placed.length, 'memory', 'memories')}   ·   ${plural(L.lanes.length, 'layer', 'layers')}`;
+    const sub = `${new Date(range.first).getUTCFullYear()} – ${range.limitedEnd ? st.endYear : 'now'}   ·   ${plural(placed.length, 'memory', 'memories')}   ·   ${plural(L.lanes.length, 'layer', 'layers')}`;
     const legend = [];
     let lx = W - 32;
     const usedColors = new Set(placed.filter((e) => !e.hex && evCode(e) && L.lanes.some((ln) => ln.layer.id === e.layerId)).map((e) => evCode(e).id));
@@ -15666,6 +15878,8 @@
       .filter((ev) => searchHit(ev, q) && !libOnly(ev))
       .sort((a, b) => (a.start ? dStart(a.start) : Infinity) - (b.start ? dStart(b.start) : Infinity));
     const res = all.slice(0, 40);
+    // Movies, series, games and songs with no date are in Your library only: they are found there.
+    const lib = libItems().filter((it) => it.evs.every(libOnly) && it.evs.some((ev) => searchHit(ev, q)));
     const goRow = (tq, which) => {
       if (tq.needBirth) return `<div class="none">Add your birthday in <b>Settings</b> to search by age.</div>`;
       const ages = ageAt(tq.a) != null && ageAt(tq.a) >= 0 && !/^age/.test(tq.label) ? ageRange(tq.a, tq.b) : '';
@@ -15687,7 +15901,11 @@
               return `<button type="button" data-id="${ev.id}">${mark}<span class="t">${esc(ev.title)}</span><span class="w">${esc(whenText(ev))}</span></button>`;
             })
             .join('')
-        : head ? '' : `<div class="none">No memories match “${esc(S.search.trim())}”.${ageTip}</div>`);
+        : head || lib.length ? '' : `<div class="none">No memories match “${esc(S.search.trim())}”.${ageTip}</div>`)
+      + (lib.length ? `<div class="sr-h">In your library</div>${lib.slice(0, 12).map((it) => {
+        const { kind, rec } = libItemOf(it);
+        return `<button type="button" class="sr-lib" data-lib-go="${esc(it.key)}">${libCover(it, 's')}<span class="t"><b dir="auto">${esc(rec.title)}</b><small dir="auto">${[ITEM_KINDS[kind].name, rec.artist || rec.year].filter(Boolean).map((x) => esc(String(x))).join(', ')}</small></span><span class="w">Not on your timeline yet</span></button>`;
+      }).join('')}${lib.length > 12 ? `<div class="none">${fmtInt(lib.length - 12)} more in Your library</div>` : ''}` : '');
     searchResults.hidden = false;
   }
   function ageRange(a, b) {
@@ -15730,6 +15948,11 @@
     return { a, b, label: `“${c.name}”`, chapter: c.id };
   }
   searchIn.addEventListener('input', () => {
+    // One at a time: a new search replaces a person, place, tag or color code that was lit up.
+    if (!S.search.trim() && searchIn.value.trim() && S.filter && S.filter.type !== 'otd' && S.filter.type !== 'lib') {
+      S.filter = null;
+      renderLensBar();
+    }
     S.search = searchIn.value;
     const q = S.search.trim().toLowerCase();
     S.tq = timeQuery(q) || chapterQuery(q);
@@ -15739,12 +15962,15 @@
     requestRender();
   });
   // One way out of a search, for Esc, the × in the box and the × in the bar: the whole timeline comes back.
-  function clearSearch() {
+  function dropSearch() {
     searchIn.value = '';
     S.search = '';
     S.tq = null;
     S.ageTq = null;
     searchResults.hidden = true;
+  }
+  function clearSearch() {
+    dropSearch();
     if (document.activeElement === searchIn) searchIn.blur();
     renderFilterBar();
     requestRender();
@@ -15759,11 +15985,11 @@
   searchIn.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       if (S.tq && S.tq.a != null) return goToTime(S.tq);
-      const first = $('button[data-id]', searchResults);
-      if (first) focusEvent(first.dataset.id);
+      const first = $('button[data-id], button[data-lib-go]', searchResults);
+      if (first) first.click();
       else if (S.ageTq && S.ageTq.a != null) goToAge();
     } else if (e.key === 'ArrowDown') {
-      const first = $('button[data-id], button[data-go]', searchResults);
+      const first = $('button', searchResults);
       if (first) {
         e.preventDefault();
         first.focus();
@@ -15773,18 +15999,28 @@
   searchResults.addEventListener('click', (e) => {
     const go = e.target.closest('[data-go]');
     if (go) return go.dataset.go === 'age' ? goToAge() : goToTime(S.tq);
+    const lib = e.target.closest('[data-lib-go]');
+    if (lib) {
+      clearSearch();
+      openLibrary();
+      LB.kind = 'all';
+      LB.q = '';
+      return void setTimeout(() => libToggle(lib.dataset.libGo, true), 0); // after the panel has taken the keyboard: it goes on to the row
+    }
     const b = e.target.closest('[data-id]');
     if (b) focusEvent(b.dataset.id);
   });
   searchResults.addEventListener('keydown', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
-    if (e.key === 'ArrowDown' && b.nextElementSibling) {
+    const all = $$('button', searchResults);
+    const i = all.indexOf(b);
+    if (e.key === 'ArrowDown' && all[i + 1]) {
       e.preventDefault();
-      b.nextElementSibling.focus();
+      all[i + 1].focus();
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      (b.previousElementSibling || searchIn).focus();
+      (all[i - 1] || searchIn).focus();
     }
   });
 
@@ -15794,9 +16030,11 @@
   let resize = null;
 
   // Close floating things when clicking elsewhere.
+  let lastDown = null; // the panel (or the page) last clicked in
   document.addEventListener(
     'pointerdown',
     (e) => {
+      lastDown = (e.target.closest && e.target.closest('.day-sheet')) || document.body;
       S.popJustClosed = false;
       if (
         !pop.hidden &&
@@ -16584,7 +16822,8 @@
       return;
     }
     // Not from a side panel (On this day, Your library, People, Your photos) or the scrubber: Delete there never removes memories.
-    const aside = otdEl.contains(e.target) || libEl.contains(e.target) || pplEl.contains(e.target) || phoEl.contains(e.target) || scrubEl.contains(e.target);
+    const aside = otdEl.contains(e.target) || libEl.contains(e.target) || pplEl.contains(e.target) || phoEl.contains(e.target) || scrubEl.contains(e.target)
+      || (e.target === document.body && !!lastDown && lastDown.isConnected && !!lastDown.closest('.day-sheet')); // clicked in one last, with the keyboard on nothing
     if ((e.key === 'Delete' || e.key === 'Backspace') && S.multi.size && pop.hidden && !aside) {
       e.preventDefault();
       deleteMany(selectedEvents());
@@ -16712,6 +16951,7 @@
     else if (act === 'yourphotos') (PH.open ? closePhotos() : openPhotos());
     else if (act === 'scrub') openScrubFromMenu();
     else if (act === 'map') openMap({});
+    else if (act === 'colors') openColorMenu();
   });
   $('#photoImportFile').addEventListener('change', (e) => {
     const files = Array.from(e.target.files || []);
@@ -18844,7 +19084,7 @@
       homeLayer: (kind, make = false) => (itemLayer(kind, make) || S.data.layers.find((l) => !isCountryLayer(l)) || S.data.layers[0]).id,
       openLibrary: (kind) => {
         openLibrary();
-        LB.kind = kind;
+        LB.kind = LIB_KINDS.some(([k]) => k === kind) ? kind : 'all'; // 'film' (movies and series together) has no tab of its own
         LB.q = ''; // an old search would hide what was just added
         renderLibrary();
       },
