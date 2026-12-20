@@ -2133,7 +2133,7 @@
   };
   // What the same search or highlight lights up on the day layers, kept until either changes (or the memories do).
   function dlLit() {
-    const key = `${S.search}|${S.filter ? `${S.filter.type}:${S.filter.id}` : ''}`;
+    const key = `${S.search}|${S.filter ? `${S.filter.type}:${S.filter.id}:${JSON.stringify(S.filter.within || '')}` : ''}`;
     if (!dlCache.dim || dlCache.dim.key !== key) dlCache.dim = { key, m: new Map(), days: new Map() };
     return dlCache.dim;
   }
@@ -8762,8 +8762,12 @@
       now.layerId = l.id;
       now.updatedAt = nowIso();
       commit(`Put “${shortName(now.title)}” on the timeline`);
-      renderLibrary();
-      ($(`[data-lib-item="${CSS.escape(key)}"]`, libEl) || $('.lib-page', libEl)).focus({ preventScroll: true }); // the menu took the keyboard with it
+      if (LB.open) {
+        const free = document.activeElement === document.body; // the menu took the keyboard with it; never taken from where it went since
+        renderLibrary();
+        const row = free && ($(`[data-lib-item="${CSS.escape(key)}"]`, libEl) || $('.lib-page', libEl));
+        if (row) row.focus({ preventScroll: true });
+      }
       toast(`“${now.title}” is on your timeline, ${fmtD(start)}`, { label: 'Show me', fn: () => libShow(now.id) });
     };
     // One added before 2.10.0 has only its year: RAWG or TMDB is asked for the day, as in the form.
@@ -8773,6 +8777,7 @@
     const out = async () => {
       if (!ask) return put(day, true);
       const d = await LLTitles.details(one.kind, one.rec.ids[src]);
+      while (S.evDrag) await new Promise((r) => setTimeout(r, 100)); // a memory being dragged is saved first, as a step of its own
       const now = eventById(ev.id);
       const rec = titleById(one.rec.id);
       if (!now || !rec || now.start) return; // deleted, or dated by hand meanwhile
@@ -14199,6 +14204,8 @@
       count ? `This also deletes the ${plural(count, 'memory', 'memories')} on it. You can undo right after.` : 'This layer has no memories on it.'
     );
     if (!ok || !layerById(l.id)) return;
+    // More came onto it while the question was open (a date that was being looked up): asked again, with the right number.
+    if (S.data.events.filter((e) => e.layerId === l.id && !libOnly(e)).length > count) return deleteLayer(layerById(l.id));
     S.data.layers = S.data.layers.filter((x) => x.id !== l.id);
     // What is only in Your library just waits on this layer, and shows nowhere on it: it waits on another one.
     for (const e of S.data.events) if (e.layerId === l.id && libOnly(e)) e.layerId = waitLayer((soloOf(e) || { kind: 'movie' }).kind).id;
