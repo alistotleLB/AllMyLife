@@ -1161,7 +1161,7 @@
     if (el.dataset.text === text) return;
     el.dataset.text = text;
     // A narrow window shows the short one; the long one is its name and its tooltip.
-    const short = run.stopped ? 'List stopped' : t.wait ? `${num(all - t.wait)} of ${num(all)}` : open() ? `${num(open())} to check` : `${num(all)} ready`;
+    const short = run.stopped ? 'List stopped' : t.wait ? `${num(all - t.wait)} of ${num(all)}` : open() ? count(open(), 'title to check', 'titles to check') : `${num(all)} ready`;
     el.title = text;
     el.setAttribute('aria-label', text);
     el.innerHTML = `<span class="long">${text}</span><span class="short">${short}</span>${t.wait ? `<i><u style="width:${((all - t.wait) / all) * 100}%"></u></i>` : ''}`;

@@ -6142,6 +6142,8 @@
       if (el) el.classList.toggle('invalid', bad);
       const under = $('.title-err', form);
       if (under && !bad) under.hidden = true;
+      const note = $('.pop-head .autosave-note', form); // nothing is saved until it has a name
+      if (under && note) note.textContent = bad ? 'Not saved yet' : 'Saves as you type';
     };
 
     // A details-only form: the pictures and the More details fields.
@@ -12289,7 +12291,7 @@
     lanesWrap.scrollTop = Math.max(0, to.a - lanesWrap.clientHeight / 4);
     drawFurther();
   }
-  // "More further down" in the bar, while lit-up memories are out of sight.
+  // "More matches below" in the bar, while lit-up memories are out of sight.
   function drawFurther() {
     const el = $('[data-fb-more]', filterBar);
     if (!el || filterBar.hidden) return;
@@ -12297,7 +12299,7 @@
     const end = lanesWrap.scrollTop + lanesWrap.clientHeight + 2;
     const down = spots.filter((s) => s.b > end).length;
     const up = !down && spots.some((s) => s.a < lanesWrap.scrollTop - 2);
-    const html = down ? '<button type="button" class="link-btn" data-fb="next">More further down ↓</button>' : up ? '<button type="button" class="link-btn" data-fb="next">More further up ↑</button>' : '';
+    const html = down ? '<button type="button" class="link-btn" data-fb="next">More matches below ↓</button>' : up ? '<button type="button" class="link-btn" data-fb="next">More matches above ↑</button>' : '';
     if (el.dataset.html !== html) (el.innerHTML = html), (el.dataset.html = html);
   }
   lanesWrap.addEventListener('scroll', () => requestAnimationFrame(drawFurther), { passive: true });

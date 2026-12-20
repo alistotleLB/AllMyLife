@@ -3062,7 +3062,7 @@ body.scrubbing, body.scrubbing * { cursor: col-resize !important; user-select: n
 .item-card h3 .item-year { margin-left: 4px; font-size: 20px; font-weight: 500; letter-spacing: 0; color: rgba(241, 238, 233, 0.68); white-space: nowrap; }
 .item-head { display: flex; align-items: flex-start; gap: 20px; min-width: 0; }
 .item-head .t-cover, .item-head .song-cover { flex: none; width: 100px; height: 100px; border-radius: 8px; box-shadow: 0 0 0 1px rgba(241, 238, 233, 0.3), 0 8px 24px rgba(0, 0, 0, 0.55); }
-.item-card.k-movie .item-head .t-cover, .item-card.k-series .item-head .t-cover { height: 150px; } /* a poster, 2:3 */
+.item-card.k-movie .item-head .t-cover, .item-card.k-series .item-head .t-cover { height: 136px; } /* a poster, 2:3 */
 .item-card.k-game .item-head .t-cover { width: 132px; height: 88px; }
 /* The box is already the picture's shape: the whole poster (or game picture) fills it, uncropped. */
 .item-head .t-cover:not(.none) img { inset: 0; width: 100%; height: 100%; border-radius: 8px; box-shadow: none; }
