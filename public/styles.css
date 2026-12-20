@@ -3294,7 +3294,9 @@ button.pp-ev-top:focus-visible { outline: 2px solid var(--accent); outline-offse
 .pho-bar[hidden] { display: none; }
 .pho-bar .pho-n { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pho-bar .sp { flex: 1; }
-.pho-bar .btn { white-space: nowrap; }
+.pho-bar .btn { white-space: nowrap; padding-inline: 10px; }
+.pho-bar .pho-ends { display: flex; gap: 2px; margin-left: auto; white-space: nowrap; } /* when there's no room, the two go down together */
+.pho-bar .pho-ends .link-btn { margin: 0; padding-inline: 6px; }
 .pho-line { position: absolute; width: 0; border-left: 2px dashed var(--accent); pointer-events: none; z-index: 4; }
 .pho-line[hidden] { display: none; }
 .pho-pick { display: flex; flex-direction: column; gap: 12px; }

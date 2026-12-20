@@ -8399,7 +8399,7 @@
     const bareGames = LB.kind === 'all' || LB.kind === 'game' ? LLListUI.plain('game').length : 0;
     const lookUp = (n, kind, one, many) => (n ? `<button type="button" class="link-btn" data-lib-add="${kind}" title="Added by name only: find their pictures and years">Look up ${plural(n, one, many)}</button>` : '');
     const more = $('[data-lib-more]', libEl);
-    more.innerHTML = `${all.length ? '<button type="button" class="link-btn" data-lib-act="pick" title="Pick several, to delete them">Select</button>' : ''}${LB.kind === 'music' ? '' : `<button type="button" class="link-btn" data-lib-add="list">Add a list${LB.kind === 'all' ? '' : ` of ${LB.kind === 'movie' ? 'movies' : LB.kind === 'series' ? 'series' : 'games'}`}…</button>${lookUp(bareFilms, 'film', 'movie or series', 'movies and series')}${lookUp(bareGames, 'game', 'game', 'games')}`}`;
+    more.innerHTML = `${all.some((it) => LB.kind === 'all' || it.kind === LB.kind) ? '<button type="button" class="link-btn" data-lib-act="pick" title="Pick several, to delete them">Select</button>' : ''}${LB.kind === 'music' ? '' : `<button type="button" class="link-btn" data-lib-add="list">Add a list${LB.kind === 'all' ? '' : ` of ${LB.kind === 'movie' ? 'movies' : LB.kind === 'series' ? 'series' : 'games'}`}…</button>${lookUp(bareFilms, 'film', 'movie or series', 'movies and series')}${lookUp(bareGames, 'game', 'game', 'games')}`}`;
     // Nothing yet: the kinds, the find box and the order would do nothing, so they wait until there is something.
     $('.lib-kinds', libEl).hidden = !all.length;
     $('.lib-tools', libEl).hidden = !all.length;
@@ -9983,9 +9983,7 @@
       <button type="button" class="btn primary" data-pho-act="new">Make a memory</button>
       <button type="button" class="btn" data-pho-act="add">Add to a memory</button>
       <button type="button" class="btn icon" data-pho-act="more" aria-haspopup="menu" aria-label="More for the selected photos" title="More"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="4.5" cy="10" r="1.3" class="fill"/><circle cx="10" cy="10" r="1.3" class="fill"/><circle cx="15.5" cy="10" r="1.3" class="fill"/></svg></button>
-      <span class="sp"></span>
-      ${here < PH.shown.length ? '<button type="button" class="link-btn" data-pho-act="all">Select all</button>' : ''}
-      <button type="button" class="link-btn" data-pho-act="clear">Clear</button>`;
+      <span class="pho-ends">${here < PH.shown.length ? '<button type="button" class="link-btn" data-pho-act="all">Select all</button>' : ''}<button type="button" class="link-btn" data-pho-act="clear">Clear</button></span>`;
     if (held) ($(`[data-pho-act="${held}"]`, bar) || $('[data-pho-act="clear"]', bar)).focus({ preventScroll: true });
   }
   function phoPick(key, on) {
