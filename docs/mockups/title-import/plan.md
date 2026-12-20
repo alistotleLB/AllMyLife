@@ -62,12 +62,12 @@ Ali had no list of his own, so two were made up from real titles: an ordinary on
 
 | List, looked up as | Right | Asked | Not found | Wrong |
 |---|---|---|---|---|
-| Ordinary, both | 448 | 142 | 1 | 0 |
+| Ordinary, both | 431 | 159 | 1 | 0 |
 | Ordinary, movies only / series only | 305 / 204 | 45 / 30 | 0 / 1 | 0 |
-| Messy, both | 143 | 93 | 4 | 0 |
-| Messy, movies only / series only | 89 / 67 | 47 / 31 | 4 / 2 | 0 |
+| Messy, both | 137 | 99 | 4 | 0 |
+| Messy, movies only / series only | 89 / 65 | 47 / 33 | 4 / 2 | 0 |
 
-**These numbers are from before the audit's fixes** (also 19 Dec 2026): the rules now ask more often, and the checker is stricter. They need a new run with a TMDB key (`TMDB_KEY`, `node tools/match-films.cjs`).
+Run on 20 Dec 2026 on the real TMDB, after the audit's fixes. Before them, both together was 448 right and 142 asked (ordinary), 143 and 93 (messy), and messy series 67 and 31: the rules now ask more often. 9 more ordinary lines are no titles at all and were rightly left alone.
 
 The rules were tuned on these same lists, so a new list will do a little worse. Known misses: Arabic written in Latin letters ("Sokkar banat") and some very short or badly misspelled names.
 

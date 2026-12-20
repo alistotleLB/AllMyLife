@@ -2,7 +2,7 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. A fix-only release raises the last number, new features raise the middle one, and a big change, such as a new saved-file layout that older versions can't open, raises the first. 1.0.0 is the first Windows app published on GitHub.
 
-## 2.9.0
+## 2.9.0 (20 December 2026)
 
 - Add a list of movies, series or games: choose or paste a text file with one title per line, and AllMyLife finds each one’s picture and year. It asks when it isn’t sure, and you see everything before it’s added.
 - Titles without details: give the movies, series and games you added by name their picture and year, all in one go from Your library.
