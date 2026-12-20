@@ -2,6 +2,14 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. A fix-only release raises the last number, new features raise the middle one, and a big change, such as a new saved-file layout that older versions can't open, raises the first. 1.0.0 is the first Windows app published on GitHub.
 
+## 2.13.0 (20 December 2026)
+
+- More room under the timeline: Your library and Your map have their own buttons there. Color codes moved to the ⋯ menu.
+- Search finds everything: movies, series, games and songs that are only in Your library come up too, and the timeline moves to what you searched for.
+- Photos and videos: click one in a memory’s card or form to see it large. A person’s picture can come from the photos you already have.
+- Put it on your timeline: for anything in Your library, choose today, the day it came out or another date.
+- General performance and stability improvements.
+
 ## 2.12.0 (20 December 2026)
 
 - Your library, redesigned: one tight list that fits about twice as many movies, series, games and songs, with their covers, your stars and dates lined up.
