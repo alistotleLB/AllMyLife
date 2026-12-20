@@ -2450,6 +2450,7 @@ async function startOverFlow() {
     await waitSavedFile(dir, (x) => !x.events.some((e) => e.id === 'e1'), 'the erased timeline');
     const at = Number(await b.ev(`localStorage.getItem('allmylife.lastBackup')`));
     expect(at > Date.now() - 60000, 'Start over did not record when the backup was made');
+    await b.waitFor(`!/Saving/.test(document.querySelector('#savePill').title)`, 4000).catch(() => {}); // the page hears of the save just after the file is there
     const pill = await b.ev(`document.querySelector('#savePill').title`);
     expect(/Last backup: today at/.test(pill), `the Saved chip's tooltip after Start over's backup: "${pill}"`);
     await b.ev(`(document.querySelector('#menu [data-act="settings"]').click(), 1)`);
