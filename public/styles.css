@@ -494,6 +494,12 @@ kbd {
   .lens-menu svg:not(.chev) { width: 18px; height: 18px; }
   .lens-menu .lens-lbl, .lens-menu .chev { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
+/* Very narrow beside a panel: the plain counts go too (the title says them), so every button fits. */
+@container timeline (max-width: 420px) {
+  .lens-bar { gap: 1px; padding-inline: 5px; }
+  .lens-menu { padding: 0 7px; }
+  .lens-menu .lens-count { display: none; }
+}
 
 /* Under the last layer: add a layer, and the hidden layers (click one to show it again). */
 .lanes-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px; }

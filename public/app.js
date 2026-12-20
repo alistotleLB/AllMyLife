@@ -4127,10 +4127,12 @@
       img.alt = it.ev.title;
     }
     const cap = $('#lbCap');
+    const onGo = cap.contains(document.activeElement); // Go to memory is drawn again for each photo
     if (lib) {
       const age = Number.isFinite(it.t) ? ageAt(it.t) : null;
       const facts = [it.when, age != null && age >= 0 ? `Age ${age}` : '', `${fmtInt(i + 1)} of ${fmtInt(n)}`].filter(Boolean).join('  ·  ');
       cap.innerHTML = `<b dir="auto">${esc(it.title || it.ev.title)}</b><span>${esc(facts)}</span><button type="button" class="lb-go" data-lb="go">Go to memory</button>`;
+      if (onGo) $('.lb-go', cap).focus({ preventScroll: true });
     } else cap.textContent = n > 1 ? `${it.ev.title}  ·  ${i + 1} of ${n}` : it.ev.title;
     $('.lb-prev', lb).hidden = n < 2;
     $('.lb-next', lb).hidden = n < 2;
@@ -4162,19 +4164,22 @@
     vid.removeAttribute('src');
     vid.load();
     const back = lbState && lbState.opener;
+    const then = lbState && lbState.then;
     lbState = null;
     if (back && back.isConnected && back !== document.body) back.focus({ preventScroll: true });
+    if (then) then();
   }
   // Tab stays in the viewer while it is open.
-  lb.addEventListener('keydown', (e) => {
+  document.addEventListener('keydown', (e) => {
     if (e.key !== 'Tab' || lb.hidden) return;
+    e.stopPropagation(); // a window under it keeps its own Tab to itself
     const f = $$('button, video', lb).filter((el) => el.offsetParent !== null);
     const i = f.indexOf(document.activeElement);
     const to = e.shiftKey ? (i <= 0 ? f.length - 1 : -1) : i < 0 || i === f.length - 1 ? 0 : -1;
     if (to < 0) return;
     e.preventDefault();
     f[to].focus();
-  });
+  }, true);
   lb.addEventListener('click', (e) => {
     const b = e.target.closest('[data-lb]');
     if (b) {
@@ -5838,7 +5843,8 @@
     const y = parseInt($(`[name="${pre}y"]`, root).value, 10) || 0;
     const m = parseInt($(`[name="${pre}m"]`, root).value, 10) || 0;
     let d = parseInt($(`[name="${pre}d"]`, root).value, 10) || 0;
-    if (!y) return { s: '' };
+    const yBox = $(`[name="${pre}y"]`, root);
+    if (!y && !yBox.value.trim() && !(yBox.validity && yBox.validity.badInput)) return { s: '' }; // left empty
     if (y < 1800 || y > 2200) return { err: 'Years need to be between 1800 and 2200.' };
     if (m && d) d = Math.min(d, new Date(Date.UTC(y, m, 0)).getUTCDate());
     return { s: buildD(y, m, m ? d : 0) };
@@ -8393,7 +8399,10 @@
     if (LB.sel && !all.some((it) => it.key === LB.sel)) libSelect(null);
     else if (LB.sel) {
       const it = all.find((x) => x.key === LB.sel);
-      if (S.filter && S.filter.type === 'lib') S.filter = libFilter(it);
+      if (S.filter && S.filter.type === 'lib') {
+        if (it.evs.some((e) => e.start)) S.filter = libFilter(it);
+        else libSelect(LB.sel); // its date is gone: nothing to light up, so nothing fades
+      }
     }
     // A whole list at once (listui.js), and details for titles that have only a name. Songs can't come as a list yet.
     const film = LB.kind === 'movie' || LB.kind === 'series';
@@ -8587,6 +8596,7 @@
       LB.pick.clear();
       LB.picking = false;
       LB.anchor = null;
+      if (S.multi.size) setMulti([]); // one selection at a time
     }
     const it = libSelect(open ? key : null);
     const row = libKeep(key, renderLibrary);
@@ -8681,7 +8691,7 @@
         LB.picking = true;
         if (S.multi.size) setMulti([]); // one selection at a time
         libPick([], true);
-        $('[data-lib-bar] [data-lib-act="all"]', libEl).focus({ preventScroll: true });
+        ($('[data-lib-bar] [data-lib-act="all"]', libEl) || $('[data-lib-bar] [data-lib-act="clear"]', libEl)).focus({ preventScroll: true }); // no Select all when the find box hides everything
       } else libUnpick();
       return;
     }
@@ -8710,10 +8720,7 @@
     if (todo) {
       const what = todo.dataset.libDo;
       if (what === 'del') return void libDelete(LB.sel);
-      if (what === 'show') {
-        if (libEl.getBoundingClientRect().left <= lanesWrap.getBoundingClientRect().left) closeLibrary({ restoreFocus: false }); // a narrow window: the panel covers the timeline
-        return void focusEvent(todo.dataset.libShow, null, { card: false });
-      }
+      if (what === 'show') return libShow(todo.dataset.libShow);
       const ev = eventById(todo.dataset.libEdit);
       const key = LB.sel;
       if (what === 'when') return libWhen(ev, key, todo);
@@ -8724,6 +8731,10 @@
     const m = e.target.closest('[data-ev]');
     if (m) focusEvent(m.dataset.ev);
   });
+  function libShow(id) {
+    if (LB.open && libEl.getBoundingClientRect().left <= lanesWrap.getBoundingClientRect().left) closeLibrary({ restoreFocus: false }); // a narrow window: the panel covers the timeline
+    focusEvent(id, null, { card: false });
+  }
   // "Put it on your timeline…": today, the day it came out, or a date of your own. Nothing is saved until one is picked.
   function libWhen(ev, key, btn) {
     const one = soloOf(ev);
@@ -8738,11 +8749,13 @@
       now.layerId = l.id;
       now.updatedAt = nowIso();
       commit(`Put “${shortName(now.title)}” on the timeline`);
-      toast(`“${now.title}” is on your timeline, ${fmtD(start)}`, { label: 'Show me', fn: () => focusEvent(now.id, null, { card: false }) });
+      renderLibrary();
+      ($(`[data-lib-item="${CSS.escape(key)}"]`, libEl) || $('.lib-page', libEl)).focus({ preventScroll: true }); // the menu took the keyboard with it
+      toast(`“${now.title}” is on your timeline, ${fmtD(start)}`, { label: 'Show me', fn: () => libShow(now.id) });
     };
     const r = btn.getBoundingClientRect();
     openCtx([
-      { label: 'Today', fn: () => put(msToD(Date.now(), 'd'), false) },
+      { label: 'Today', fn: () => { const t = todayParts(); put(buildD(t.y, t.m, t.d), false); } },
       { label: day ? `The day it came out, ${fmtD(day)}` : 'The day it came out', disabled: !day, fn: () => put(day, true) },
       { label: 'Another date…', fn: () => {
         openItemForm(one.kind, ev, { when: true }, null);
@@ -11054,6 +11067,8 @@
     }
     return null;
   }
+  // Where one without a date waits: its kind's layer, else any of yours; with no layers left, its own is made.
+  const waitLayer = (kind) => itemLayer(kind, false) || S.data.layers.find((l) => !isCountryLayer(l)) || S.data.layers[0] || itemLayer(kind, true);
   // The kind's layer. With `make`, one is made when there's none, at the bottom of every layer.
   function itemLayer(kind, make) {
     let l = S.data.layers.find((x) => x.holds === kind);
@@ -11249,7 +11264,7 @@
       if (!have) (S.data[list] = S.data[list] || []).push(picked);
       const fresh = !have;
       // On its kind's layer once it has a date (made then); with no date it waits on that layer if there is one.
-      const home = r.start ? itemLayer(kind, true) : itemLayer(kind, false) || S.data.layers.find((l) => !isCountryLayer(l)) || S.data.layers[0];
+      const home = r.start ? itemLayer(kind, true) : waitLayer(kind);
       if (!target) {
         target = { id: uid(), layerId: home.id, approx: false, colorId: null, hex: null, notes: '', photos: [], cover: null, noCover: false, links: [], people: [], tags: [], related: [], place: null, createdAt: nowIso(), updatedAt: nowIso(), ...rec };
         S.data.events.push(target);
@@ -11706,7 +11721,11 @@
     // Synopsis still missing: the card is drawn again if it's still open when it comes.
     const card = $('.item-card', pop);
     const had = t.synopsis;
-    askItemDetails(it, () => { if (card.isConnected && t.synopsis && !had) openItemCard(ev, S.popAnchor); });
+    askItemDetails(it, () => {
+      const again = () => { if (card.isConnected && eventById(ev.id) && t.synopsis && !had) openItemCard(eventById(ev.id), S.popAnchor); };
+      if (lbState) lbState.then = again; // its photo is open in the viewer: after that
+      else again();
+    });
     return true;
   }
   // A card scrolled down: its text fades out under the top edge, clear of the ×.
@@ -12236,8 +12255,9 @@
         return;
       }
       const hits = S.data.events.filter((ev) => !isDimmed(ev));
-      const nLib = hits.filter(libOnly).length; // in Your library only: nothing of them shows on the timeline
-      const n = hits.length - nLib;
+      const only = new Set(hits.filter(libOnly)); // in Your library only: nothing of them shows on the timeline
+      const nLib = only.size ? libItems().filter((it) => it.evs.some((ev) => only.has(ev))).length : 0;
+      const n = hits.length - only.size;
       const found = n ? `${plural(n, 'memory matches', 'memories match')} · the rest are faded${nLib ? ` · ${fmtInt(nLib)} more in Your library` : ''}` : nLib ? `${nLib === 1 ? 'Found' : `${fmtInt(nLib)} found`} in Your library, not on the timeline` : 'No memories match · everything is faded';
       const placed = hits.some((ev) => ev.start); // Show them all can only fit memories that have a date
       filterBar.innerHTML = `<span class="fb-who fb-query" title="${esc(q)}">Search: ${esc(q)}</span><span class="fb-sub">${found}</span><span data-fb-more></span><span class="sp"></span>${placed ? '<button type="button" class="btn small" data-fb="fit">Show them all</button>' : ''}<button type="button" class="x" data-fb="clear" title="Clear search (Esc)" aria-label="Clear search">×</button>`;
@@ -14138,13 +14158,15 @@
   // Deletes a layer and the memories on it, once you say yes (Undo brings both back). From the layer
   // editor's Delete layer, or a right-click on the layer.
   async function deleteLayer(l) {
-    const count = S.data.events.filter((e) => e.layerId === l.id).length;
+    const count = S.data.events.filter((e) => e.layerId === l.id && !libOnly(e)).length;
     const ok = await confirmBox(
       `Delete the “${l.name}” layer?`,
       count ? `This also deletes the ${plural(count, 'memory', 'memories')} on it. You can undo right after.` : 'This layer has no memories on it.'
     );
     if (!ok || !layerById(l.id)) return;
     S.data.layers = S.data.layers.filter((x) => x.id !== l.id);
+    // What is only in Your library just waits on this layer, and shows nowhere on it: it waits on another one.
+    for (const e of S.data.events) if (e.layerId === l.id && libOnly(e)) e.layerId = waitLayer((soloOf(e) || { kind: 'movie' }).kind).id;
     S.data.events = S.data.events.filter((e) => e.layerId !== l.id);
     if (S.multi.size) setMulti([...S.multi].filter((id) => eventById(id))); // the selection bar counts only what's left
     commit(`Delete the “${l.name}” layer`);
@@ -15879,7 +15901,7 @@
       .sort((a, b) => (a.start ? dStart(a.start) : Infinity) - (b.start ? dStart(b.start) : Infinity));
     const res = all.slice(0, 40);
     // Movies, series, games and songs with no date are in Your library only: they are found there.
-    const lib = libItems().filter((it) => it.evs.every(libOnly) && it.evs.some((ev) => searchHit(ev, q)));
+    const lib = libItems().filter((it) => it.evs.some((ev) => libOnly(ev) && searchHit(ev, q)));
     const goRow = (tq, which) => {
       if (tq.needBirth) return `<div class="none">Add your birthday in <b>Settings</b> to search by age.</div>`;
       const ages = ageAt(tq.a) != null && ageAt(tq.a) >= 0 && !/^age/.test(tq.label) ? ageRange(tq.a, tq.b) : '';
@@ -16034,7 +16056,8 @@
   document.addEventListener(
     'pointerdown',
     (e) => {
-      lastDown = (e.target.closest && e.target.closest('.day-sheet')) || document.body;
+      // A menu or a message belongs to the place it was opened from.
+      if (!e.target.closest || !e.target.closest('#ctxMenu, #toast')) lastDown = (e.target.closest && e.target.closest('.day-sheet')) || document.body;
       S.popJustClosed = false;
       if (
         !pop.hidden &&
@@ -16823,7 +16846,7 @@
     }
     // Not from a side panel (On this day, Your library, People, Your photos) or the scrubber: Delete there never removes memories.
     const aside = otdEl.contains(e.target) || libEl.contains(e.target) || pplEl.contains(e.target) || phoEl.contains(e.target) || scrubEl.contains(e.target)
-      || (e.target === document.body && !!lastDown && lastDown.isConnected && !!lastDown.closest('.day-sheet')); // clicked in one last, with the keyboard on nothing
+      || (e.target === document.body && !!lastDown && lastDown.isConnected && !lastDown.hidden && !!lastDown.closest('.day-sheet')); // clicked in one last, with the keyboard on nothing
     if ((e.key === 'Delete' || e.key === 'Backspace') && S.multi.size && pop.hidden && !aside) {
       e.preventDefault();
       deleteMany(selectedEvents());
@@ -19081,7 +19104,7 @@
       tour: () => T.on,
       details: lookUpListDetails,
       // `make`: for one with a date, which shows there (see saving the item form).
-      homeLayer: (kind, make = false) => (itemLayer(kind, make) || S.data.layers.find((l) => !isCountryLayer(l)) || S.data.layers[0]).id,
+      homeLayer: (kind, make = false) => (make ? itemLayer(kind, true) : waitLayer(kind)).id,
       openLibrary: (kind) => {
         openLibrary();
         LB.kind = LIB_KINDS.some(([k]) => k === kind) ? kind : 'all'; // 'film' (movies and series together) has no tab of its own
