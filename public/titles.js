@@ -223,6 +223,7 @@
     for (const f of ['by', 'length', 'seasons', 'endYear', 'ongoing', 'cast']) if (r[f] !== undefined) out[f] = r[f];
     for (const f of ['synopsis', 'backdrop']) if (r[f] !== undefined && !out[f]) out[f] = r[f];
     if (r.ids.imdb) out.ids.imdb = r.ids.imdb;
+    if (d && dayOf(d.released) && !out.released) out.released = d.released; // one from before 2.10.0
     return out;
   }
 

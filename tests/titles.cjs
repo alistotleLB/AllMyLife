@@ -71,8 +71,8 @@ function stub() {
         if (state.peruBusy > 0) return (state.peruBusy--, json(503, {}));
         return json(200, { id: 516486, runtime: 106, imdb_id: 'tt5822536', credits: { crew: [{ job: 'Director', name: 'Dougal Wilson' }] } });
       }
-      if (p === '/movie/116149') return json(200, { id: 116149, runtime: 95, imdb_id: 'tt1109624', credits: { crew: [{ job: 'Producer', name: 'David Heyman' }, { job: 'Director', name: 'Paul King' }] } });
-      if (p === '/tv/90001') return json(200, { id: 90001, number_of_seasons: 3, in_production: true, last_air_date: '2024-02-01', created_by: [{ name: 'Jon Foster' }] });
+      if (p === '/movie/116149') return json(200, { id: 116149, release_date: '2014-11-24', runtime: 95, imdb_id: 'tt1109624', credits: { crew: [{ job: 'Producer', name: 'David Heyman' }, { job: 'Director', name: 'Paul King' }] } });
+      if (p === '/tv/90001') return json(200, { id: 90001, first_air_date: state.noDay ? '' : '2019-12-20', number_of_seasons: 3, in_production: true, last_air_date: '2024-02-01', created_by: [{ name: 'Jon Foster' }] });
       return json(404, {});
     }
     if (u.pathname === '/search') return json(200, { results: /padd/i.test(u.searchParams.get('term') || '') ? SONGS : [] }); // Apple

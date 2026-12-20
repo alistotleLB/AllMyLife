@@ -5803,7 +5803,7 @@
 
   // ═══════════════════════════════════════════════════════════ form pieces
   // today: a Today button after the boxes, which fills them with today's date; 'release': a Release date button
-  // instead (a game on its own), which its form fills in (openItemForm).
+  // instead (a game on its own), which its form fills in (openItemForm); 'both': the two (a movie or series).
   // yearHint (the memory form's When): the Year box says it's optional, and its tooltip says why.
   function dateInputs(pre, p, today = false, yearHint = '') {
     let html = `<input name="${pre}y" class="yr" type="number" inputmode="numeric" min="1800" max="2200" placeholder="${yearHint ? 'Year (optional)' : 'Year'}" aria-label="Year"${yearHint ? ` title="${esc(yearHint)}"` : ''} value="${p ? p.y : ''}">`;
@@ -5811,8 +5811,8 @@
     let days = '';
     for (let d = 1; d <= 31; d++) days += `<option value="${d}"${p && p.d === d ? ' selected' : ''}>${d}</option>`;
     html += `<select name="${pre}d" aria-label="Day"><option value="">Day</option>${days}</select>`;
-    if (today === 'release') html += '<button type="button" class="btn small date-today" data-release>Release date</button>';
-    else if (today) html += `<button type="button" class="btn small date-today" data-today="${pre}" title="Use today's date">Today</button>`;
+    if (today && today !== 'release') html += `<button type="button" class="btn small date-today" data-today="${pre}" title="Use today's date">Today</button>`;
+    if (today === 'release' || today === 'both') html += '<button type="button" class="btn small date-today" data-release>Release date</button>';
     return html;
   }
   // Fills a date row as if picked by hand, so the form saves it. p: { y, m, d }; 0 for a month or day not known.
@@ -8157,9 +8157,11 @@
   // Everything attached to memories (movies, series, games and songs), grouped by the chapter of your
   // life its first memory falls in (else its year; undated last). Picking a row lights up its memories
   // on the timeline (a 'lib' highlight, like On this day's); a memory's pill brings it into view.
-  // The panel takes the day sheet's slot. Read-only: nothing here saves or adds an Undo step.
+  // The panel takes the day sheet's slot. Looking around saves nothing; ticked rows can be deleted together
+  // (libDelete, one Undo step), and a row can be dragged onto a memory.
   const libEl = $('#libPanel');
-  const LB = { open: false, kind: 'all', q: '', sel: null, prevFilter: null, opener: null };
+  // pick: the keys of the ticked rows; anchor: the last one ticked, where Shift + click starts; shown: the keys listed.
+  const LB = { open: false, kind: 'all', q: '', sel: null, prevFilter: null, opener: null, pick: new Set(), anchor: null, shown: [] };
   const LIB_KINDS = [['all', 'All'], ['movie', 'Movies'], ['series', 'Series'], ['game', 'Games'], ['music', 'Music']];
   // Which memories hold each movie, series, game and song, from one pass over the memories, kept until
   // the timeline changes (a step, Undo, a save from elsewhere): typing in the find box or picking a row
@@ -8244,6 +8246,8 @@
       LB.prevFilter = S.filter && S.filter.type !== 'lib' ? S.filter : null;
       LB.q = '';
       LB.sel = null;
+      LB.pick.clear();
+      LB.anchor = null;
     }
     LB.open = true;
     libEl.hidden = false;
@@ -8254,6 +8258,7 @@
       </div>
       <div class="ds-page lib-page" tabindex="-1" data-lib-list></div>
       <div class="lib-more" data-lib-more></div>
+      <div class="pho-bar lib-bar" data-lib-bar hidden></div>
       <p class="song-credit lib-credit"><span>${TITLE_CREDIT}</span></p>`;
     renderLibrary();
     requestRender();
@@ -8269,6 +8274,8 @@
     const had = libEl.contains(document.activeElement) || document.activeElement === document.body;
     LB.open = false;
     LB.sel = null;
+    LB.pick.clear();
+    LB.anchor = null;
     libEl.hidden = true;
     libEl.innerHTML = '';
     if (!S.filter || S.filter.type === 'lib') S.filter = LB.prevFilter;
@@ -8284,6 +8291,20 @@
   }
   function renderLibrary() {
     if (!LB.open) return;
+    // The list is drawn anew (a title's details came, say): the keyboard stays on the same row, tick, pill or button.
+    const was = document.activeElement;
+    let back = '';
+    if (was && $('.lib-page', libEl) !== was && libEl.contains(was)) {
+      const row = was.closest('.lib-item') && $('.lib-row', was.closest('.lib-item'));
+      const at = row ? `.lib-item:has([data-lib-item="${CSS.escape(row.dataset.libItem)}"]) ` : '';
+      back = was.matches('[data-lib-tick]') ? `${at}[data-lib-tick]` : was.matches('[data-ev]') ? `${at}[data-ev="${CSS.escape(was.dataset.ev)}"]` : row ? `${at}.lib-row` : ['libAct', 'libAdd'].map((k) => (was.dataset[k] ? `[data-lib-${k.slice(3).toLowerCase()}="${was.dataset[k]}"]` : '')).join('');
+    }
+    drawLibrary();
+    libMarks();
+    if (was && back && !was.isConnected) ($(back, libEl) || $('.lib-page', libEl)).focus({ preventScroll: true });
+  }
+  function drawLibrary() {
+    LB.shown = [];
     const list = $('[data-lib-list]', libEl);
     if (!list) return;
     const all = libItems();
@@ -8293,7 +8314,11 @@
       if (c) c.textContent = n ? ` ${n}` : '';
     }
     $$('[data-lib-kind]', libEl).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.libKind === LB.kind)));
-    // A picked row whose memories are gone, or that the step took away, is picked no more.
+    // A ticked or picked row whose memories are gone, or that the step took away, is neither any more.
+    if (LB.pick.size) {
+      const keys = new Set(all.map((it) => it.key));
+      for (const k of LB.pick) if (!keys.has(k)) LB.pick.delete(k);
+    }
     if (LB.sel && !all.some((it) => it.key === LB.sel)) libSelect(null);
     else if (LB.sel) {
       const it = all.find((x) => x.key === LB.sel);
@@ -8305,8 +8330,7 @@
     const bareGames = LB.kind === 'all' || LB.kind === 'game' ? LLListUI.plain('game').length : 0;
     const lookUp = (n, kind, one, many) => (n ? `<button type="button" class="link-btn" data-lib-add="${kind}">Look up ${plural(n, one, many)} without details</button>` : '');
     const more = $('[data-lib-more]', libEl);
-    more.hidden = LB.kind === 'music';
-    more.innerHTML = more.hidden ? '' : `<button type="button" class="link-btn" data-lib-add="list">Add a list${LB.kind === 'all' ? '' : ` of ${LB.kind === 'movie' ? 'movies' : LB.kind === 'series' ? 'series' : 'games'}`}…</button>${lookUp(bareFilms, 'film', 'movie or series', 'movies and series')}${lookUp(bareGames, 'game', 'game', 'games')}`;
+    more.innerHTML = LB.kind === 'music' ? '' : `<button type="button" class="link-btn" data-lib-add="list">Add a list${LB.kind === 'all' ? '' : ` of ${LB.kind === 'movie' ? 'movies' : LB.kind === 'series' ? 'series' : 'games'}`}…</button>${lookUp(bareFilms, 'film', 'movie or series', 'movies and series')}${lookUp(bareGames, 'game', 'game', 'games')}`;
     // Nothing yet: the kinds and the find box would do nothing, so they wait until there is something.
     $('.lib-kinds', libEl).hidden = !all.length;
     $('.lib-find', libEl).hidden = !all.length;
@@ -8320,6 +8344,7 @@
       list.innerHTML = `<p class="lib-none">${LB.q ? `Nothing matches “${esc(LB.q)}”.` : `No ${esc(kindName.toLowerCase())} yet.`}</p>`;
       return;
     }
+    LB.shown = shownItems.map((it) => it.key);
     let html = '';
     let cur = null;
     for (const it of shownItems) {
@@ -8331,12 +8356,12 @@
       }
       const x = it.t || it.s;
       const meta = libMeta(it);
-      const sel = LB.sel === it.key;
-      html += `<li class="lib-item${sel ? ' on' : ''}">
-          <button type="button" class="lib-row" draggable="true" data-lib-item="${esc(it.key)}" aria-pressed="${sel}" title="${sel ? 'Stop lighting up its memories' : 'Light up its memories on your timeline'}. Drag it onto a memory to add it there.">
+      html += `<li class="lib-item">
+          <button type="button" class="lib-row" draggable="true" data-lib-item="${esc(it.key)}">
             ${it.t ? titleCover(it.t, 's') : songCover(LLSongs.coverOf(it.s.cover), 's')}
             <span class="song-txt"><b dir="auto">${esc(x.title)}</b><span class="song-meta" dir="auto">${songMeta(meta)}</span></span>
           </button>
+          <button type="button" class="lib-tick" data-lib-tick role="checkbox" aria-label="Select ${esc(x.title)}" title="Select"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5.5 10.5 3 3 6-7"/></svg></button>
           <div class="ml-mems">${it.evs.map((e) => (e.solo ? libOwnPill(e) : `<button type="button" class="ml-mem" data-ev="${e.id}" title="See it on your timeline"><i style="background:${evColor(e)}"></i><span dir="auto">${esc(e.title)}</span><small>${esc(e.start ? whenText(e) : 'Unplaced')}</small></button>`)).join('')}</div>
         </li>`;
     }
@@ -8347,6 +8372,89 @@
     const it = soloOf(e);
     const verb = it ? itemVerb(e, it.kind) : 'Added';
     return `<button type="button" class="ml-mem lib-own" data-ev="${e.id}" title="${e.start ? 'See it on your timeline' : 'Give it a date to put it on your timeline'}"><i style="background:${evColor(e)}"></i><span>${esc(e.start ? `${verb} ${whenText(e)}` : 'No date yet')}</span></button>`;
+  }
+  // How the rows look as they are now (lit up, ticked), and the bar under the list while any is ticked.
+  function libMarks() {
+    const n = LB.pick.size;
+    libEl.classList.toggle('picking', n > 0);
+    for (const li of $$('.lib-item', libEl)) {
+      const row = $('.lib-row', li);
+      const key = row.dataset.libItem;
+      const lit = LB.sel === key;
+      const on = LB.pick.has(key);
+      li.classList.toggle('on', lit || on);
+      li.classList.toggle('picked', on);
+      row.setAttribute('aria-pressed', String(n ? on : lit));
+      row.title = n ? '' : `${lit ? 'Stop lighting up its memories' : 'Light up its memories on your timeline'}. Drag it onto a memory to add it there.`;
+      $('[data-lib-tick]', li).setAttribute('aria-checked', String(on));
+    }
+    $('[data-lib-more]', libEl).hidden = n > 0 || LB.kind === 'music';
+    const bar = $('[data-lib-bar]', libEl);
+    bar.hidden = !n;
+    const here = LB.shown.filter((k) => LB.pick.has(k)).length;
+    // Ticked ones that a kind or the find box hides are still deleted, so the bar says so.
+    bar.innerHTML = !n ? '' : `<span class="pho-n" aria-live="polite">${fmtInt(n)} selected${here < n ? `<small>${fmtInt(n - here)} not shown</small>` : ''}</span>
+      <button type="button" class="btn danger-text" data-lib-act="del">Delete</button>
+      <span class="sp"></span>
+      ${here < LB.shown.length ? '<button type="button" class="link-btn" data-lib-act="all">Select all</button>' : ''}
+      <button type="button" class="link-btn" data-lib-act="clear">Clear</button>`;
+  }
+  // Ticks rows, or takes their ticks away. The lit row lets go first: while rows are ticked, a click ticks.
+  function libPick(keys, on) {
+    if (LB.sel) libSelect(null);
+    for (const k of keys) {
+      if (on) LB.pick.add(k);
+      else LB.pick.delete(k);
+    }
+    libMarks();
+  }
+  function libUnpick() {
+    LB.anchor = null;
+    libPick([...LB.pick], false);
+  }
+  // Deletes every ticked movie, series, game and song: the ones on their own go, and a memory that holds
+  // one stays, without it (asked first, since it changes that memory). One Undo step.
+  async function libDelete() {
+    closePopover(); // an open form saves first
+    const find = () => {
+      const items = libItems().filter((it) => LB.pick.has(it.key));
+      return { items, inside: items.filter((it) => it.evs.some((e) => !e.solo)), hosts: [...new Set(items.flatMap((it) => it.evs.filter((e) => !e.solo)))] };
+    };
+    const { items, inside, hosts } = find();
+    if (!items.length) return;
+    const kinds = new Set(items.map((it) => it.kind));
+    const [one, many] = (kinds.size === 1 && { movie: ['movie', 'movies'], series: ['series', 'series'], game: ['game', 'games'], music: ['song', 'songs'] }[items[0].kind]) || ['item', 'items'];
+    const nOf = (n) => `${fmtInt(n)} ${n === 1 ? one : many}`;
+    const what = items.length === 1 ? `“${shortName((items[0].t || items[0].s).title)}”` : nOf(items.length);
+    if (hosts.length) {
+      const k = inside.length;
+      const which = items.length === 1 ? 'It’s' : k === items.length ? 'They’re' : `${fmtInt(k)} of them ${k === 1 ? 'is' : 'are'}`;
+      const where = hosts.length === 1 ? `your memory “${shortName(hosts[0].title)}”. The memory stays` : `${fmtInt(hosts.length)} memories. Those memories stay`;
+      const ok = await confirmBox(`Delete ${what}?`, `${which} also in ${where}, without ${k === 1 ? 'it' : 'them'}.`);
+      if (!ok || !LB.open) return;
+    }
+    // Looked up again: the timeline may have changed (in another window) while the question was open.
+    const now = find();
+    if (!now.items.length) return libMarks();
+    const titles = new Set(now.items.filter((it) => it.t).map((it) => it.t.id));
+    const songs = new Set(now.items.filter((it) => it.s).map((it) => it.s.id));
+    const gone = new Set(now.items.flatMap((it) => it.evs.filter((e) => e.solo).map((e) => e.id)));
+    const stamp = nowIso();
+    for (const e of now.hosts) {
+      for (const [list, ids] of [['titles', titles], ['songs', songs]]) {
+        if (!Array.isArray(e[list])) continue;
+        e[list] = e[list].filter((id) => !ids.has(id));
+        if (!e[list].length) delete e[list];
+      }
+      e.updatedAt = stamp;
+    }
+    S.data.events = S.data.events.filter((e) => !gone.has(e.id));
+    if ([...S.multi].some((id) => gone.has(id))) setMulti([...S.multi].filter((id) => !gone.has(id)));
+    LB.pick.clear();
+    LB.anchor = null;
+    commit(`Delete ${what}`);
+    toast(`Deleted ${what}`, { label: 'Undo', fn: undo });
+    $('.lib-page', libEl).focus({ preventScroll: true });
   }
   // Light up one row's memories (again: off). The panel's highlight gives back the one from before.
   function libSelect(key) {
@@ -8370,7 +8478,28 @@
       renderLibrary();
       return;
     }
-    const row = e.target.closest('[data-lib-item]');
+    const act = e.target.closest('[data-lib-act]');
+    if (act) {
+      const a = act.dataset.libAct;
+      if (a === 'del') return void libDelete();
+      if (a === 'all') libPick(LB.shown, true);
+      else libUnpick();
+      // The button is gone: the keyboard goes to the bar's Clear, or to the list.
+      ($('[data-lib-act="clear"]', libEl) || $('.lib-page', libEl)).focus({ preventScroll: true });
+      return;
+    }
+    const tick = e.target.closest('[data-lib-tick]');
+    const row = tick ? $('.lib-row', tick.parentElement) : e.target.closest('[data-lib-item]');
+    // As in Your photos: the tick, Ctrl + click, or any click while some are ticked. Shift + click: all from the last one.
+    if (row && (tick || e.ctrlKey || e.metaKey || LB.pick.size)) {
+      const key = row.dataset.libItem;
+      const a = e.shiftKey ? LB.shown.indexOf(LB.anchor) : -1;
+      const b = LB.shown.indexOf(key);
+      if (a >= 0) libPick(LB.shown.slice(Math.min(a, b), Math.max(a, b) + 1), true);
+      else libPick([key], !LB.pick.has(key));
+      LB.anchor = key;
+      return;
+    }
     if (row) {
       const key = row.dataset.libItem;
       const it = libSelect(LB.sel === key ? null : key);
@@ -8471,6 +8600,10 @@
       e.target.value = '';
       LB.q = '';
       renderLibrary();
+    } else if ((e.key === 'Delete' || e.key === 'Backspace') && LB.pick.size && !e.target.matches('input') && !S.evDrag) {
+      e.preventDefault();
+      e.stopPropagation(); // the row is gone once they're deleted: the page must not delete what's picked on the timeline too
+      libDelete();
     }
   });
   // After any change (an edit, Undo, a deleted memory): the list as it now is.
@@ -10709,7 +10842,7 @@
       <div class="pop-head"><h3>${isNew ? `New ${K.name.toLowerCase()}` : `Edit ${K.name.toLowerCase()}`}</h3><span class="autosave-note" title="Every change is saved automatically">Saves as you type</span><button type="button" class="x" data-close aria-label="Close">×</button></div>
       <div class="field song-field media-field" role="group" aria-label="${K.name}"><span>${K.name}</span><div data-media></div></div>
       <div class="field item-when item-add-date" data-add-date-row${start ? ' hidden' : ''}><button type="button" class="btn outline" data-add-date>Add date</button><span class="hint">Without a date it stays in Your library.</span></div>
-      <div class="field item-when" data-dated${start ? '' : ' hidden'}><span id="${gid}-when">${ev ? itemVerb(ev, kind) : K.verb}</span><div class="item-date-line"><button type="button" class="x-circle" data-clear-date aria-label="Remove the date" title="Remove the date"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 7l6 6M13 7l-6 6"/></svg></button><div class="date-row has-today" role="group" aria-labelledby="${gid}-when">${dateInputs('s', start, kind === 'game' ? 'release' : true)}</div></div>
+      <div class="field item-when" data-dated${start ? '' : ' hidden'}><span id="${gid}-when">${ev ? itemVerb(ev, kind) : K.verb}</span><div class="item-date-line"><button type="button" class="x-circle" data-clear-date aria-label="Remove the date" title="Remove the date"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 7l6 6M13 7l-6 6"/></svg></button><div class="date-row has-today" role="group" aria-labelledby="${gid}-when">${dateInputs('s', start, isSong ? true : kind === 'game' ? 'release' : 'both')}</div></div>
         <button type="button" class="link-btn add-end" data-add-end${period ? ' hidden' : ''}>+ Add an end date</button></div>
       <div class="field item-when" data-until${period ? '' : ' hidden'}><div class="until-head"><span id="${gid}-until">Until</span>
           <label class="switch"><input type="checkbox" name="ongoing" role="switch"${ev && ev.ongoing ? ' checked' : ''}><span class="switch-ui" aria-hidden="true"></span>Still going on</label>
@@ -10849,14 +10982,18 @@
     // The one box, for this kind only. Its list is the pick (with ×); the search hides while there is one.
     const host = $('[data-media]', form);
     const relBtn = $('[data-release]', form);
-    let dateTurn = 0; // goes up each time the date is changed: a slow answer from RAWG never replaces a newer choice
+    let dateTurn = 0; // goes up each time the date is changed: a slow answer about the release never replaces a newer choice
     for (const t of ['input', 'change']) form.addEventListener(t, (e) => { if (/^s[ymd]$/.test(e.target.name)) dateTurn++; });
+    // Who knows the day: RAWG for a game, TMDB for a movie (its first release) or series (its very first episode).
+    const [relSrc, relName] = kind === 'game' ? ['rawg', 'RAWG'] : ['tmdb', 'TMDB'];
+    // Today or Add date on the very day it came out: that is when you watched it, not when it was released.
+    form.addEventListener('click', (e) => { if (e.target.closest('[data-today="s"], [data-add-date]')) released = ''; }, true);
     const syncRelease = () => {
       if (!relBtn) return;
       const day = LLTitles.releaseOf(picked);
-      const can = !!day || !!(picked && picked.ids && picked.ids.rawg);
+      const can = !!day || !!(picked && picked.ids && picked.ids[relSrc]);
       relBtn.disabled = !can;
-      relBtn.title = !picked ? 'Find the game first' : !can ? 'There’s no release date for this game' : day ? `Use the day it came out: ${fmtD(day)}` : 'Use the day it came out';
+      relBtn.title = !picked ? `Find the ${K.name.toLowerCase()} first` : !can ? `There’s no release date for this ${K.name.toLowerCase()}` : `Use the day it ${kind === 'series' ? 'first ' : ''}came out${day ? `: ${fmtD(day)}` : ''}`;
     };
     const syncPick = () => {
       form.classList.toggle('has-pick', !!picked);
@@ -10866,12 +11003,12 @@
       relBtn.addEventListener('click', async () => {
         const rec = picked;
         if (!rec) return;
-        // A game added before 2.10.0 has only its year: RAWG is asked for the day, once.
+        // One added before 2.10.0 has only its year: RAWG or TMDB is asked for the day, once.
         let asked = true;
-        if (!rec.released && rec.ids && rec.ids.rawg) {
+        if (!rec.released && rec.ids && rec.ids[relSrc]) {
           const turn = dateTurn;
           relBtn.disabled = true;
-          const d = await LLTitles.details('game', rec.ids.rawg);
+          const d = await LLTitles.details(kind, rec.ids[relSrc]);
           asked = !!d;
           if (!form.isConnected || pop.hidden) return;
           syncRelease();
@@ -10881,10 +11018,12 @@
           syncRelease();
         }
         const day = LLTitles.releaseOf(rec);
-        if (!day) return toast(asked ? `RAWG has no release date for “${rec.title}”.` : 'Couldn’t get the release date from RAWG. Try again in a moment.');
+        if (!day) return toast(asked ? `${relName} has no release date for “${rec.title}”.` : `Couldn’t get the release date from ${relName}. Try again in a moment.`);
         released = day;
+        // A movie or series goes on that one day: an end date would read as having watched it ever since.
+        if (kind !== 'game' && form.dataset.kind === 'period') clearEnd();
         fillDate(form, 's', parseD(day));
-        if (!asked) toast('Couldn’t get the exact day from RAWG, so only the year is filled in.');
+        if (!asked) toast(`Couldn’t get the exact day from ${relName}, so only the year is filled in.`);
       });
     const pick = (rec) => {
       if (isSong) picked = findSong(rec) || (picked && LLSongs.sameSong(picked, rec) ? picked : { id: uid(), ...rec });
@@ -10970,11 +11109,14 @@
       field('ey').focus();
       apply();
     });
-    $('[data-end-remove]', form).addEventListener('click', () => {
+    const clearEnd = () => {
       ['ey', 'em', 'ed'].forEach((n) => (field(n).value = ''));
       ongoing.checked = false;
       syncOngoing();
       setKind('moment');
+    };
+    $('[data-end-remove]', form).addEventListener('click', () => {
+      clearEnd();
       apply();
     });
     $('[data-close]', form).addEventListener('click', closePopover);
@@ -16170,7 +16312,9 @@
         return;
       }
       if (LB.open) {
-        closeLibrary();
+        // First the ticks go, then the panel.
+        if (LB.pick.size) libUnpick();
+        else closeLibrary();
         return;
       }
       if (PP.open) {

@@ -2,6 +2,11 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. A fix-only release raises the last number, new features raise the middle one, and a big change, such as a new saved-file layout that older versions can't open, raises the first. 1.0.0 is the first Windows app published on GitHub.
 
+## 2.11.0 (20 December 2026)
+
+- Delete several at once: in Your library, tick the movies, series, games and songs you don’t want, then delete them together. Undo brings them back.
+- Release date for movies and series: a button in the form puts one on the day it came out. A series goes on the day of its first episode.
+
 ## 2.10.0 (20 December 2026)
 
 - Lists on your timeline: when you add a list of movies, series or games, you can also put them on the timeline, each on the day it came out.

@@ -1754,8 +1754,8 @@ async function handleTitleSearch(req, res, query) {
 }
 
 // A movie's or series' details once it is picked: director or creators, length or seasons, last year,
-// the synopsis, the wide picture and the main cast (for search only). A game's (kind=game): its release date,
-// for one added before AllMyLife kept it.
+// the synopsis, the wide picture, the main cast (for search only) and the day it came out (a series: its very
+// first episode). A game's (kind=game): its release date, for one added before AllMyLife kept it.
 async function handleTitleDetails(req, res, query) {
   if (!songCaller(req)) return send(res, 403, 'Forbidden');
   if (req.method !== 'GET') return send(res, 405, 'Method not allowed');
@@ -1791,6 +1791,7 @@ async function handleTitleDetails(req, res, query) {
       synopsis: synopsisOf(d.overview),
       backdrop: tmdbBackdrop(d.backdrop_path),
       cast: castOf(d.credits),
+      released: dayOf(d.release_date),
     });
   }
   return sendJson(res, 200, {
@@ -1801,6 +1802,7 @@ async function handleTitleDetails(req, res, query) {
     synopsis: synopsisOf(d.overview),
     backdrop: tmdbBackdrop(d.backdrop_path),
     cast: castOf(d.aggregate_credits),
+    released: dayOf(d.first_air_date),
   });
 }
 

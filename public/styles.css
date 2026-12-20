@@ -753,6 +753,7 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .date-row { display: grid; grid-template-columns: 1.1fr 1fr 0.8fr; gap: 6px; }
 /* The memory form: the three boxes give up a little room for Today, on the same row. */
 .date-row.has-today { grid-template-columns: 1.3fr 1fr 0.8fr auto; }
+.date-row:has([data-today]):has([data-release]) { grid-template-columns: 1.1fr 1.25fr 0.8fr auto auto; }
 .date-row .date-today { align-self: stretch; height: auto; padding-inline: 10px; } /* as tall as the boxes */
 .check { display: flex; align-items: center; gap: 7px; font-size: 14px; color: var(--muted); margin: 0 0 11px; cursor: pointer; width: fit-content; }
 .check input { width: 15px; height: 15px; accent-color: var(--accent); margin: 0; }
@@ -2869,13 +2870,26 @@ body.scrubbing, body.scrubbing * { cursor: col-resize !important; user-select: n
 .lib-group h3 i { width: 10px; height: 10px; border-radius: 3px; flex: none; align-self: center; }
 .lib-group h3 small { font-family: var(--font); font-size: 12px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
 .lib-group ul { list-style: none; margin: 0; padding: 0; }
-.lib-item { padding: 6px 0 8px; border-top: 1px solid var(--grid-major); }
+.lib-item { position: relative; padding: 6px 0 8px; border-top: 1px solid var(--grid-major); }
 .lib-item:first-child { border-top: 0; }
 .lib-row { width: 100%; display: flex; align-items: center; gap: 10px; padding: 4px 6px; margin: 0 0 0 -6px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .lib-row:hover { background: var(--hover); }
 .lib-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .lib-item.on .lib-row { background: var(--accent-soft); }
 .lib-item .ml-mems { margin: 4px 0 0 46px; }
+/* Ticked rows, deleted together: the tick as in Your photos, at the end of the row, there on hover and while any is ticked. */
+.lib-row { padding-right: 46px; }
+.lib-group { user-select: none; }
+.lib-tick { position: absolute; top: 15px; right: 12px; width: 26px; height: 26px; padding: 0; display: grid; place-items: center; border: 1.5px solid var(--muted); border-radius: 50%; background: var(--paper); color: transparent; cursor: pointer; opacity: 0; transition: opacity 0.12s; }
+.lib-tick svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.lib-item:hover .lib-tick, .lib-item:focus-within .lib-tick, .lib-panel.picking .lib-tick { opacity: 1; }
+.lib-tick:hover { border-color: var(--accent); color: var(--muted); }
+.lib-tick:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.lib-item.picked .lib-tick { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.lib-bar small { margin-left: 8px; font-size: 13px; font-weight: 400; color: var(--muted); }
+.lib-bar .link-btn { margin: 0; }
+.lib-bar .danger-text { color: var(--danger); }
+.lib-bar + .lib-credit { border-top: 0; }
 .lib-empty p:not(.ds-empty), .lib-none { font-size: 14px; line-height: 1.55; color: var(--muted); }
 .lib-none { margin: 20px 0; }
 .lib-credit { flex: none; margin: 0; padding: 8px 22px 10px; border-top: 1px solid var(--grid-major); }

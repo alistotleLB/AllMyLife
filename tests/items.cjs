@@ -126,6 +126,7 @@ async function app(api, shots) {
 
     // 4. Its card: the facts, "Watched 23 Dec 2017", the synopsis, no list of titles.
     const openCard = async (id) => {
+      await b.waitFor(`document.querySelector('#lanes [data-ev="${id}"]')`, 5000).catch(() => { throw new Error(`the item ${id} is not drawn on the timeline`); });
       await b.ev(`(() => { const el = document.querySelector('#lanes [data-ev="${id}"]'); el.scrollIntoView({ block: 'center' }); return 1; })()`);
       await sleep(200);
       await b.ev(`(document.querySelector('#lanes [data-ev="${id}"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })), 1)`);
@@ -385,6 +386,72 @@ async function app(api, shots) {
     await b.click('.item-form [data-add-date]');
     await sleep(1500);
     await waitSaved((x) => gameOf(x).start === todayS, 'today, chosen while RAWG was still answering');
+    await b.key('Escape');
+
+    // 13. A movie and a series have Today and Release date. A series goes on the day of its very first episode:
+    // never a later season's, and never a span. One from before the day was kept asks TMDB for it.
+    api.state.dayWait = 0;
+    const addKind = async (ci, n) => {
+      await b.click('#addBtn');
+      await b.waitFor(`!document.querySelector('#ctxMenu').hidden`, 3000);
+      await b.click(`#ctxMenu [data-ci="${ci}"]`);
+      await b.waitFor(`document.querySelector('.item-form [data-media-q]')`, 4000);
+      expect(await b.ev(`document.querySelector('.item-form [data-release]').disabled && !!document.querySelector('.item-form [data-today="s"]')`), 'the form has no Today, or offers a release date before anything is picked');
+      await b.type('padd');
+      await b.waitFor(`document.querySelectorAll('[data-media-results] .song-row').length === ${n}`, 5000);
+      if (n > 1) await b.key('ArrowDown');
+      await b.key('Enter');
+      await b.waitFor(`document.querySelector('.item-form').classList.contains('has-pick')`, 4000);
+      await b.click('.item-form [data-add-date]');
+    };
+    const last = (x, kind) => { const ids = x.titles.filter((t) => t.kind === kind).map((t) => t.id); return x.events.filter((e) => e.solo && (e.titles || []).some((id) => ids.includes(id))).pop() || {}; };
+    await addKind(2, 1);
+    await waitSaved((x) => last(x, 'series').start === todayS, 'the series dated today');
+    const fit = await b.ev(`(() => { const row = document.querySelector('.item-form [data-dated] .date-row'); const r = row.getBoundingClientRect(); const all = [...row.children].map((c) => c.getBoundingClientRect()); const m = row.querySelector('select').getBoundingClientRect(); return { out: all.some((c) => c.right > r.right + 1), rows: new Set(all.map((c) => Math.round(c.top))).size, month: Math.round(m.width), clip: [...row.querySelectorAll('button')].some((c) => c.scrollWidth > c.clientWidth + 1) }; })()`);
+    expect(!fit.out && fit.rows === 1 && !fit.clip && fit.month >= 90, `the date row of a series does not fit: ${JSON.stringify(fit)}`);
+    await b.click('.item-form [data-release]');
+    d = await waitSaved((x) => last(x, 'series').start === '2019-12-20', 'the series on the day of its first episode');
+    expect(!last(d, 'series').end && last(d, 'series').released === '2019-12-20', `the series saved as ${JSON.stringify(last(d, 'series'))}`);
+    expect(await b.ev(`document.querySelector('.item-form [data-dated] > span').textContent`) === 'Released', 'the series form does not say Released');
+    if (shots) await b.shot(path.join(shots, 'items-series-form.png'));
+    // An end date goes when Release date is clicked: one day, never a span.
+    await b.click('.item-form [data-add-end]');
+    await b.ev(`(() => { const f = document.querySelector('.item-form'); const s = f.querySelector('[name="ey"]'); s.value = '2021'; s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
+    await waitSaved((x) => last(x, 'series').end === '2021', 'the series with an end date');
+    await b.click('.item-form [data-release]');
+    await waitSaved((x) => last(x, 'series').start === '2019-12-20' && !last(x, 'series').end && last(x, 'series').released === '2019-12-20', 'the series on its one release day');
+    // Out today: Release date says Released, Today says Watched.
+    await b.ev(`(() => { __allmylifeUndo.data().titles.find((t) => t.kind === 'series').released = '${todayS}'; return 1; })()`);
+    await b.click('.item-form [data-release]');
+    await waitSaved((x) => last(x, 'series').released === todayS, 'a series out today');
+    await b.click('.item-form [data-today="s"]');
+    await waitSaved((x) => last(x, 'series').start === todayS && !last(x, 'series').released, 'a series watched on the day it came out');
+    // Today again: watched then, not released.
+    await b.click('.item-form [data-today="s"]');
+    await waitSaved((x) => last(x, 'series').start === todayS && !last(x, 'series').released, 'the series back on today');
+    expect(await b.ev(`document.querySelector('.item-form [data-dated] > span').textContent`) === 'Watched', 'the series form does not say Watched for today');
+    await b.ev(`(() => { delete __allmylifeUndo.data().titles.find((t) => t.kind === 'series').released; return 1; })()`);
+    await b.click('.item-form [data-release]');
+    d = await waitSaved((x) => last(x, 'series').start === '2019-12-20', 'the first day of a series saved before 2.10.0');
+    expect(d.titles.find((t) => t.kind === 'series').released === '2019-12-20', 'the day TMDB gave was not kept');
+    // With no day to be had, the year alone.
+    await b.click('.item-form [data-today="s"]');
+    api.state.noDay = true;
+    await b.ev(`(() => { delete __allmylifeUndo.data().titles.find((t) => t.kind === 'series').released; return 1; })()`);
+    await b.click('.item-form [data-release]');
+    await waitSaved((x) => last(x, 'series').start === '2019', 'the year alone for a series with no known day');
+    api.state.noDay = false;
+    await b.key('Escape');
+    await addKind(1, 3);
+    const film = await b.ev(`(() => { const x = __allmylifeUndo.data(); const e = x.events[x.events.length - 1]; return x.titles.find((t) => t.id === e.titles[0]); })()`);
+    await b.click('.item-form [data-release]');
+    await waitSaved((x) => x.events[x.events.length - 1].start === film.released && x.events[x.events.length - 1].released === film.released, 'the movie on its release date');
+    if (shots) {
+      await b.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+      await b.setSize(1000, 640);
+      await b.shot(path.join(shots, 'items-movie-form-small-dark.png'));
+      await b.setSize(1400, 900);
+    }
     await b.key('Escape');
     expect(!b.errors.length, `the page reported errors: ${b.errors.join(' | ')}`);
   } finally {

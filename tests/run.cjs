@@ -6,7 +6,7 @@
  *   npm test -- --only server        one check (syntax, server, tidy, storage, missing, safety, undo, tour, flags,
  *                                    add, memform, dates, drag, undokeys, unsaved, keyboard, view, focus, search, startover, backup, bigbackup,
  *                                    reader, media, import, daysheet, daylayer, importscreen, instagram, x, desktop, health, lifeline, dblclick, card, photoimport,
- *                                    bigsave, songs, titles, items, list, onthisday, people, scrub, map, photos)
+ *                                    bigsave, songs, titles, items, library, list, onthisday, people, scrub, map, photos)
  *   node tests/import-reader.cjs     the Facebook reader, the media server and the import also run alone
  *   node tests/server-media.cjs      (import-flow.cjs --alone skips the part that needs the fixture)
  *   node tests/import-flow.cjs
@@ -16,6 +16,7 @@
  *   node tests/titles.cjs [--shots <dir>] movies, series and games, and Your library, against a stub of TMDB and RAWG
  *   node tests/list-import.cjs [--shots <dir>] adding a list of games, movies or series from a text file, against stubs of RAWG and TMDB
  *   node tests/items.cjs [--shots <dir>]  movies, series, songs and games on their own, against the same stub
+ *   node tests/library.cjs [--shots <dir>] ticking and deleting several items in Your library
  *   npm test -- --only tour --shots <folder>
  *                                    also save a picture of each tour step
  *   npm test -- --built              run the desktop check on the built app
@@ -45,7 +46,7 @@ function expect(cond, msg) {
 
 // ---------- syntax ----------
 async function syntax() {
-  for (const f of ['server.js', 'electron/main.cjs', 'electron/preload.cjs', 'electron/quiet.cjs', 'electron/storage.cjs', 'electron/health.cjs', 'public/app.js', 'public/fbimport.js', 'public/igimport.js', 'public/ximport.js', 'public/import.js', 'public/platforms.js', 'public/songs.js', 'public/titles.js', 'public/listimport.js', 'public/listfilms.js', 'public/listui.js', 'scripts/publish.cjs', 'tools/make-fb-fixture.cjs', 'tools/make-fb-stress.cjs', 'tools/stress-import.cjs', 'tools/bench-save.cjs', 'tools/bench-page.cjs', 'tests/browser.cjs', 'tests/edge.cjs', 'tests/import-reader.cjs', 'tests/server-media.cjs', 'tests/import-flow.cjs', 'tests/day-sheet.cjs', 'tests/day-layer.cjs', 'tests/import-screen.cjs', 'tests/import-instagram.cjs', 'tests/import-x.cjs', 'tests/songs.cjs', 'tests/titles.cjs', 'tests/items.cjs', 'tests/big-backup.cjs', 'tests/photos.cjs', 'tools/screenshot-shots.cjs', 'tools/match-films.cjs']) {
+  for (const f of ['server.js', 'electron/main.cjs', 'electron/preload.cjs', 'electron/quiet.cjs', 'electron/storage.cjs', 'electron/health.cjs', 'public/app.js', 'public/fbimport.js', 'public/igimport.js', 'public/ximport.js', 'public/import.js', 'public/platforms.js', 'public/songs.js', 'public/titles.js', 'public/listimport.js', 'public/listfilms.js', 'public/listui.js', 'scripts/publish.cjs', 'tools/make-fb-fixture.cjs', 'tools/make-fb-stress.cjs', 'tools/stress-import.cjs', 'tools/bench-save.cjs', 'tools/bench-page.cjs', 'tests/browser.cjs', 'tests/edge.cjs', 'tests/import-reader.cjs', 'tests/server-media.cjs', 'tests/import-flow.cjs', 'tests/day-sheet.cjs', 'tests/day-layer.cjs', 'tests/import-screen.cjs', 'tests/import-instagram.cjs', 'tests/import-x.cjs', 'tests/songs.cjs', 'tests/titles.cjs', 'tests/items.cjs', 'tests/library.cjs', 'tests/big-backup.cjs', 'tests/photos.cjs', 'tools/screenshot-shots.cjs', 'tools/match-films.cjs']) {
     execFileSync(process.execPath, ['--check', path.join(ROOT, f)], { stdio: 'pipe' });
   }
   // Two functions with the same name in one scope pass --check, but the later one silently replaces the
@@ -327,7 +328,7 @@ async function bigSaveCheck() {
   const tl = JSON.stringify({ updatedAt: 'a', layers: [], events: [...filler, ...kept] });
   fs.writeFileSync(path.join(dir2, 'allmylife.json'), tl);
   fs.writeFileSync(path.join(dir2, 'undo-history.json'), JSON.stringify({ version: 1, stamp: 'a', past: [{ label: 'x', diff: { lists: { events: { ch: [['e1', JSON.stringify(filler)]] } } } }], future: [] }));
-  const s2 = await startServer(dir2, 4797);
+  const s2 = await startServer(dir2, 4794);
   s2.child.kill();
   const left = new Set(fs.readdirSync(photos));
   expect(left.size === 100 && names.slice(0, 100).every((n) => left.has(`${n}.jpg`)), `the clean-up left ${left.size} photos instead of the 100 the timeline names`);
@@ -3902,6 +3903,8 @@ async function mapCheck() {
     // Movies, series and games: the keys, the search through the server (stub), the form, Undo, the card, Your library.
     titles: () => require('./titles.cjs').check({ shots: SHOTS }),
     items: () => require('./items.cjs').check({ shots: SHOTS }),
+    // Your library: ticking rows and deleting them together.
+    library: () => require('./library.cjs').check({ shots: SHOTS }),
     // A list of titles from a text file: reading it, matching (stub), the wall, the questions, adding, carrying on.
     list: () => require('./list-import.cjs').check({ shots: SHOTS }),
     // On this day: what matches a day, the panel, its keys and ways in, and that it never saves.
