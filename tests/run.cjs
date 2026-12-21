@@ -6,7 +6,7 @@
  *   npm test -- --only server        one check (syntax, server, tidy, storage, missing, safety, undo, tour, flags,
  *                                    add, memform, dates, drag, undokeys, unsaved, keyboard, view, focus, search, startover, backup, bigbackup,
  *                                    reader, media, import, daysheet, daylayer, importscreen, instagram, x, desktop, health, lifeline, dblclick, card, photoimport,
- *                                    bigsave, songs, titles, items, library, list, onthisday, people, oldprofiles, scrub, map, photos, degree, lanenames, layermove, settings)
+ *                                    bigsave, songs, titles, items, library, list, onthisday, people, oldprofiles, scrub, map, audit, design, photos, degree, lanenames, layermove, settings)
  *   node tests/import-reader.cjs     the Facebook reader, the media server and the import also run alone
  *   node tests/server-media.cjs      (import-flow.cjs --alone skips the part that needs the fixture)
  *   node tests/import-flow.cjs
@@ -3093,7 +3093,9 @@ async function onThisDayCheck() {
     const n10 = await matches();
     await b.ev(`__allmylifeUndo.change((d) => { d.events.find((e) => e.id === 'o_keys').start = '2019-12-20'; }, 'Move'); 1`);
     const n10m = await matches();
-    expect(n10 >= 1 && n10m === n10 - 1, `behind the day sheet, moving "Got the keys" off the day left the search bar at ${n10m} (was ${n10})`);
+    // A search goes before the day's highlight: it counts and lights up everything it found, as its own list does.
+    const found10 = await b.ev(`__allmylifeUndo.data().events.filter((e) => e.start && JSON.stringify(e).toLowerCase().includes('peckham')).length`);
+    expect(n10 >= 1 && n10m === n10 && n10 === found10, `a search with a day open counts ${n10}, then ${n10m} after a memory left the day; ${found10} hold the word`);
     await b.ev('__allmylifeUndo.undo(); 1');
     expect((await matches()) === n10, `behind the day sheet, undoing the move left the search bar at ${await matches()}, not ${n10}`);
     await search('');
@@ -3936,6 +3938,8 @@ async function mapCheck() {
     map: mapCheck,
     // What the audit of 20 Dec 2026 found, fixed in 2.13.0.
     audit: () => require('./audit.cjs').check({ withDemo }),
+    // What the design audit of 20 Dec 2026 found, fixed in 2.13.1.
+    design: () => require('./design.cjs').check({ withDemo, shots: SHOTS }),
     // Your photos: the panel, its filters, the outline and month line, the viewer, picking and what picked photos can do.
     photos: () => require('./photos.cjs').check({ withDemo, PHOTO_DROP, waitSavedFile, shots: SHOTS }) };
   for (const [name, fn] of Object.entries(checks)) {

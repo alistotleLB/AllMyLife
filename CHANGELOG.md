@@ -2,6 +2,10 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. A fix-only release raises the last number, new features raise the middle one, and a big change, such as a new saved-file layout that older versions can't open, raises the first. 1.0.0 is the first Windows app published on GitHub.
 
+## 2.13.1 (20 December 2026)
+
+- General performance and stability improvements.
+
 ## 2.13.0 (20 December 2026)
 
 - More room under the timeline: Your library and Your map have their own buttons there. Color codes moved to the ⋯ menu.

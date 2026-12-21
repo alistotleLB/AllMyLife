@@ -389,7 +389,7 @@ async function app(api, shots) {
     let g = await games();
     expect(g.map((t) => t.title).join() === 'Celeste,Hades 2,Some Unknown Thing' && g.every((t) => t.byHand), `a plain list saved as ${JSON.stringify(g)}`);
     expect((await b.ev('__allmylifeUndo.labels()')).slice(-1)[0] === 'Add a list of 3 games', 'a plain list has the wrong Undo step');
-    expect(/Look up 3 games/.test(await text('[data-lib-more]')), `Your library offers “${await text('[data-lib-more]')}”`);
+    expect(/Find details for 3 games/.test(await text('[data-lib-more]')), `Your library offers “${await text('[data-lib-more]')}”`);
 
     // 2. A key saved in the window; then the plain games get their details, keeping their records.
     await b.click('[data-lib-add="game"]');
@@ -500,10 +500,10 @@ async function app(api, shots) {
     await b.click('[data-lw="start"]');
     await settled();
     expect(await b.ev(`!document.querySelector('[data-dates]').hidden && !document.querySelector('[data-lw="dates"]').checked`) && (await text('#lwDates')) === '3 of 4 can go there, from 2001 to 2017. The rest stay in Your library.', `the switch reads “${await text('[data-dates]')}”`);
-    expect((await text('[data-lw="add"]')) === 'Add 4 to library', `with the switch off the button reads “${await text('[data-lw="add"]')}”`);
+    expect((await text('[data-lw="add"]')) === 'Add 3 and update 1', `with the switch off the button reads “${await text('[data-lw="add"]')}”`);
     await shot('7-dates-off');
     await b.click('.lw-dates .switch');
-    expect((await text('[data-lw="add"]')) === 'Add 4 to library and timeline', `with the switch on the button reads “${await text('[data-lw="add"]')}”`);
+    expect((await text('[data-lw="add"]')) === 'Add 3 and update 1', `with the switch on the button reads “${await text('[data-lw="add"]')}”`);
     await shot('8-dates-on');
     await sleep(500);
     expect(onDisk().dates === true, 'the choice was not kept with the list');
@@ -521,7 +521,7 @@ async function app(api, shots) {
     expect(put === 'Portal 2/2011-05-01/2011-05-01|Hollow Knight/2017-05-01/2017-05-01|Qqqq/2001/2001|Wwww//', `the dated list saved as ${put}`);
     const own = tl.layers.find((l) => l.holds === 'game');
     expect(own && tl.events.filter((e) => e.solo && e.start).every((e) => e.layerId === own.id), 'the dated games are not on the Games layer');
-    expect(/^Added 4 games: 3 on your timeline, 1 in Your library only/.test(await text('#toast')), `the message reads “${await text('#toast')}”`);
+    expect(/^Added 3 and updated 1 game: 3 on your timeline/.test(await text('#toast')), `the message reads “${await text('#toast')}”`);
     await sleep(700);
     const marks = await b.ev(`(() => { const w = document.querySelector('#lanesWrap'); const r = w.getBoundingClientRect(); return __allmylifeUndo.data().events.filter((e) => e.solo && e.start).filter((e) => { const m = document.querySelector('#lanes [data-ev="' + e.id + '"], #lanes [data-evs~="' + e.id + '"]'); if (!m) return false; const b = m.getBoundingClientRect(); return b.left >= r.left - 2 && b.right <= r.right + 2 && b.top >= r.top - 2 && b.top < r.bottom; }).length; })()`);
     expect(marks === 3, `${marks} of the 3 dated games are in view`);
@@ -1050,7 +1050,7 @@ async function auditApp(api, shots) {
 
     // A12. The Music tab has nothing to add as a list.
     await b.ev(`document.querySelector('[data-lib-kind="music"]').click()`);
-    expect(!/Add a list|Look up/.test(await text('[data-lib-more]')), `the Music tab offers “${await text('[data-lib-more]')}”`);
+    expect(!/Add a list|Find details/.test(await text('[data-lib-more]')), `the Music tab offers “${await text('[data-lib-more]')}”`);
 
     // A list finished or thrown away elsewhere is not added here as well.
     await open('game', 'Celeste');

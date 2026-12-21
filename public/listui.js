@@ -759,7 +759,15 @@
   const changes = (p) => p.adds.length + p.updates.length;
   // What the button does: with the switch on, also for the ones that are only missing their date.
   const todo = (p) => changes(p) + (L && L.dates ? moves(p).length : 0);
-  const addLabel = (p) => (!todo(p) ? 'Done' : L && L.upgrade ? `Update ${some(changes(p))}` : !changes(p) ? `Put ${num(todo(p))} on timeline` : todo(p) > changes(p) ? `Add ${num(changes(p))} new, and put ${num(todo(p) - changes(p))} on timeline` : `Add ${num(todo(p))} to library${L && L.dates && datesOf(p).length ? ' and timeline' : ''}`);
+  // The ones there by name only get their details: updated, never counted as new.
+  const addLabel = (p) => {
+    if (!todo(p)) return 'Done';
+    if (L && L.upgrade) return `Update ${some(changes(p))}`;
+    const [n, up, more] = [p.adds.length, p.updates.length, todo(p) - changes(p)];
+    if (!n && !up) return `Put ${num(more)} on timeline`;
+    const what = !n ? `Update ${num(up)}` : up ? `Add ${num(n)} and update ${num(up)}` : more ? `Add ${num(n)} new` : `Add ${num(n)} to library${L && L.dates && datesOf(p).length ? ' and timeline' : ''}`;
+    return more ? `${what}, and put ${num(more)} on timeline` : what;
+  };
   let adding = null; // closing the app waits for it (flush)
   const finish = (p) => adding || (adding = finishNow(p).finally(() => (adding = null)));
   async function finishNow(p) {
@@ -782,7 +790,7 @@
     const other = mixed([...p.adds, ...p.updates], kind);
     const dates = !up && !!L && L.dates === true;
     const moved = dates ? moves(p).length : 0;
-    const put = n || moved ? apply(p, up ? `Look up ${some(n)}` : n ? `Add a list of ${someOf(n, other)}` : `Put ${someOf(moved, films(kind))} on the timeline`, dates) : { ids: [], titles: 0 };
+    const put = n || moved ? apply(p, up ? `Find details for ${some(n)}` : n ? `Add a list of ${someOf(n, other)}` : `Put ${someOf(moved, films(kind))} on the timeline`, dates) : { ids: [], titles: 0 };
     if (!put) return;
     // The kept list goes only once the timeline with its games is saved: until then it can be added again.
     const list = L;
@@ -802,7 +810,12 @@
     const extra = have > 0 && !up ? `. ${num(have)} ${have === 1 ? 'was' : 'were'} there already` : '';
     if (!n && moved) H.toast(`Put ${films(kind) ? count(on, 'title', 'titles') : count(on, ...words.n)} on your timeline`, { label: 'Undo', fn: H.undo });
     else if (!n) H.toast(up ? 'Nothing to update' : `These ${words.of} are all in Your library already`);
-    else H.toast(up ? `Updated ${count(n, ...words.n)}` : `Added ${other ? count(n, 'title', 'titles') : count(n, ...words.n)}${where}${extra}`, { label: 'Undo', fn: H.undo });
+    else {
+      const [added, filled] = up ? [0, n] : [p.adds.length, p.updates.length];
+      const named = (k) => (other ? count(k, 'title', 'titles') : count(k, ...words.n));
+      const placed = on ? `: ${num(on)} on your timeline` : '';
+      H.toast(!filled ? `Added ${named(added)}${where}${extra}` : `${added ? `Added ${num(added)} and updated` : 'Updated'} ${named(filled)}${placed}${extra}`, { label: 'Undo', fn: H.undo });
+    }
   }
   let done = null; // a list that is added, its file kept until the timeline is saved
   function clearDone() {

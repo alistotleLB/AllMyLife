@@ -302,7 +302,7 @@ async function app(api, shots) {
     await b.click('#menuBtn');
     await b.click('[data-act="library"]');
     await b.waitFor(`!document.querySelector('#libPanel').hidden && document.querySelectorAll('#libPanel .lib-item').length >= 3`, 3000).catch(() => { throw new Error('Your library did not open'); });
-    expect(await b.ev(`(() => { const g = [...document.querySelectorAll('#libPanel .lib-group')].find((x) => /^Not placed/.test(x.querySelector('h3').textContent)); const r = g && [...g.querySelectorAll('.lib-row')].find((x) => x.querySelector('b').textContent === ${JSON.stringify(lone.title)}); return !!r && !r.querySelector('.lib-when').textContent.trim(); })()`), 'the movie with no date is not in Your library');
+    expect(await b.ev(`(() => { const g = [...document.querySelectorAll('#libPanel .lib-group')].find((x) => /^No date yet/.test(x.querySelector('h3').textContent)); const r = g && [...g.querySelectorAll('.lib-row')].find((x) => x.querySelector('b').textContent === ${JSON.stringify(lone.title)}); return !!r && !r.querySelector('.lib-when'); })()`), 'the movie with no date is not in Your library');
     await b.ev(`(() => { const q = document.querySelector('[data-lib-q]'); q.value = 'whishaw'; q.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
     expect(await b.ev(`[...document.querySelectorAll('#libPanel .lib-row b')].map((x) => x.textContent).join() === 'Paddington 2'`), 'searching Your library for an actor did not find the movie');
     await b.ev(`(() => { const q = document.querySelector('[data-lib-q]'); q.value = ''; q.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);

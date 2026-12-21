@@ -41,8 +41,8 @@ async function check({ withDemo }) {
     // 2. Its date: nothing is saved until a choice is made; then it goes on your own Movies layer, not a second one.
     const start = async () => (await data()).events.find((e) => e.id === 'solo_pb').start;
     await b.click('[data-lib-do="when"]');
-    expect((await start()) === '' && (await b.ev(`[...document.querySelectorAll('[role=menuitem]')].map((x) => x.textContent).join('|')`)).includes('The day it came out, 3 Jul 2004'), 'the choices for its date are missing, or it was dated at once');
-    await b.ev(`[...document.querySelectorAll('[role=menuitem]')].find((x) => /The day it came out/.test(x.textContent)).click()`);
+    expect((await start()) === '' && (await b.ev(`[...document.querySelectorAll('[role=menuitem]')].map((x) => x.textContent).join('|')`)).includes('Release date, 3 Jul 2004'), 'the choices for its date are missing, or it was dated at once');
+    await b.ev(`[...document.querySelectorAll('[role=menuitem]')].find((x) => /^Release date/.test(x.textContent)).click()`);
     await sleep(250);
     const d = await data();
     const movies = d.layers.filter((l) => l.name.toLowerCase() === 'movies');
