@@ -1,8 +1,10 @@
 # AllMyLife (called LifeLine up to 1.15.0): where things stand
 
-*Updated 21 December 2026 (2.13.0 and 2.13.1 merged into main, not released)*
+*Updated 21 December 2026 (2.13.1 released)*
 
 ## Now
+
+- **2.13.1 RELEASED 21 Dec 2026** (https://github.com/alistotleLB/AllMyLife/releases/tag/v2.13.1), release commit fe3da2d: 2.11.0, 2.12.0, 2.13.0 and 2.13.1 together (each keeps its own section in What's new). All 54 checks passed (the speed checks alone; `bigbackup` in 162 s). Built in `LifeLine-release`, uploaded as a draft, the built app passed the desktop check, then published; installer 129.6 MB, portable 113.5 MB; the live latest.yml matches the installer, and the README button downloads it. README pictures retaken for this release. **Not checked:** an older installed copy offering the update, real TMDB and RAWG lookups.
 
 - **2.13.1, 20 Dec 2026, merged into main 21 Dec (commit a2320e1), NOT released: every finding of the 20 Dec design audit fixed** (Ali: "Fix everything"). The audit covered 2.11.0 to 2.13.0: 16 findings, the small polish items, and two unproven ones that turned out possible. The ones that mattered most: opening a title whose memory is out of sight faded the whole timeline; a search counted and lit up the wrong memories while a title was open; deleting a title watched twice took both viewings without asking; each viewing now has its own Edit. Also: small windows, the keyboard in menus, layer names that broke inside a word, one name for "No date yet", and a month typed without a year now says it can't be kept. How it works: `docs/ARCHITECTURE.md`.
   - **Reviews:** Codex (code, Astra): 8 findings, 7 fixed. Not changed: opening a dated title still ends a search (2.13.0's "one search or highlight at a time"). Codex (eight screenshots): 5 points, 2 fixed (a long search now says how many results it leaves out; the picture chooser says to choose). Not changed: the library beside the timeline in a narrow window, where the stars sit, and "Discard", as they are the look Ali chose or the same in every form. Gemini had no quota left.
