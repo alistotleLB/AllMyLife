@@ -45,6 +45,7 @@ async function main() {
   for (const e of demo.events) if (pics[e.id]) { e.photos = [{ id: `ph_${e.id}`, ...pics[e.id] }]; e.cover = `ph_${e.id}`; }
   fs.mkdirSync(path.join(dataDir, 'photos'), { recursive: true });
   for (const f of fs.readdirSync(PICS)) if (f.endsWith('.jpg')) fs.copyFileSync(path.join(PICS, f), path.join(dataDir, 'photos', f));
+  fs.writeFileSync(path.join(dataDir, 'allmylife.json'), JSON.stringify(demo)); // (photos without a timeline: "Your timeline file is missing")
   const server = guard(spawn(process.execPath, [path.join(ROOT, 'server.js')], {
     // The made-up Facebook backup (Maya Okafor) is the import source for the day sheet screens.
     env: { ...process.env, ALLMYLIFE_PORT: String(PORT), ALLMYLIFE_DATA_DIR: dataDir, ALLMYLIFE_IMPORT_DIR: path.join(ROOT, 'tests', 'fixtures', 'facebook-html') },
@@ -102,6 +103,9 @@ async function main() {
       await ev(`localStorage.clear(); 1`);
       await cdp('Page.navigate', { url: `http://localhost:${PORT}/` });
       await sleep(2200);
+      // The line "Your life has no backup yet" is closed first, as someone would.
+      await ev(`(() => { const x = [...document.querySelectorAll('button')].find((b) => b.offsetParent && /no backup yet/.test((b.parentElement || {}).textContent || '') && !b.textContent.includes('Back up')); if (x) x.click(); return 1; })()`);
+      await sleep(300);
       await shot.steps(tools);
       await sleep(shot.settle ?? 700);
       const { data } = await cdp('Page.captureScreenshot', { format: 'png' });

@@ -34,10 +34,10 @@
 
   // A table saved by another app (Letterboxd, IMDb, a spreadsheet) as a plain list: its titles, with their years.
   // Only with a first row that names the columns, the title and another usual one ("Game, The" is a title); anything
-  // else comes back as it is.
+  // else comes back as it is. `films`: the list is one of movies or series (the headings only mean something to those).
   const COLUMN = { title: /^(title|name|movie|film|game|show|series|(movie|film|game|series|show) (title|name)|primary ?title)$/i, year: /^(year|release ?year|year released|release ?date|released|first air date)$/i, type: /^(title ?type|type|kind|media ?type)$/i };
   const OTHER = /^(#|no\.?|id|const|position|.*\b(date|rating|ur[il]|votes|score)|genres?|directors?|developers?|publishers?|platforms?|consoles?|systems?|stores?|formats?|status|notes?|comments?|tags?|review|watched|rewatch|played|owned|hours|runtime.*|seasons?|episodes?|country|language)$/i;
-  function table(text) {
+  function table(text, films = false) {
     const first = /^\ufeff?[^\r\n]*/.exec(text)[0];
     const sep = [',', ';', '\t'].find((s) => first.includes(s));
     if (!sep) return text;
@@ -75,9 +75,10 @@
       const of = /episode|game/i.test(type) ? '' : /series|show|^tv$/i.test(type) ? 'Series' : /movie|film/i.test(type) ? 'Movies' : '';
       groups[of].push(y && !/\((?:19|20)\d\d\)$/.test(title) ? `${title} (${y[0]})` : title);
     }
-    // Headings only when the table holds both.
-    const both = groups.Movies.length && groups.Series.length;
-    return Object.entries(groups).flatMap(([k, list]) => (k && both && list.length ? [k, ...list] : list)).join('\n');
+    // A film list gets a heading wherever the table says a type, so a list of series alone isn't added as movies. A list
+    // of games would read a heading as a title: there only when the table holds both, as before.
+    const heads = films || (groups.Movies.length && groups.Series.length);
+    return Object.entries(groups).flatMap(([k, list]) => (k && heads && list.length ? [k, ...list] : list)).join('\n');
   }
 
   const tidy = (s) => String(s).replace(/\p{Surrogate}/gu, '').replace(/[™®©\u200b\ufeff]/g, '').replace(/[’‘]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, ' ').trim();

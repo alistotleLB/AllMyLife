@@ -213,6 +213,73 @@ async function check({ shots = null } = {}) {
     expect(same(fixes.old, [true, 0, 0, 1, 0, 'well done', 'Replying to @tunde_b', 'posts', 'and more']), `the older archive's pictures are on X's servers, not missing from the folder: ${JSON.stringify(fixes.old)}`);
     expect(fixes.stopped === 'AbortError', `Cancel after the last file was read: ${fixes.stopped}`);
 
+    // Many long and edited posts: each long post's words are cleaned once (not once for every post: half a minute,
+    // frozen, for 20,000), the versions are listed once, and the read pauses as it goes, so Cancel is heard.
+    const big = await b.ev(`(async () => {
+      const at = (i) => Date.UTC(2020, 0, 1) + i * 3600000;
+      const words = (i) => 'Number ' + i + ' of many posts about the ferry to Tarkwa Bay. ' + 'And it goes on. '.repeat(20);
+      const tweets = [];
+      const notes = [];
+      for (let i = 0; i < 1200; i++) {
+        const long = i >= 1100;
+        const tw = { id_str: String(1000 + i), created_at: new Date(at(i)).toISOString(), full_text: long ? words(i).slice(0, 270) + '…' : words(i).slice(0, 60) };
+        if (long) notes.push({ noteTweet: { createdAt: new Date(at(i) + 1000).toISOString(), core: { text: words(i), urls: [] } } });
+        if (!i) tw.coordinates = { coordinates: [3.4, 6.4] };
+        tweets.push({ tweet: tw });
+        if (i < 200) {
+          tw.edit_info = { initial: { editTweetIds: [tw.id_str, '5' + tw.id_str] } };
+          tweets.push({ tweet: { ...tw, id_str: '5' + tw.id_str, full_text: 'Edited ' + i } });
+        }
+      }
+      const src = () => LLImport.memorySource('b', { 'data/tweets.js': 'window.YTD.tweets.part0 = ' + JSON.stringify(tweets), 'data/note-tweet.js': 'window.YTD.note_tweet.part0 = ' + JSON.stringify(notes) });
+      let cleaned = 0;
+      let walked = 0;
+      const { normalize } = String.prototype;
+      const { entries } = Map.prototype;
+      String.prototype.normalize = function (f) { cleaned++; return normalize.call(this, f); };
+      Map.prototype.entries = function () { walked++; return entries.call(this); };
+      let r;
+      try {
+        r = await LLX.read(src(), { timeZone: 'Africa/Lagos' });
+      } finally {
+        String.prototype.normalize = normalize;
+        Map.prototype.entries = entries;
+      }
+      const ctl = new AbortController();
+      const stopped = await LLX.read(src(), { signal: ctl.signal, placeName: async (lat, lon) => (setTimeout(() => ctl.abort(), 0), { name: 'Lagos, NG', lat, lon }) }).then(() => 'not stopped', (e) => e.name);
+      return { ok: r.ok, posts: r.posts.length, long: r.report.longPosts, edits: r.report.edits, whole: r.posts.filter((p) => p.text.length > 280).length, edited: r.posts.filter((p) => p.text.startsWith('Edited ')).length, cleaned, walked, stopped };
+    })()`);
+    expect(big.ok && big.posts === 1200 && big.long === 100 && big.whole === 100 && big.edits === 200 && big.edited === 200, `many long and edited posts: ${JSON.stringify(big)}`);
+    expect(big.cleaned < 12000 && big.walked < 50, `long and edited posts are read slowly (words cleaned, lists walked): ${big.cleaned}, ${big.walked}`);
+    expect(big.stopped === 'AbortError', `Cancel while the posts are put together: ${big.stopped}`);
+    // The long posts' words are looked up by time, not by going through them all: written here in the opposite order.
+    // Of two that both fit, the first in the file is still the one taken.
+    const lookup = await b.ev(`(async () => {
+      const at = (i) => Date.UTC(2021, 0, 1) + i * 3600000;
+      const words = (i, end) => 'Number ' + i + ' of many posts about the ferry to Tarkwa Bay. ' + 'And it goes on. '.repeat(20) + end;
+      const tweets = [];
+      const notes = [];
+      const note = (i, late, end) => notes.unshift({ noteTweet: { createdAt: new Date(at(i) + late).toISOString(), core: { text: words(i, end), urls: [] } } });
+      for (let i = 0; i < 1500; i++) {
+        tweets.push({ tweet: { id_str: String(1000 + i), created_at: new Date(at(i)).toISOString(), full_text: words(i, '').slice(0, 270) + '…' } });
+        note(i, i === 7 ? -5000 : 5000, 'end ' + i);
+      }
+      note(9, 6000, 'too late');
+      note(7, 4000, 'first in the file');
+      const { find } = Array.prototype;
+      let looked = 0;
+      Array.prototype.find = function (fn, self) { return find.call(this, (...a) => (looked++, fn.apply(self, a))); };
+      let r;
+      try {
+        r = await LLX.read(LLImport.memorySource('b', { 'data/tweets.js': 'window.YTD.tweets.part0 = ' + JSON.stringify(tweets), 'data/note-tweet.js': 'window.YTD.note_tweet.part0 = ' + JSON.stringify(notes) }), { timeZone: 'Africa/Lagos' });
+      } finally {
+        Array.prototype.find = find;
+      }
+      return { looked, long: r.report.longPosts, ends: r.posts.filter((p, i) => !p.text.endsWith('end ' + i)).map((p) => [p.key, p.text.slice(-17)]) };
+    })()`);
+    expect(lookup.long === 1500 && same(lookup.ends, [['xp-1007', 'first in the file']]), `the words of long posts, by time: ${JSON.stringify(lookup)}`);
+    expect(lookup.looked < 50000, `every long post is gone through for every post: ${lookup.looked} looked at`);
+
     // ── the engine: X's own layers, never a Facebook day; X's posts with pictures on its photos layer (1.15.0)
     const built = await b.ev(`(async () => {
       const rec = await __x.read();
@@ -239,6 +306,7 @@ async function check({ shots = null } = {}) {
       await b.shot(path.join(shots, `${name}.png`));
     };
     await b.click('#menuBtn');
+    await b.click('#menu [data-sub="import"]');
     await b.click('#menu [data-act="social"]');
     await b.waitFor(`!document.querySelector('#fbDrawer').hidden && document.querySelector('#fbDrawer [data-fbi="plat"][data-kind="x"]')`, 3000).catch(() => { throw new Error('the drawer has no X choice'); });
     await shot('x-01-platform');
@@ -313,6 +381,7 @@ async function check({ shots = null } = {}) {
     }, 'Change'), 1`);
     await b.ev(`document.querySelector('#fbDrawer [data-fbi="close"]')?.click(), 1`);
     await b.click('#menuBtn');
+    await b.click('#menu [data-sub="import"]');
     await b.click('#menu [data-act="social"]');
     await b.waitFor(`document.querySelector('#fbDrawer [data-fbi="plat"][data-kind="x"]')`, 3000);
     await b.click('#fbDrawer [data-fbi="plat"][data-kind="x"]');
@@ -323,6 +392,20 @@ async function check({ shots = null } = {}) {
     // Facebook has only photos there, so X would share Instagram's posts layer, and says so.
     const shareWith = await b.ev(`[document.querySelector('#fbDrawer [data-fbi="lay-shared"]').textContent, (LLImport.findLayer(__allmylifeUndo.data(), 'x', 'posts', true) || {}).id].join('|')`);
     expect(shareWith === 'Shared with Instagram|li', `the layers choice with Facebook photos and Instagram posts: ${shareWith}`);
+
+    // Done counts what was put on the timeline: two pictures that are the very same file are one photo there.
+    await b.ev(`document.querySelector('#fbDrawer [data-fbi="close"]')?.click(), 1`);
+    await b.click('#menuBtn');
+    await b.click('#menu [data-sub="import"]');
+    await b.click('#menu [data-act="social"]');
+    await b.waitFor(`document.querySelector('#fbDrawer [data-fbi="plat"][data-kind="x"]')`, 3000);
+    await b.click('#fbDrawer [data-fbi="plat"][data-kind="x"]');
+    await b.ev(`(() => { const one = __x.asFiles('').find((f) => f.name.endsWith('GPic1.jpg')); return __allmylifeImportScreen.files(__x.asFiles(${JSON.stringify(ROOT)}, { '${D}tweets_media/${id(1)}-GPic2.jpg': one })); })()`);
+    await b.waitFor(`__allmylifeImportScreen.state().step === 'choose' && __allmylifeImportScreen.state().calc`, 8000).catch(async () => { throw new Error(`the X archive was not read a third time: ${JSON.stringify(await st())}`); });
+    await b.click('#fbiGo');
+    await b.waitFor(`__allmylifeImportScreen.state().step === 'done'`, 30000).catch(async () => { throw new Error(`the third import did not finish: ${JSON.stringify(await st())}`); });
+    const one = await text('#fbiDoneHead');
+    expect(/ and 1 photo\.$/.test(one), `Done, for a picture that is in the archive twice, says “${one}”`);
 
     expect(!b.errors.length, `the page reported errors: ${b.errors.join(' | ')}`);
   } finally {

@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <div class="example-bar" id="exampleBar" role="note" hidden><b>Maya’s life, an example</b> <span>Look around. Nothing here is saved.</span> <button type="button" class="btn primary small">Start my own</button></div>
   <header class="topbar">
     <div class="brand">
       <svg class="logo" viewBox="0 0 32 32" aria-hidden="true">
@@ -27,16 +28,21 @@
 
     <div class="search">
       <svg class="search-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5" /><path d="m13.2 13.2 3.3 3.3" /></svg>
-      <input id="search" type="search" placeholder="Search memories, a year or an age" autocomplete="off" spellcheck="false" aria-label="Search memories">
+      <input id="search" type="search" placeholder="Search your life" autocomplete="off" spellcheck="false" aria-label="Search your life">
       <kbd>/</kbd>
       <button type="button" class="x small search-clear" id="searchClear" title="Clear search (Esc)" aria-label="Clear search">×</button>
       <div class="search-results" id="searchResults" hidden></div>
     </div>
 
     <div class="actions">
-      <button class="btn primary" id="addBtn" type="button" title="Add a memory (N)">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11" /></svg><span class="lbl">Add memory</span>
-      </button>
+      <div class="btn-split" role="group" aria-label="Add">
+        <button class="btn primary" id="addBtn" type="button" title="Add a memory (N)">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11" /></svg><span class="lbl">Add memory</span>
+        </button>
+        <button class="btn primary" id="addMore" type="button" title="Add a movie, series, song or game" aria-label="Add a movie, series, song or game" aria-haspopup="menu" aria-expanded="false">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4" /></svg>
+        </button>
+      </div>
       <div class="btn-group" role="group" aria-label="Zoom">
         <button class="btn icon" id="zoomOut" type="button" title="Zoom out (−)" aria-label="Zoom out">
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h10" /></svg>
@@ -48,11 +54,8 @@
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 5v10M5 10h10" /></svg>
         </button>
       </div>
-      <button class="btn" id="snapBtn" type="button" title="A picture of your whole life">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7.6A1.6 1.6 0 0 1 4.6 6h1.6l1.1-1.7a1 1 0 0 1 .8-.4h3.8a1 1 0 0 1 .8.4L13.8 6h1.6A1.6 1.6 0 0 1 17 7.6v6.8a1.6 1.6 0 0 1-1.6 1.6H4.6A1.6 1.6 0 0 1 3 14.4z" /><circle cx="10" cy="10.8" r="2.7" /></svg><span class="lbl">Snapshot</span>
-      </button>
-      <button class="btn" id="playBtn" type="button" title="Play your life as a slideshow">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6.5 4.6v10.8L15.4 10z" /></svg><span class="lbl">Play</span>
+      <button class="btn" id="exploreBtn" type="button" title="Look back at your life" aria-haspopup="menu" aria-expanded="false">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.2" /><path d="m13 7-1.7 4.3L7 13l1.7-4.3z" /></svg><span class="lbl">Explore</span><svg class="chev" viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4" /></svg>
       </button>
       <button class="btn update-btn" id="updateBtn" type="button" title="Update available" aria-label="Update available" hidden>
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.5v9M6.2 8.8 10 12.6l3.8-3.8M4.5 15.5h11" /></svg><span class="lbl">Update available</span>
@@ -62,28 +65,27 @@
           <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="4.5" cy="10" r="1.3" class="fill" /><circle cx="10" cy="10" r="1.3" class="fill" /><circle cx="15.5" cy="10" r="1.3" class="fill" /></svg>
         </button>
         <div class="menu" id="menu" role="menu" hidden>
-          <div class="menu-h" id="menuH1" role="presentation">Bring in</div>
-          <button type="button" role="menuitem" data-act="photos">Add photos to the timeline…</button>
-          <button type="button" role="menuitem" data-act="list">Add a list of movies, series or games…</button>
-          <button type="button" role="menuitem" data-act="social">Import from social media…</button>
-          <hr>
-          <div class="menu-h" id="menuH2" role="presentation">See your life</div>
-          <button type="button" role="menuitem" data-act="library">Your library</button>
-          <button type="button" role="menuitem" data-act="map">Your map</button>
-          <button type="button" role="menuitem" data-act="yourphotos">Your photos <kbd>P</kbd></button>
-          <button type="button" role="menuitem" data-act="stats">Your life in numbers</button>
-          <button type="button" role="menuitem" data-act="otd">On this day <kbd>T</kbd></button>
-          <button type="button" role="menuitem" data-act="scrub">Scrub through your life</button>
-          <button type="button" role="menuitem" data-act="colors">Color codes…</button>
-          <hr>
-          <button type="button" role="menuitem" data-act="export">Back up…</button>
-          <button type="button" role="menuitem" data-act="settings">Settings</button>
+          <button type="button" role="menuitem" class="menu-undo" data-act="undo" hidden><span></span><kbd>Ctrl+Z</kbd></button>
+          <hr hidden>
           <div class="menu-sub">
-            <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" data-sub>Help<b aria-hidden="true">›</b></button>
+            <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" data-sub="import"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.5v8.5M6.6 8.8 10 12.2l3.4-3.4M3.5 13v2A1.5 1.5 0 0 0 5 16.5h10a1.5 1.5 0 0 0 1.5-1.5v-2"/></svg><span>Import…</span><b aria-hidden="true">›</b></button>
             <div class="menu inner" role="menu">
-              <button type="button" role="menuitem" data-act="tour">Show me around</button>
-              <button type="button" role="menuitem" data-act="help">Tips &amp; shortcuts <kbd>?</kbd></button>
-              <button type="button" role="menuitem" data-act="about">About AllMyLife</button>
+              <button type="button" role="menuitem" data-act="import-photos" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.8" y="4.5" width="14.4" height="11" rx="2"/><circle cx="7.3" cy="8.4" r="1.4"/><path d="m3.5 14 4.3-3.6 3 2.4 2.4-2 3.3 2.8"/></svg><span>Photos, videos and documents…</span></button>
+              <button type="button" role="menuitem" data-act="photos"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m10 3.4 2 4.2 4.6.6-3.4 3.2.9 4.6L10 13.8 5.9 16l.9-4.6L3.4 8.2 8 7.6z"/></svg><span>A few photos as memories…</span></button>
+              <button type="button" role="menuitem" data-act="social"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 4h11A1.5 1.5 0 0 1 17 5.5v6.5a1.5 1.5 0 0 1-1.5 1.5H9.5L6 16.5v-3H4.5A1.5 1.5 0 0 1 3 12V5.5A1.5 1.5 0 0 1 4.5 4z"/></svg><span>From social media…</span></button>
+            </div>
+          </div>
+          <button type="button" role="menuitem" data-act="colors"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="6.3" cy="6.8" r="2.8"/><circle cx="13.7" cy="6.8" r="2.8"/><circle cx="10" cy="13.4" r="2.8"/></svg><span>Color codes…</span></button>
+          <hr>
+          <button type="button" role="menuitem" data-act="export"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.8 4 5v4.6c0 3.7 2.5 6.5 6 7.6 3.5-1.1 6-3.9 6-7.6V5zM7.4 9.9l1.9 1.9 3.4-3.6"/></svg><span>Back up…</span></button>
+          <button type="button" role="menuitem" data-act="settings"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 6h7M14.5 6h2M3.5 14h2M9.5 14h7"/><circle cx="12.5" cy="6" r="2"/><circle cx="7.5" cy="14" r="2"/></svg><span>Settings</span></button>
+          <hr>
+          <button type="button" role="menuitem" data-act="whatcan"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.7 14.3c0-1.8-2.7-2.9-2.7-6a5 5 0 0 1 10 0c0 3.1-2.7 4.2-2.7 6zM8 17h4"/></svg><span>What can I do?</span></button>
+          <div class="menu-sub">
+            <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" data-sub="help"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.2"/><path d="M7.9 8.1a2.1 2.1 0 1 1 3.1 1.9c-.7.4-1 .8-1 1.5M10 13.7v.01"/></svg><span>Help</span><b aria-hidden="true">›</b></button>
+            <div class="menu inner" role="menu">
+              <button type="button" role="menuitem" data-act="help"><span>Tips &amp; shortcuts</span> <kbd>?</kbd></button>
+              <button type="button" role="menuitem" data-act="about"><span>About AllMyLife</span></button>
             </div>
           </div>
         </div>
@@ -91,8 +93,10 @@
     </div>
   </header>
   <div class="save-banner" id="saveBanner" role="alert" hidden></div>
+  <div class="remind" id="backupRemind" role="note" hidden></div>
 
   <div class="layout">
+    <div class="stage">
     <main class="timeline" id="timeline">
       <div class="filter-bar" id="filterBar" hidden></div>
       <div class="axis-wrap" id="axisWrap" title="Drag along the years to see your age, your country and a post from then"><svg id="axis" aria-hidden="true"></svg></div>
@@ -104,16 +108,14 @@
           <button class="add-layer-row" id="addLayerRow" type="button">+ Add a layer</button>
           <div class="hidden-row" id="hiddenRow" hidden></div>
         </div>
+        <div class="photos-hint" id="quizHint" hidden><span>Not sure where to start?</span> <button type="button" class="btn small">Answer a few easy questions</button></div>
+        <div class="photos-hint" id="photosHint" hidden>
+          <span>Have years of photos or documents in folders?</span>
+          <button type="button" class="btn small" data-hint-import>Import them…</button>
+          <button type="button" class="x" data-hint-close title="Don’t show this again" aria-label="Don’t show this again">×</button>
+        </div>
       </div>
-      <div class="lens-bar" id="lensBar" role="toolbar" aria-label="Explore your life">
-        <button class="lens-menu" id="peopleBtn" type="button" title="People" aria-expanded="false" aria-controls="pplPanel"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="7.5" cy="7" r="2.6" /><path d="M2.8 16c0-2.6 2.1-4.4 4.7-4.4s4.7 1.8 4.7 4.4M13.6 4.8a2.3 2.3 0 0 1 0 4.4M14.6 11.8c1.6.4 2.6 1.9 2.6 3.9" /></svg><span class="lens-lbl">People</span><span class="lens-count" id="peopleCount"></span><svg class="chev" viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4" /></svg></button>
-        <button class="lens-menu" id="photosBtn" type="button" title="Your photos (P)" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.8" y="4.5" width="14.4" height="11" rx="2"/><circle cx="7.3" cy="8.4" r="1.4"/><path d="m3.5 14 4.3-3.6 3 2.4 2.4-2 3.3 2.8"/></svg><span class="lens-lbl">Photos</span><span class="lens-count" id="photosCount"></span></button>
-        <button class="lens-menu" id="libraryBtn" type="button" title="Your library: movies, series, games and music" aria-pressed="false"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="1.6"/><path d="M6.5 4v12M13.5 4v12M3 8h3.5M3 12h3.5M13.5 8H17M13.5 12H17M6.5 10h7"/></svg><span class="lens-lbl">Library</span><span class="lens-count" id="libraryCount"></span></button>
-        <button class="lens-menu" id="mapBtn" type="button" title="Your map: where your memories happened" aria-haspopup="dialog"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 17.2s5.2-4.6 5.2-9a5.2 5.2 0 0 0-10.4 0c0 4.4 5.2 9 5.2 9z"/><circle cx="10" cy="8.2" r="1.9"/></svg><span class="lens-lbl">Map</span></button>
-        <button class="lens-menu" id="tagsBtn" type="button" title="Tags" aria-haspopup="dialog" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 3.5 6.5 16.5M13.5 3.5 12 16.5M4 7.5h12.5M3.5 12.5H16" /></svg><span class="lens-lbl">Tags</span><span class="lens-count" id="tagCount"></span><svg class="chev" viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4" /></svg></button>
-        <button class="lens-menu" id="unplacedBtn" type="button" title="Unplaced: memories with no date yet" aria-haspopup="dialog" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.2" stroke-dasharray="3.2 2.45" /><path d="M7.9 8.1a2.1 2.1 0 1 1 3.1 1.9c-.7.4-1 .8-1 1.5M10 13.7v.01" /></svg><span class="lens-lbl">Unplaced</span><span class="pill" id="unplacedCount"></span><svg class="chev" viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4" /></svg></button>
-        <button class="lens-menu" id="otdBtn" type="button" title="On this day (T)" aria-pressed="false" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 6.5a1 1 0 0 1 1-1h11a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1zM3.5 9h13M7 3.5v3M13 3.5v3M10 11.2v3.2" /></svg><span class="lens-lbl">On this day</span><span class="pill" id="otdCount"></span></button>
-      </div>
+      <div class="filter-bar peek-bar" id="peekBar" role="status" hidden></div>
       <div class="overview-wrap" id="overviewWrap" title="Your whole life — click or drag to move around"><svg id="overview" aria-hidden="true"></svg></div>
       <div class="scrub" id="scrub" hidden>
         <div class="scrub-line" id="scrubLine"></div>
@@ -121,15 +123,30 @@
         <section class="scrub-card" id="scrubCard" aria-label="That moment in your life"></section>
       </div>
       <p class="sr-only" id="scrubLive" aria-live="polite"></p>
-      <div class="pho-line" id="phoLine" aria-hidden="true" hidden></div>
     </main>
+    <nav class="lens-bar" id="lensBar" aria-label="Areas">
+      <button class="lens-menu" data-area="time" type="button" title="Your timeline"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5.5h8M6.5 10h10.5M4.5 14.5h7"/></svg><span class="lens-lbl">Timeline</span></button>
+      <button class="lens-menu" data-area="people" id="peopleBtn" type="button" title="Everyone in your life"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="7.5" cy="7" r="2.6" /><path d="M2.8 16c0-2.6 2.1-4.4 4.7-4.4s4.7 1.8 4.7 4.4M13.6 4.8a2.3 2.3 0 0 1 0 4.4M14.6 11.8c1.6.4 2.6 1.9 2.6 3.9" /></svg><span class="lens-lbl">People</span><span class="lens-count" id="peopleCount"></span></button>
+      <button class="lens-menu" data-area="photos" id="photosBtn" type="button" title="All your photos, videos and documents (P)"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.8" y="4.5" width="14.4" height="11" rx="2"/><circle cx="7.3" cy="8.4" r="1.4"/><path d="m3.5 14 4.3-3.6 3 2.4 2.4-2 3.3 2.8"/></svg><span class="lens-lbl">Personal Media Library</span><span class="lens-count" id="photosCount"></span></button>
+      <button class="lens-menu" data-area="library" id="libraryBtn" type="button" title="Your movies, series, games and songs"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="1.6"/><path d="M6.5 4v12M13.5 4v12M3 8h3.5M3 12h3.5M13.5 8H17M13.5 12H17M6.5 10h7"/></svg><span class="lens-lbl">Entertainment Library</span><span class="lens-count" id="libraryCount"></span></button>
+      <button class="lens-menu" data-area="map" id="mapBtn" type="button" title="Where your memories happened"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 17.2s5.2-4.6 5.2-9a5.2 5.2 0 0 0-10.4 0c0 4.4 5.2 9 5.2 9z"/><circle cx="10" cy="8.2" r="1.9"/></svg><span class="lens-lbl">Map</span></button>
+      <button class="lens-menu" id="moreBtn" type="button" title="More" aria-haspopup="menu" aria-expanded="false" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6h12M4 10h12M4 14h12"/></svg><span class="lens-lbl">More</span><svg class="chev" viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4" /></svg></button>
+    </nav>
+    </div>
+    <section class="sr-dock" id="srDock" aria-labelledby="srTitle" hidden>
+      <header><h2 id="srTitle" dir="auto"></h2><button type="button" class="link-btn" id="srBack" dir="auto"></button><button type="button" class="link-btn" id="srClose">Close list</button></header>
+    </section>
     <aside class="day-sheet" id="daySheet" aria-labelledby="dsDate" hidden></aside>
     <aside class="day-sheet" id="otdPanel" aria-labelledby="otdTitle" hidden></aside>
-    <aside class="day-sheet lib-panel" id="libPanel" aria-labelledby="libTitle" hidden></aside>
-    <aside class="day-sheet ppl-panel" id="pplPanel" aria-labelledby="pplTitle" hidden></aside>
-    <aside class="day-sheet pho-panel" id="phoPanel" aria-labelledby="phoTitle" hidden></aside>
+        <aside class="day-sheet ppl-panel" id="pplPanel" aria-labelledby="pplTitle" hidden></aside>
+    <section class="photos-win ppl-win" id="peopleWin" role="region" aria-labelledby="peopleTitle" hidden></section>
+    <section class="photos-win map-win" id="mapWin" role="region" aria-labelledby="mapTitle" hidden></section>
+    <section class="photos-win" id="photosWin" role="region" aria-labelledby="pwTitle" hidden></section>
+    <section class="photos-win lib-win" id="libPanel" role="region" aria-labelledby="libTitle" hidden></section>
     <p class="sr-only" id="otdLive" aria-live="polite"></p>
   </div>
+  <div class="wc-win" id="whatWin" role="dialog" aria-modal="true" aria-labelledby="wcTitle" hidden></div>
+  <div class="drawer-dim" id="drawerDim" hidden></div>
   <section class="fb-drawer fbi" id="fbDrawer" aria-labelledby="fbiTitle" hidden></section>
 
   <div class="sel-bar" id="selBar" role="toolbar" aria-label="Selected memories" hidden></div>
@@ -139,7 +156,7 @@
   <div class="pop-dim" id="popDim" hidden></div>
   <div class="popover" id="popover" hidden></div>
   <div class="tooltip" id="tooltip" hidden></div>
-  <div class="player" id="player" role="dialog" aria-label="Play my life" hidden></div>
+  <div class="player" id="player" role="dialog" aria-modal="true" aria-label="Play my life" tabindex="-1" hidden></div>
   <div id="tour" hidden>
     <div class="tour-dim" id="tourDim"></div>
     <div class="tour-ring" id="tourRing"></div>
@@ -173,17 +190,33 @@
   <input type="file" id="photoImportFile" accept="image/*" multiple hidden>
   <input type="file" id="fbFolderInput" webkitdirectory hidden>
 
+  <script src="example.js"></script>
   <script src="flags.js"></script>
   <script src="fbimport.js"></script>
   <script src="igimport.js"></script>
   <script src="ximport.js"></script>
+  <script src="tmimport.js"></script>
   <script src="import.js"></script>
   <script src="platforms.js"></script>
   <script src="songs.js"></script>
+  <script src="mediameta.js"></script>
   <script src="titles.js"></script>
   <script src="listimport.js"></script>
   <script src="listfilms.js"></script>
   <script src="listui.js"></script>
+  <script src="photos.js"></script>
+  <script src="docpages.js"></script>
+  <script src="officepages.js"></script>
+  <script src="officecharts.js"></script>
+  <script src="documents.js"></script>
+  <script src="lookalike.js"></script>
+  <script src="dupes-films.js"></script>
+  <script src="dupes.js"></script>
+  <script src="libimport.js"></script>
+<script src="importdrawer.js"></script>
+  <script src="autobackup.js"></script>
+  <script src="keep.js"></script>
+  <script src="whatcanido.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

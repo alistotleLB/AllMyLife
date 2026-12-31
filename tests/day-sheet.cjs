@@ -21,6 +21,13 @@ const VERSION = require('../package.json').version;
 const JPG = path.join(__dirname, 'fixtures', 'facebook-html', 'your_activity_across_facebook', 'posts', 'media', 'Lagosweekend_k3J9aQ', '53400011_10150000000000101.jpg');
 const MP4 = path.join(__dirname, 'fixtures', 'facebook-html', 'your_activity_across_facebook', 'posts', 'media', 'videos', '53400018_10150000000000201.mp4');
 
+// A day on the photos layer: gone to first, as zoomed out it is in a stack with the days around it (3.0.0).
+async function onPhotos(b, id) {
+  const t = `Date.parse(__allmylifeUndo.data().events.find((e) => e.id === '${id}').start)`;
+  await b.ev(`(__allmylifeDayLayer.show(${t} - 6 * 864e5, ${t} + 7 * 864e5), 1)`);
+  await new Promise((r) => setTimeout(r, 250));
+  await b.click(`#lanes [data-ev="${id}"] .shape`);
+}
 function expect(cond, msg) {
   if (!cond) throw new Error(msg);
 }
@@ -30,16 +37,17 @@ function logos() {
   const at = (kind, time) => (P.platform(kind, time) || { name: null }).name;
   expect(at('facebook', '2014-12-13T09:12:00') === 'Facebook', 'a Facebook day did not get the Facebook logo');
   expect(at('instagram', '2016-05-02') === 'Instagram', 'an Instagram day did not get the Instagram logo');
+  expect(at('tumblr', '2013-10-06') === 'Tumblr', 'a Tumblr day did not get the Tumblr logo');
   // The rebrand: Twitter up to 23 July 2023, X from 24 July 2023, whatever the time of day.
   expect(at('twitter', '2023-07-23T23:59:59') === 'Twitter', 'a post on 23 July 2023 should show the Twitter bird');
   expect(at('twitter', '2023-07-24T00:00:00') === 'X', 'a post on 24 July 2023 should show X');
   expect(at('twitter', '2023-07-24') === 'X' && at('twitter', '2009-01-01') === 'Twitter' && at('twitter', '2025-11-30T10:00:00') === 'X', 'the Twitter/X date rule is wrong for plain dates');
   expect(at('x', '2014-12-16') === 'Twitter' && at('x', '2024-01-01') === 'X', 'a day saved as "x" should follow the same date rule');
   expect(P.platform('myspace', '2010-01-01') === null && P.platform('__proto__') === null && P.platform('constructor') === null && P.platform(undefined) === null, 'an unknown platform should give no logo');
-  const svgs = ['facebook', 'instagram', ['twitter', '2020-01-01'], ['twitter', '2024-01-01']].map((k) => (Array.isArray(k) ? P.platform(...k) : P.platform(k)).svg);
+  const svgs = ['facebook', 'instagram', 'tumblr', ['twitter', '2020-01-01'], ['twitter', '2024-01-01']].map((k) => (Array.isArray(k) ? P.platform(...k) : P.platform(k)).svg);
   expect(svgs.every((s) => /^<svg class="plat-logo" viewBox="0 0 24 24" role="img" aria-label="[A-Za-z]+"><title>[A-Za-z]+<\/title><path d="M[^"]+"\/><\/svg>$/.test(s)), 'a logo is not one small SVG in the 24 × 24 box');
   expect(/^<svg class="plat-logo" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M[^"]+"\/><\/svg>$/.test(P.platform('facebook').icon), 'the logo inside a link should be a plain, hidden SVG (the link names it)');
-  expect(new Set(svgs.map((s) => /d="([^"]+)"/.exec(s)[1])).size === 4, 'two platforms share a logo');
+  expect(new Set(svgs.map((s) => /d="([^"]+)"/.exec(s)[1])).size === 5, 'two platforms share a logo');
   expect(P.kinds().includes('facebook') && P.kinds().includes('twitter'), 'the platform table lost a row');
 }
 
@@ -175,7 +183,7 @@ async function sheet() {
 
     // The same date's posts with pictures, on the photos layer: photos as one, then two side by side,
     // the caption line, the video with its length.
-    await b.click('#lanes [data-ev="d13p"] .shape');
+    await onPhotos(b, 'd13p');
     await sleep(300);
     const p = await b.ev(`(() => {
       const sh = document.querySelector('#daySheet');
@@ -213,7 +221,7 @@ async function sheet() {
     expect((await b.ev(`document.querySelector('#dsDate').textContent`)) === 'Saturday 13 December 2014', 'the › button did not go to the next day');
 
     // A photos day in the same sheet; Twitter before and X after 24 July 2023.
-    await b.click('#lanes [data-ev="m12"] .shape');
+    await onPhotos(b, 'm12');
     const m = await b.ev(`[document.querySelector('#dsDate').textContent, document.querySelector('.ds-sub').textContent, [...document.querySelectorAll('#daySheet .ds-kind span')].map((e) => e.textContent).join('|'), document.querySelectorAll('#daySheet .ds-ph').length]`);
     expect(m[0] === 'Friday 12 December 2014' && m[1] === '2 photos from Facebook' && m[2] === 'Leaving Lagos' && m[3] === 2, `the photos day reads ${JSON.stringify(m)}`);
     await b.click('#lanes [data-ev="tw1"] .shape');
@@ -299,7 +307,7 @@ async function sheet() {
     await sleep(250);
     expect((await b.ev('__allmylifeUndo.steps().past')) === steps0, 'opening and closing Edit post without a change made an Undo step');
 
-    // Edit post: only its Color, the pictures and the extra details (its link as a field, the empty ones as "+" chips), for that one post.
+    // Edit post: only its pictures and the extra details (its link as a field, the empty ones as "+" chips), for that one post.
     await tap('#daySheet [data-ds-post-edit="p3"]');
     await b.waitFor(`!!document.querySelector('#popover form.details-form')`, 3000).catch(() => { throw new Error('Edit post did not open the post form'); });
     const pf = await b.ev(`(() => { const f = document.querySelector('#popover form'); const vis = (q) => [...f.querySelectorAll(q)].some((e) => e.offsetParent !== null); return {
@@ -311,9 +319,10 @@ async function sheet() {
     })()`);
     expect(pf.h === 'Edit post' && /^4:05 pm · 13 Dec 2014 · “I wish I’d read this before I packed\.”$/.test(pf.sub), `the post form's heading reads "${pf.h}" / "${pf.sub}"`);
     expect(!pf.title && !pf.notes && !pf.dates && !pf.kind && !pf.layer && !pf.summary && !pf.own, `the post form should hold no title, notes, dates, kind, layer or fill color: ${JSON.stringify(pf)}`);
-    expect(pf.fields === 'Color|Photos and videos|Links' && pf.chips === 'Place|People|Tags|Linked memory' && pf.del === 'Delete post' && pf.sheet, `the post form's fields: ${JSON.stringify(pf)}`);
+    expect(pf.fields === 'Photos and videos|Links' && pf.chips === 'People|Place|Meaning|Tags|Linked memory' && pf.del === 'Delete post' && pf.sheet, `the post form's fields: ${JSON.stringify(pf)}`);
     // A color code, a person and a tag: each shows on that post at once, and only there.
-    await tap('#popover [data-color-btn]');
+    await tap('#popover [data-more]');
+    await tap('#popover [data-reveal="meaning"]');
     await tap('#popover [data-color="c:c1"]');
     await tap('#popover [data-reveal="people"]');
     await tap('#popover [data-chips="people"] input');
@@ -337,7 +346,7 @@ async function sheet() {
     await sleep(250);
     // The day counts as having them: the color dot on the timeline, filters, counts and search.
     const agg = await b.ev(`(() => { const mark = (id) => document.querySelector('#lanes [data-ev="' + id + '"]'); return {
-      badge: !!mark('d13').querySelector('.code-badge'), people: document.querySelector('#peopleCount').textContent, tags: !document.querySelector('#tagsBtn').hidden }; })()`);
+      badge: !!mark('d13').querySelector('.code-badge'), people: document.querySelector('#peopleCount').textContent, tags: !document.querySelector('#moreBtn').hidden }; })()`);
     expect(agg.badge && agg.people === '2' && agg.tags, `the day should carry its post's color code and count its people and tags: ${JSON.stringify(agg)}`);
     await lightColor(b, 'c1');
     await sleep(250);
@@ -359,7 +368,7 @@ async function sheet() {
     expect(await b.ev(`__allmylifeUndo.data().events.find((e) => e.id === 'd13').posts.find((x) => x.id === 'p3').colorId === 'c1' && !!document.querySelector('#daySheet [data-post="p3"] .ds-dot')`), 'Redo did not bring the post edit back');
 
     // Taking a photo off a post: it leaves the post and the day, and its key is remembered.
-    await b.click('#lanes [data-ev="d13p"] .shape');
+    await onPhotos(b, 'd13p');
     await sleep(200);
     await tap('#daySheet [data-ds-post-edit="p2"]');
     await b.waitFor(`!!document.querySelector('#popover form.details-form')`, 3000);
@@ -431,7 +440,7 @@ async function sheet() {
     expect(kept.join('|') === 'c1|goodbye|Sam Adeyemi', `a post's details were lost on saving and reopening: ${kept.join('|')}`);
 
     // A photos day keeps one button for its pictures and details, for the whole day.
-    await b.click('#lanes [data-ev="m12"] .shape');
+    await onPhotos(b, 'm12');
     await b.click('#daySheet [data-ds-edit]');
     const pd = await b.ev(`[document.querySelector('#popover h3').textContent, document.querySelectorAll('#popover .photo-grid .ph[data-id]').length, !!document.querySelector('#popover [data-color-menu] [data-own-color]'), !document.querySelector('#popover .title-in')]`);
     expect(pd[0] === 'Pictures and details' && pd[1] === 2 && pd[2] && pd[3], `a photos day's form: ${JSON.stringify(pd)}`);
@@ -466,7 +475,7 @@ async function sheet() {
       const ev = at[0]; const p = ev && ev.posts.find((x) => x.time === '2014-12-13T11:40:00');
       return { n: at.length, day: ev && ev.id, layer: ev && ev.layerId, pics: !!(ev && ev.source.pics), post: p && p.id, photos: ((p && p.photos) || []).join(), sheet: !document.querySelector('#daySheet').hidden && !!document.querySelector('#daySheet [data-post="' + (p && p.id) + '"]'),
         form: (document.querySelector('#popover form.details-form h3') || {}).textContent || '' }; })()`;
-    await b.click('#lanes [data-ev="d13p"] .shape');
+    await onPhotos(b, 'd13p');
     await sleep(200);
     await tap('#daySheet [data-ds-post-edit="p2"]');
     await b.waitFor(`!!document.querySelector('#popover form.details-form')`, 3000);
@@ -523,7 +532,7 @@ async function memoryVideos() {
   seed(dir);
   const b = await browser.open({ dataDir: dir, width: 1440, height: 900 });
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const saved = () => JSON.parse(fs.readFileSync(path.join(dir, 'allmylife.json'), 'utf8')).events.find((e) => e.id === 'e1');
+  const saved = () => require('./pics-view.cjs').oldShape(JSON.parse(fs.readFileSync(path.join(dir, 'allmylife.json'), 'utf8')), dir).events.find((e) => e.id === 'e1');
   const waitSaved = async (test, what) => {
     for (let t = 0; t < 80; t++) {
       try {
@@ -578,7 +587,6 @@ async function memoryVideos() {
     // Discard while a video is still uploading: the memory stays gone when the upload finishes.
     await b.ev(`(() => { const L = window.LLImport; const p = L.poster; L.poster = async (x) => { await new Promise((r) => setTimeout(r, 1500)); L.poster = p; return p(x); }; return 1; })()`);
     await b.click('#addBtn');
-    await b.click('#ctxMenu [data-ci="0"]');
     await b.waitFor(`!!document.querySelector('#popover form.ev-form')`, 4000);
     await b.click('#popover .ev-form [name="title"]');
     await b.type('Late video');
@@ -590,7 +598,7 @@ async function memoryVideos() {
     await b.click('#popover .ev-form [data-del]');
     await sleep(3500);
     const late = await b.ev(`__allmylifeUndo.data().events.filter((e) => e.title === 'Late video').length`);
-    const lateSaved = JSON.parse(fs.readFileSync(path.join(dir, 'allmylife.json'), 'utf8')).events.filter((e) => e.title === 'Late video').length;
+    const lateSaved = require('./pics-view.cjs').oldShape(JSON.parse(fs.readFileSync(path.join(dir, 'allmylife.json'), 'utf8')), dir).events.filter((e) => e.title === 'Late video').length;
     expect(!late && !lateSaved, `a memory discarded during a video upload came back when the upload finished (${late} in the app, ${lateSaved} saved)`);
     const errs = b.errors.filter((e) => !/favicon/i.test(e));
     expect(!errs.length, `the page logged errors: ${errs.slice(0, 3).join(' | ')}`);

@@ -163,6 +163,31 @@ async function check({ shots = null } = {}) {
     })()`);
     expect(json.ok && json.format === 'json' && json.keys[0] === swim.key && json.times[0] === swim.time && json.texts[1] === 'Café au lait' && json.stories === 1 && json.warn.includes('json-unverified'), `the JSON export: ${JSON.stringify(json)}`);
 
+    // A missing picture is never taken from a message folder (also under a dated export folder, in any case); one in the
+    // export's media folder under the same name is still found, also when a message has it too. A page in a message folder
+    // is no page, and makes that folder no export. A folder called "messages" is never read, the picked one either.
+    // A place needs both numbers (a missing one isn't 0).
+    const chats = await b.ev(`(async () => {
+      const t = Date.UTC(2024, 0, 1, 7, 30) / 1000;
+      const one = (n, days, lat, lon) => ({ media: [{ uri: 'media/posts/202401/' + n + '_1795000000000010' + n + '.jpg', creation_timestamp: t + days * 86400, media_metadata: { photo_metadata: { exif_data: [{ latitude: lat, longitude: lon }] } } }], title: 'Post ' + n });
+      const posts = JSON.stringify([one(1, 0, null, 3.4), one(2, 1, 6.4, null), one(3, 2, 6.4, 3.4)]);
+      const read = async (root) => {
+        const r = await LLInstagram.read(LLImport.memorySource('j', {
+          [root + '${C}posts_1.json']: posts,
+          [root + 'your_instagram_activity/messages/inbox/kemi_1/photos/1_17950000000000101.jpg']: 'x',
+          [root + 'your_instagram_activity/messages/inbox/kemi_1/media/posts/202401/2_17950000000000102.jpg']: 'x',
+          [root + 'media/other/2_17950000000000102.jpg']: 'x',
+          [root + 'MESSAGES/inbox/kemi_1/3_17950000000000103.jpg']: 'x',
+          [root + 'your_instagram_activity/messages/inbox/kemi_1/content/posts_2.json']: JSON.stringify([{ ...one(4, 3), title: 'Private' }]),
+          [root + 'your_instagram_activity/messages/inbox/kemi_1/content/3_17950000000000103.jpg']: 'x',
+        }), { timeZone: 'Africa/Lagos', placeName: async (lat, lon) => ({ name: 'Lagos, NG', lat, lon }) });
+        return { problem: r.problem, posts: r.posts.length, paths: r.media.map((m) => m.path.slice(m.path ? root.length : 0)), missing: r.report.missingFiles, places: r.posts.map((p) => (p.place ? p.place.lat : null)) };
+      };
+      return [await read('instagram-ada-2024-01-26/'), await read(''), await read('messages/instagram-ada-2024-01-26/')];
+    })()`);
+    const want = { problem: '', posts: 3, paths: ['', 'media/other/2_17950000000000102.jpg', ''], missing: 2, places: [null, null, 6.4] };
+    expect(same(chats, [want, want, { problem: 'no-backup', posts: 0, paths: [], missing: 0, places: [] }]), `pictures in message folders, and half a place: ${JSON.stringify(chats)}`);
+
     // ── the engine: Instagram's own layers, never a Facebook day
     const built = await b.ev(`(async () => {
       const rec = await __ig.read();
@@ -294,6 +319,7 @@ async function check({ shots = null } = {}) {
   };
   const pick = (k) => b.click(`#fbDrawer [data-fbi="plat"][data-kind="${k}"]`);
     await b.click('#menuBtn');
+    await b.click('#menu [data-sub="import"]');
     await b.click('#menu [data-act="social"]');
     await b.waitFor(`!document.querySelector('#fbDrawer').hidden && document.querySelector('#fbDrawer [data-fbi="choose"]')`, 3000).catch(() => { throw new Error('⋯ → Import from social media… did not open the drawer'); });
     await shot('ig-01-platform');
@@ -378,13 +404,14 @@ async function check({ shots = null } = {}) {
       await b.click('#menu [data-act="settings"]');
       await b.waitFor(`document.querySelector('[data-social-seg]')`, 3000).catch(() => { throw new Error('Settings has no Social media layers row'); });
       await b.click('[data-set-tab="timeline"]');
+      await b.ev(`(document.querySelector('[data-social-seg]').scrollIntoView({ block: 'center' }), 1)`);
       await b.click(`[data-social-seg] [data-v="${v}"]`);
     };
     await settings('shared');
     const SHARED = { set: 'shared', layers: 'Events|Social media photos|Social media posts', ig: 'Social media photos|Social media posts', fb: 'Social media posts' };
     expect(same(await lay(), SHARED), `shared in Settings: ${JSON.stringify(await lay())}`);
     await shot('ig-05-settings-shared');
-    expect(/^Facebook, Instagram and X share two layers: Social media posts and Social media photos\.$/.test(await text('[data-social-note]')) && /Moved 1 Facebook memory to the shared layers/.test(await text('#toast')), `Settings' words: ${await text('[data-social-note]')} / ${await text('#toast')}`);
+    expect(/^Facebook, Instagram, X and Tumblr share two layers: Social media posts and Social media photos\.$/.test(await text('[data-social-note]')) && /Moved 1 Facebook memory to the shared layers/.test(await text('#toast')), `Settings' words: ${await text('[data-social-note]')} / ${await text('#toast')}`);
     await b.key('Escape');
     await shot('ig-06-timeline-shared');
     await b.ev(`__allmylifeUndo.undo()`);

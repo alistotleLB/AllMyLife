@@ -1,4 +1,4 @@
-/* AllMyLife: adding a list of titles to Your library (window.LLListUI; docs/mockups/title-import/plan.md).
+/* AllMyLife: adding a list of titles to Entertainment Library (window.LLListUI; docs/mockups/title-import/plan.md).
  * A window over the app: paste or choose a list, watch every title being looked up (the wall), pick when
  * it isn't sure (one question at a time), look it all over, then add everything in one Undo step.
  * listimport.js reads the list and matches games, listfilms.js matches movies and series; the server asks RAWG
@@ -17,7 +17,7 @@
   const KINDS = {
     movie: { chip: 'Movies', of: 'movies', n: ['movie', 'movies'], in: ['movie'], key: 'tmdb', service: 'TMDB', did: 'watch', eg: 'Spirited Away\nDune (2021)\nThe Godfather Part 2\nParasite' },
     series: { chip: 'Series', of: 'series', n: ['series', 'series'], in: ['series'], key: 'tmdb', service: 'TMDB', did: 'watch', eg: 'Breaking Bad\nThe Crown S02\nFriends\nFargo (2014)' },
-    film: { chip: 'Movies and series', of: 'movies and series', n: ['title', 'titles'], in: ['movie', 'series'], key: 'tmdb', service: 'TMDB', did: 'watch', eg: 'Movies\nSpirited Away\nDune (2021)\n\nSeries\nBreaking Bad\nThe Crown S02' },
+    film: { chip: 'Movies and series', of: 'movies and series', n: ['title', 'titles'], in: ['movie', 'series'], key: 'tmdb', service: 'TMDB', did: 'watch', eg: 'Movies\nDune (2021)\nSeries\nThe Crown S02' },
     game: { chip: 'Games', of: 'games', n: ['game', 'games'], in: ['game'], key: 'rawg', service: 'RAWG', did: 'play', eg: 'Celeste\nHollow Knight\nGod of War (2018)\nPortal 2' },
   };
   const DATABASE = { tmdb: 'the movie and series database', rawg: 'the games database' };
@@ -29,7 +29,7 @@
   // means: the title a misspelled line was read as. det: TMDB's details by id, for the ones picked. A movie's or series' id here is "movie:27205", "series:1396".
   // st: wait · ok (pick: the games) · ask (opts) · none · plain (kept without details) · same (as `twin`)
   let L = null;
-  const V = { screen: 'add', filter: '', i: -1, multi: null, search: null, trail: [], single: false, tip: null, text: '', name: '', problem: '', kind: '', upgrade: null, keys: null, keepFocus: false };
+  const V = { screen: 'add', filter: '', i: -1, multi: null, search: null, trail: [], single: false, tip: null, text: '', name: '', file: null, problem: '', kind: '', upgrade: null, keys: null, keepFocus: false };
   const run = { on: false, ctrl: null, busy: new Set(), stamps: [], trouble: null, stopped: '', tick: 0, foundAt: 0, lastOk: 0, unsaved: false };
   let mine = false; // this window holds the list (two windows never look up the same one)
   let broken = false; // the kept list couldn't be read just now
@@ -406,7 +406,7 @@
     const d = await F().find(it, K().in, api);
     // Half an answer is none: the movies came and the series didn't, so a sure one may have a namesake.
     if (failed && d.st !== 'ask') return { st: 'none', why: 'failed' };
-    // One that is in Your library as a movie, and is found as a series (or the other way round): asked about when
+    // One that is in your Entertainment Library as a movie, and is found as a series (or the other way round): asked about when
     // there is one of its own kind too.
     if (it.rec && d.st === 'ok' && d.pick.kind !== it.as) {
       const own = await F().find({ ...it, kind: it.as }, K().in, api);
@@ -529,8 +529,8 @@
 
   // ── What would be added ────────────────────────────────────────────────
   // { adds: [{ title, year, g }], updates: [{ rec, title, g }], have, twice }: new games, plain ones that get
-  // their details, how many are in Your library already, and how many are on this list under another line.
-  // `there`: the ones in Your library already, [{ rec, g }], for the switch (they may have no date yet).
+  // their details, how many are in your Entertainment Library already, and how many are on this list under another line.
+  // `there`: the ones in your Entertainment Library already, [{ rec, g }], for the switch (they may have no date yet).
   function plan(items = L.items, kind = (L && L.kind) || 'game') {
     const D = H.data();
     const held = new Set(D.events.flatMap((e) => e.titles || []));
@@ -659,12 +659,12 @@
   // With the switch on: the dates that will be put on the timeline. One without a release date stays in Your
   // library only; one that is there already and has a date keeps it.
   const releaseOf = (x) => window.LLTitles.releaseOf(x.g || x);
-  const undated = (solo, id) => (solo.get(id) || []).filter((e) => !e.start);
+  const undated = (solo, id) => (solo.get(id) || []).filter((e) => !e.start && !e.status); // a status without a date never gets the release date
   function datesOf(p) {
     const solo = soloOf(H.data());
     return [...[...p.adds, ...p.updates.filter((u) => undated(solo, u.rec).length)].map(releaseOf), ...moves(p).map((m) => m.day)].filter(Boolean);
   }
-  // The ones in Your library already, without a date, that the switch puts on the timeline: [{ rec, g, day }].
+  // The ones in your Entertainment Library already, without a date, that the switch puts on the timeline: [{ rec, g, day }].
   function moves(p) {
     const solo = soloOf(H.data());
     const byId = new Map((H.data().titles || []).map((t) => [t.id, t]));
@@ -714,7 +714,13 @@
       if (t.needsDetails) bareOnes.push(t.id);
       for (const e of solo.get(t.id) || []) {
         if (e.title === was) Object.assign(e, { title: t.title, updatedAt: at });
-        const day = dates && !e.start && releaseOf(u);
+        const had = !!e.status;
+        // A series that turns out to be a movie: a movie has no status, so "Completed 2020" is "Watched 2020" from here on.
+        if (had && t.kind !== kind) {
+          delete e.status;
+          e.updatedAt = at;
+        }
+        const day = dates && !e.start && !had && releaseOf(u);
         if (day) {
           Object.assign(e, { start: day, released: day, layerId: shownOn(t.kind), updatedAt: at });
           placed.push(e.id);
@@ -805,11 +811,11 @@
     if (put.ids.length) H.showDated(put.ids);
     else H.openLibrary(other ? 'all' : kind);
     const on = put.titles;
-    const where = !on ? ' to Your library' : moved ? ` to Your library, and put ${num(on)} on your timeline` : on === n ? ' to your timeline' : `: ${num(on)} on your timeline, ${num(n - on)} in Your library only`;
+    const where = !on ? ' to your Entertainment Library' : moved ? ` to your Entertainment Library, and put ${num(on)} on your timeline` : on === n ? ' to your timeline' : `: ${num(on)} on your timeline, ${num(n - on)} in your Entertainment Library only`;
     const have = p.have - moved;
     const extra = have > 0 && !up ? `. ${num(have)} ${have === 1 ? 'was' : 'were'} there already` : '';
     if (!n && moved) H.toast(`Put ${films(kind) ? count(on, 'title', 'titles') : count(on, ...words.n)} on your timeline`, { label: 'Undo', fn: H.undo });
-    else if (!n) H.toast(up ? 'Nothing to update' : `These ${words.of} are all in Your library already`);
+    else if (!n) H.toast(up ? 'Nothing to update' : `These ${words.of} are all in your Entertainment Library already`);
     else {
       const [added, filled] = up ? [0, n] : [p.adds.length, p.updates.length];
       const named = (k) => (other ? count(k, 'title', 'titles') : count(k, ...words.n));
@@ -836,7 +842,7 @@
     life = new AbortController();
     L = null;
     asked.clear();
-    Object.assign(V, { text: '', name: '', problem: '', kind: '', upgrade: null, screen: 'add' });
+    Object.assign(V, { text: '', name: '', problem: '', file: null, kind: '', upgrade: null, setup: false, screen: 'add' });
     run.stopped = '';
     clearTimeout(saveTimer);
     saveTimer = 0;
@@ -855,9 +861,9 @@
       free();
     }
   }
-  // `kind`: what the list holds, when it is known already (the tab of Your library it was opened from).
+  // `kind`: what the list holds, when it is known already (the tab of Entertainment Library it was opened from).
   async function openNow({ upgrade = false, kind = '' } = {}) {
-    if (H.tour()) return;
+    if (H.tour() || H.example()) return;
     if (!H.server()) return H.toast('Adding a list needs AllMyLife started with “Start AllMyLife.cmd”.');
     await ready;
     // The last list is kept until the timeline holding its games is saved: usually a moment.
@@ -869,7 +875,7 @@
       if (broken) return H.toast('Your unfinished list can’t be read right now. Try again in a moment.');
       if (strange) {
         if (!$('#modal').hidden) return;
-        if (!(await H.confirmBox('Throw away the unfinished list?', 'There is an unfinished list here that this version of AllMyLife can’t open. It may be from a newer version, or damaged. You can add a new list once it’s gone. Your library stays as it is.', 'Throw it away'))) return;
+        if (!(await H.confirmBox('Throw away the unfinished list?', 'There is an unfinished list here that this version of AllMyLife can’t open. It may be from a newer version, or damaged. You can add a new list once it’s gone. Your Entertainment Library stays as it is.', 'Throw it away', true, true))) return;
         await erase(null, true);
         await load();
         if (broken || strange) return H.toast('The unfinished list couldn’t be removed. Try again in a moment.');
@@ -881,14 +887,16 @@
       return show();
     }
     V.screen = 'add';
+    reading = null;
     V.kind = KINDS[kind] ? kind : '';
+    V.setup = false;
     const plain = upgrade ? plainTitles(V.kind) : [];
     const tried = new Set(plain.length > R().TITLES ? recall(TRIED) : []);
     V.upgrade = upgrade ? [...plain.filter((t) => !tried.has(t.rec)), ...plain.filter((t) => tried.has(t.rec))].slice(0, R().TITLES) : null;
     if (upgrade && ((await H.titleKeys(true)) || {})[K().key]) return start(V.upgrade, '', true);
     show();
   }
-  // The ones in Your library with only a name: games, or movies and series together (a list of both
+  // The ones in your Entertainment Library with only a name: games, or movies and series together (a list of both
   // adds what it doesn't know as movies, so a movie is looked for as either; a series was said to be one).
   const plainTitles = (kind) => {
     const D = H.data();
@@ -956,6 +964,7 @@
     const typing = was && was === document.activeElement ? { i: drawn, text: was.value, at: was.selectionStart } : null;
     drawn = V.i;
     w.dataset.screen = V.screen;
+    w.parentElement.classList.toggle('small', V.screen === 'add'); // the list is typed in a small window, looked up in a full one
     w.dataset.art = films() ? 'poster' : 'wide';
     w.innerHTML = V.screen === 'add' ? addHtml() : `${headHtml()}${V.screen === 'ask' ? askHtml() : wallHtml()}<p class="sr-only" data-live aria-live="polite"></p><div class="lw-tip" hidden></div>`;
     $('h2', w).id = 'modalTitle';
@@ -976,14 +985,14 @@
 
   // ── Screen 1: the list ─────────────────────────────────────────────────
   const closeX = (t) => `<button type="button" class="x" data-lw="close" aria-label="${t}" title="${t} (Esc)">×</button>`;
-  const heading = (up) => (up ? `${K().of[0].toUpperCase()}${K().of.slice(1)} without details` : L || V.kind ? `Add a list of ${K().of}` : 'Add a list');
+  const heading = (up) => (up ? `${K().of[0].toUpperCase()}${K().of.slice(1)} without details` : L ? `Add a list of ${K().of}` : 'Add a list');
   function addHtml() {
     const up = V.upgrade;
-    return `<header class="lw-head"><div class="lw-title"><h2>${heading(up)}</h2><p>${up ? `${K().of[0].toUpperCase()}${K().of.slice(1)} added by name get their picture and year from ${K().service}.` : 'A text file or a pasted list, one title per line.'}</p></div><span class="sp"></span>${closeX('Close')}</header>
+    return `<header class="lw-head"><div class="lw-title"><h2>${heading(up)}</h2>${up ? `<p>${K().of[0].toUpperCase()}${K().of.slice(1)} added by name get their picture and year from ${K().service}.</p>` : ''}</div><span class="sp"></span>${closeX('Close')}</header>
       <div class="lw-add">
         <div class="lw-paper">${up ? '' : `<fieldset class="lw-kinds"><legend>What’s on the list?</legend>${Object.entries(KINDS).map(([k, x]) => `<button type="button" class="chip" data-lw="kind" data-kind="${k}" aria-pressed="${V.kind === k}">${x.chip}</button>`).join('')}</fieldset>`}${up ? `<ul class="lw-names">${up.slice(0, 500).map((t) => `<li dir="auto">${H.esc(t.line)}</li>`).join('')}${up.length > 500 ? `<li><em>and ${num(up.length - 500)} more</em></li>` : ''}</ul>` : `
-          <textarea data-text spellcheck="false" aria-label="Your list, one title per line" placeholder="${H.esc((KINDS[V.kind] || { eg: 'One title per line' }).eg).replace(/\n/g, '&#10;')}">${H.esc(V.text)}</textarea>
-          <div class="lw-file"><button type="button" class="btn" data-lw="file">Choose a file…</button><span data-file>${V.name ? H.esc(V.name) : 'or drop one here'}</span><input type="file" accept=".txt,.text,.md,.csv,text/plain" hidden></div>`}
+          <textarea data-text rows="4" spellcheck="false" aria-label="Your list, one title per line" placeholder="${H.esc((KINDS[V.kind] || { eg: 'One title per line' }).eg).replace(/\n/g, '&#10;')}">${H.esc(V.text)}</textarea>
+          <div class="lw-file"><span class="lw-sum"></span><span class="lw-from" data-file>${H.esc(V.name)}</span><button type="button" class="link-btn" data-lw="file" title="Or drop a text file on the list">Choose a file…</button><input type="file" accept=".txt,.text,.md,.csv,text/plain" hidden></div>`}
         </div>
         <div class="lw-side" data-side></div>
       </div>`;
@@ -1031,16 +1040,20 @@
       V.problem = m;
       if (V.screen === 'add') side();
     };
+    const now = () => reading === f && !!root() && V.screen === 'add' && !V.upgrade; // nothing typed, chosen or closed since
     if (f.size > 4 * 1024 * 1024) return bad(`${q(f.name)} is too big for a list of titles.`);
+    let raw = '';
     let text = '';
     try {
-      text = R().table(R().decode(await f.arrayBuffer()).replace(/^\ufeff/, ''));
+      raw = R().decode(await f.arrayBuffer()).replace(/^\ufeff/, '');
+      text = R().table(raw, films(V.kind));
     } catch (e) {
+      if (!now()) return;
       return bad(e.kind === 'document' ? `${q(f.name)} isn’t a plain text file. Open it, copy the titles and paste them here.` : `${q(f.name)} couldn’t be read. Try choosing it again.`);
     }
-    if (reading !== f || !root() || V.screen !== 'add' || V.upgrade) return; // another file was chosen meanwhile
+    if (!now()) return;
     if (!parse(text).lines) return bad(`${q(f.name)} has no titles in it.`);
-    Object.assign(V, { text, name: f.name, problem: '' });
+    Object.assign(V, { text, name: f.name, problem: '', file: { raw, text } });
     $('[data-text]', root()).value = text;
     $('[data-file]', root()).textContent = f.name;
     side();
@@ -1051,31 +1064,36 @@
     const p = typed();
     const notes = [];
     if (p.repeats) notes.push(`${count(p.repeats, 'title is', 'titles are')} listed more than once, so there are ${num(p.titles.length)} different ones. You’ll be asked if a repeat is another version.`);
-    if (p.cut) notes.push(`A list holds ${num(R().TITLES)} titles. The last ${num(p.cut)} are left out.`);
     const x = KINDS[V.kind];
-    if (V.kind === 'film' && !V.upgrade) notes.push(p.titles.some((i) => i.kind) ? 'The headings on your list say which are movies and which are series.' : 'Some movies and series share a name, so you’re asked more often. Headings such as “Movies” and “Series” on the list help.');
+    if (V.kind === 'film' && !V.upgrade) notes.push(p.titles.some((i) => i.kind) ? 'The headings on your list say which are movies and which are series.' : 'Some movies and series share a name. Then you’re asked which one it is. Headings such as “Movies” and “Series” on the list help.');
     else if (films(V.kind) && !V.upgrade && p.titles.some((i) => i.kind && i.kind !== V.kind)) notes.push(`The headings on your list say some are ${V.kind === 'movie' ? 'series' : 'movies'}, so those are looked up as ${V.kind === 'movie' ? 'series' : 'movies'}.`);
     const key = x && V.keys ? !!V.keys[x.key] : undefined; // not known yet, or no kind chosen
     // The key's box keeps what is typed in it while the list changes.
     const box = $('.lw-key', el);
-    const html = `<div data-top><div class="lw-sum"><b>${num(p.lines)}</b><span>${p.lines === 1 ? 'title' : 'titles'}</span></div>
-      ${V.problem ? `<p class="lw-bad" role="alert">${V.problem}</p>` : ''}${notes.map((n) => `<p class="lw-note">${n}</p>`).join('')}</div>`;
-    const foot = `<div class="lw-go">${key === false ? '' : `<button type="button" class="btn primary big" data-lw="start"${p.lines && key ? '' : ' disabled'}>${p.lines && x ? `Look up ${someOf(p.titles.length, !V.upgrade && mixed(p.titles, V.kind))}` : x ? `Look up the ${x.of}` : 'Look them up'}</button>`}
-        ${V.upgrade || !x ? '' : `<button type="button" class="${key === false ? 'btn big' : 'link-btn'}" data-lw="plain"${p.lines ? '' : ' disabled'}>Add as a plain list</button>`}</div>
-      <p class="lw-note">${!x ? (p.lines ? 'Choose what’s on the list first.' : '') : key === false ? (V.upgrade ? '' : `A plain list has names only. You can look the ${x.of} up later from Your library.`) : V.keysBad ? '<span role="alert">AllMyLife couldn’t check whether the search is connected.</span> <button type="button" class="link-btn" data-lw="keys">Try again</button>' : key ? `Each title is sent to ${x.service}, ${DATABASE[x.key]}, to find its picture and year. You see everything before it’s added.` : ''}</p>`;
-    if (key === false && box) {
+    const sum = $('.lw-sum', root());
+    if (sum) sum.innerHTML = p.lines ? `<b>${num(p.lines)}</b> ${p.lines === 1 ? 'title' : 'titles'}` : '';
+    const setup = key === false && (V.setup || !!V.upgrade); // the one-time setup, asked for by “Look them up”
+    const none = V.keys && !Object.values(KINDS).some((k) => V.keys[k.key]);
+    const html = `<div data-top>${V.problem ? `<p class="lw-bad" role="alert">${V.problem}</p>` : ''}${p.cut ? `<p class="lw-cut" role="status"><b>The last ${num(p.cut)} are left out.</b> A list holds ${num(R().TITLES)} titles. Add the rest as a second list.</p>` : ''}${notes.map((n) => `<p class="lw-note">${n}</p>`).join('')}</div>`;
+    const foot = `<div class="lw-go">${V.upgrade ? '' : `<button type="button" class="btn" data-lw="plain"${p.lines && x ? '' : ' disabled'}>Add by name only</button>`}
+        ${setup ? '' : `<button type="button" class="btn primary" data-lw="start"${p.lines && x && key !== undefined ? '' : ' disabled'}>${p.lines === 1 ? 'Look it up' : 'Look them up'}</button>`}</div>
+      <p class="lw-note">${!x && p.lines ? 'Choose what’s on the list first.' : setup ? (V.upgrade ? '' : `Added by name, you can look the ${x.of} up later from your Entertainment Library.`) : key === false || (!x && none) ? 'Looking them up adds covers and details, and needs a one-time setup. Adding by name always works.' : !x ? '' : V.keysBad ? '<span role="alert">AllMyLife couldn’t check whether the search is connected.</span> <button type="button" class="link-btn" data-lw="keys">Try again</button>' : key ? `Each title is sent to ${x.service}, ${DATABASE[x.key]}, to find its picture and year. You see everything before it’s added.` : ''}</p>`;
+    if (setup && box) {
       $('[data-top]', el).outerHTML = html;
       $('[data-foot]', el).innerHTML = foot;
       return;
     }
-    el.innerHTML = `${html}${key === false ? `<div class="lw-key"><h3>Connect ${x.service} for pictures and years?</h3><p>${x.service} is a free ${DATABASE[x.key].slice(4)}. Connect it once, and AllMyLife finds the picture, year and ${x.key === 'rawg' ? 'platforms of each game' : 'details of each title'}.</p>${H.keyPart(x.key, { [x.key]: false })}<p class="lw-note">${H.KEY_NOTE}</p></div>` : ''}<div data-foot>${foot}</div>`;
-    if (key !== false) return;
+    el.innerHTML = `${html}${setup ? `<div class="lw-key"><h3>Connect ${x.service} for pictures and years?</h3><p>${x.service} is a free ${DATABASE[x.key].slice(4)}. Connect it once, and AllMyLife finds the picture, year and ${x.key === 'rawg' ? 'platforms of each game' : 'details of each title'}.</p>${H.keyPart(x.key, { [x.key]: false })}<p class="lw-note">${H.keyNote(x.key)}</p></div>` : ''}<div data-foot>${foot}</div>`;
+    if (!setup) return;
     H.mountKeys($('.lw-key', el));
-    // The key was accepted: the window moves on to "Look up".
+    // The key was accepted: what “Look them up” was pressed for goes on by itself.
     new MutationObserver((_, o) => {
       if (!$('.lw-key .tk-state.on', el)) return;
       o.disconnect();
       V.keys = { ...V.keys, [x.key]: true };
+      const go = V.setup || !!V.upgrade;
+      V.setup = false;
+      if (go && typed().lines) return start(typed().titles, V.upgrade ? '' : V.name, !!V.upgrade);
       side();
       const b = $('[data-lw="start"]', el);
       if (b && !b.disabled) b.focus();
@@ -1097,7 +1115,7 @@
     const [a, z] = [Math.min(...years), Math.max(...years)];
     const range = a === z ? `from ${a}` : `from ${a} to ${z}`;
     if (n === 1) return `It came out in ${a}.`;
-    return days.length === n ? `All ${num(n)} have one, ${range}.` : `${num(days.length)} of ${num(n)} can go there, ${range}. The rest stay in Your library.`;
+    return days.length === n ? `All ${num(n)} have one, ${range}.` : `${num(days.length)} of ${num(n)} can go there, ${range}. The rest stay in your Entertainment Library.`;
   }
   // Everything that changes as titles come in. Cheap: called for each result.
   function tick() {
@@ -1187,7 +1205,7 @@
   const kindText = (g) => (films() && g.kind && g.kind !== L.kind ? window.LLTitles.KINDS[g.kind] : '');
   // "Fleabag season 1" adds Fleabag, all of it: said on its picture.
   const oneSeason = (it, g) => g.kind === 'series' && /\b(?:seasons?|saison|temporada|staffel)\b|\bs\d{1,2}\b/i.test(it.line) && !/\bseason\b/i.test(g.title);
-  // Which titles Your library has, kept for a moment: a wall asks it of every picture.
+  // Which titles Entertainment Library has, kept for a moment: a wall asks it of every picture.
   let libHas = { at: -1e9, ids: new Set() };
   const inLibrary = (g) => {
     if (performance.now() - libHas.at > 1000) {
@@ -1201,11 +1219,11 @@
     if (films() && it.st === 'ok' && it.pick.length === 1) {
       const g = it.pick[0];
       // What you typed, when the name found is another one: a wrong match shows at a glance.
-      return [kindText(g), g.year || 'Year unknown', isName(it, g) && (!it.year || it.year === g.year) ? '' : `you wrote “${said(it)}”`, oneSeason(it, g) ? 'adds the whole series' : '', inLibrary(g) ? 'already in Your library' : ''].filter(Boolean).join(' · ');
+      return [kindText(g), g.year || 'Year unknown', isName(it, g) && (!it.year || it.year === g.year) ? '' : `you wrote “${said(it)}”`, oneSeason(it, g) ? 'adds the whole series' : '', inLibrary(g) ? 'already in your Entertainment Library' : ''].filter(Boolean).join(' · ');
     }
     const other = it.st === 'ok' && it.year && !it.pick.some((g) => g.year === it.year) ? ` · ${it.year} on your list` : '';
     if (it.st === 'ok') return (it.pick.length > 1 ? `${it.pick.length} versions: ${it.pick.map((g) => g.year || 'no year').join(', ')}` : [R().nameKey(it.pick[0].title) === R().nameKey(nameOf(it)) ? '' : R().tidy(it.pick[0].title), it.pick[0].year || 'Year unknown'].filter(Boolean).join(' · ')) + other;
-    return { ask: it.skipped ? 'Skipped' : 'Needs a look', none: (it.why === 'failed' ? 'Couldn’t be looked up' : 'Not found') + (films() && it.as !== L.kind && !L.upgrade ? ` · Name only, as a ${it.as}` : ''), plain: films() && it.as !== L.kind ? `Name only, as a ${it.as}` : 'Name only', same: `Same as “${said(L.items[it.twin])}”`, wait: run.busy.has(i) ? 'Being looked up' : 'Waiting' }[it.st];
+    return { ask: it.skipped ? (L.upgrade ? 'Stays as it is' : 'Added by name only') : 'Needs a look', none: (it.why === 'failed' ? 'Couldn’t be looked up' : 'Not found online') + (films() && it.as !== L.kind && !L.upgrade ? ` · Name only, as a ${it.as}` : ''), plain: films() && it.as !== L.kind ? `Name only, as a ${it.as}` : 'Name only', same: `Same as “${said(L.items[it.twin])}”`, wait: run.busy.has(i) ? 'Being looked up' : 'Waiting' }[it.st];
   };
   const tileIn = (it, i, nm) => {
     const face = it.st === 'ok' ? img(it.pick[0], nm ? 420 : 200) : it.st === 'wait' ? '' : `<em>${ICON[group(it)]}</em>`;
@@ -1226,7 +1244,7 @@
   // Why fewer titles are added than are on the list.
   const leftOut = () => {
     const p = plan();
-    const why = [p.have ? `${num(p.have)} already in Your library` : '', p.twice ? `${num(p.twice)} on the list ${films() ? 'more than once' : 'under two names'}` : ''].filter(Boolean);
+    const why = [p.have ? `${num(p.have)} already in your Entertainment Library` : '', p.twice ? `${num(p.twice)} on the list ${films() ? 'more than once' : 'under two names'}` : ''].filter(Boolean);
     return why.length && !L.upgrade ? `Not added again: ${why.join(', ')}. ` : '';
   };
   function tile(i) {
@@ -1339,11 +1357,11 @@
     if (it.why === 'same' && !V.search) acts.push(`<button type="button" class="btn primary" data-lw="same">${films() ? 'The same one' : 'Same game'}, add it once</button>`);
     else if (multi) acts.push(`<button type="button" class="btn primary" data-lw="these"${multi.size ? '' : ' disabled'}>${multi.size > 1 ? `Use these ${multi.size}` : 'Use this one'}</button>`);
     else if (games.length > 1 && !V.search) acts.push(`<button type="button" class="btn" data-lw="multi">I ${K().did}ed more than one</button>`);
-    if (V.search && L.kind === 'film' && !L.upgrade) for (const k of K().in) acts.push(`<button type="button" class="btn" data-lw="keep" data-as="${k}">Keep the name, as a ${k}</button>`);
-    else if (V.search) acts.push('<button type="button" class="btn" data-lw="keep">Keep the name only</button>');
+    if (V.search && L.kind === 'film' && !L.upgrade) for (const k of K().in) acts.push(`<button type="button" class="btn" data-lw="keep" data-as="${k}">Add by name only, as a ${k}</button>`);
+    else if (V.search) acts.push(`<button type="button" class="btn" data-lw="keep">${L.upgrade ? 'Leave it as it is' : 'Add by name only'}</button>`);
     else acts.push(`<button type="button" class="btn" data-lw="none">${it.why === 'same' ? `A different ${films() ? 'one' : 'game'}` : 'None of these, search…'}</button>`);
-    if (it.st === 'ask') acts.push('<button type="button" class="btn" data-lw="skip">Skip for now</button>');
-    const hint = multi ? `Pick every version you ${K().did}ed.` : it.st === 'ask' && !L.upgrade ? 'You can come back to a skipped title. If you don’t, it’s added by name only.' : '';
+    if (it.st === 'ask' && (!V.search || (L.kind === 'film' && !L.upgrade))) acts.push(`<button type="button" class="btn" data-lw="skip">${L.upgrade ? 'Leave it as it is' : 'Add by name only'}</button>`);
+    const hint = multi ? `Pick every version you ${K().did}ed.` : it.st === 'ask' && !L.upgrade ? 'You can still choose until you add the list.' : '';
     return `<div class="lw-ask">
         <p class="lw-at">${at && !V.single ? `${num(at)} of ${num(asked.length)}${finished() ? '' : ' so far'}` : ''}</p>
         <h3 class="lw-q" tabindex="-1" dir="auto">${question(it)}</h3>
@@ -1460,7 +1478,7 @@
       if (!bad) {
         const found = all.flatMap((x) => x.list);
         s.games = (films() ? F().sorted(s.q, found) : found).slice(0, 5);
-      } else s.bad = bad.d.missing ? `${K().service} isn’t connected any more. Add your key in Settings.` : bad.d.error === 'key' ? `${K().service} didn’t accept your key. Check it in Settings.` : `${K().service} isn’t answering right now. Try again in a moment.`;
+      } else s.bad = bad.d.missing ? `${K().service} isn’t connected any more. Set up the lookup again in Settings.` : bad.d.error === 'key' ? `${K().service} didn’t accept your key. Check it in Settings.` : `${K().service} isn’t answering right now. Try again in a moment.`;
     } catch {
       s.bad = `Couldn’t reach ${K().service}. Check your internet connection.`;
     }
@@ -1493,12 +1511,18 @@
     if (act === 'close') H.closeModal();
     else if (act === 'file') $('input[type=file]', root()).click();
     else if (act === 'kind') {
-      Object.assign(V, { kind: b.dataset.kind, keepFocus: true });
+      Object.assign(V, { kind: b.dataset.kind, setup: false, keepFocus: true });
+      // A file's table is read for the kind that is chosen, unless you have changed what it said.
+      if (V.file && V.text === V.file.text) V.text = V.file.text = R().table(V.file.raw, films(V.kind));
       render();
       $(`[data-kind="${V.kind}"]`, root()).focus();
     } else if (act === 'start') {
       const p = typed();
-      if (p.lines) start(p.titles, V.upgrade ? '' : V.name, !!V.upgrade);
+      if (!(V.keys || {})[K().key]) { // the setup first: it opens here, under the list
+        V.setup = true;
+        side();
+        $('[data-tk-key]', root()).focus();
+      } else if (p.lines) start(p.titles, V.upgrade ? '' : V.name, !!V.upgrade);
     } else if (act === 'plain') {
       const p = typed();
       if (p.lines) finish(plan(p.titles.map((x) => ({ ...named1(x), st: 'plain', pick: [] })), V.kind));
@@ -1535,12 +1559,12 @@
     else if (act === 'add') {
       const n = open();
       if (n) {
-        const ok = await H.confirmBox(L.upgrade ? `Update the ${K().of} now?` : 'Add the list now?', L.upgrade ? `${count(n, 'title still needs', 'titles still need')} a look and will stay as ${n === 1 ? 'it is' : 'they are'}.` : `${count(n, 'title still needs', 'titles still need')} a look. ${n === 1 ? 'It’s' : 'They’re'} added by name only, and you can look ${n === 1 ? 'it' : 'them'} up later from Your library.`, addLabel(plan()), false);
+        const ok = await H.confirmBox(L.upgrade ? `Update the ${K().of} now?` : 'Add the list now?', L.upgrade ? `${count(n, 'title still needs', 'titles still need')} a look and will stay as ${n === 1 ? 'it is' : 'they are'}.` : `${count(n, 'title still needs', 'titles still need')} a look. ${n === 1 ? 'It’s' : 'They’re'} added by name only, and you can look ${n === 1 ? 'it' : 'them'} up later from your Entertainment Library.`, addLabel(plan()), false);
         if (!ok) return show();
       }
       finish(plan());
     } else if (act === 'discard') {
-      const ok = await H.confirmBox('Discard this list?', 'What was found so far is forgotten. Your library and your file stay as they are.', 'Discard list');
+      const ok = await H.confirmBox('Discard this list?', 'What was found so far is forgotten. Your Entertainment Library and your file stay as they are.', 'Discard list', true, true);
       if (!ok) return show();
       drop();
     } else if (act === 'back') {
@@ -1613,6 +1637,7 @@
     if (!e.target.matches('[data-text]')) return;
     V.text = e.target.value;
     V.problem = '';
+    reading = null; // (a file still being read would take its place)
     clearTimeout(typing);
     typing = setTimeout(side, 200);
   }
@@ -1656,6 +1681,7 @@
     unsaved: () => !!L && answers > safe, // an answer by hand isn't in the file yet
     plan: (items, kind) => plan(items, kind), // and here
     moves: (items, kind) => moves(plan(items, kind)),
+    apply: (items, kind) => apply(plan(items, kind), 'Test', false),
     clean: (d) => cleanList(d),
     state: () => ({ list: L, view: V, run }), // the tests look here
   };

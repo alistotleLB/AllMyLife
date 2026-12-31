@@ -1,0 +1,8 @@
+{
+  "version": "1.4.2",
+  "files": {
+    "avifdec.exe": "a03664ddffb9d847eb484af6ceeffce96e03d641da5c577d26662487dee689f2",
+    "avifenc.exe": "42312321ed9f715987cb3623292eaedc778970b45efb9b1de62ce795f61991a0",
+    "vcruntime140.dll": "d1f4225df2cd877dbf130d5668a021dce3f94118455ff5ec952061c30afc9ce7"
+  }
+}

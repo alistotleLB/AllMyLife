@@ -49,7 +49,7 @@
   $('find').onclick = async () => {
     const r = await D.pick();
     if (!r || r.canceled) return;
-    if (!r.existing) return say('That folder has no AllMyLife timeline in it. Pick the folder that has allmylife.json inside.');
+    if (!r.existing && !r.lost) return say(r.problem || 'That folder has no AllMyLife timeline in it. Pick the folder that has allmylife.json inside.');
     busy(true);
     const a = await D.apply(r.target, 'use');
     if (a && a.error) { busy(false); say(a.error); }
@@ -61,7 +61,9 @@
     if (!standardAsked) {
       standardAsked = true;
       const e = d.existing;
-      say(e
+      say(d.lost || (e && !e.readable)
+        ? 'The standard folder has memories in it too, but its timeline file (allmylife.json) is missing or damaged. Click Use the standard folder again to see what AllMyLife can get back.'
+        : e
         ? `The standard folder has a timeline with ${e.memories} ${e.memories === 1 ? 'memory' : 'memories'}${e.updatedAt ? ', last changed ' + new Date(e.updatedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) : ''}. It may be older than the missing one. Click Use the standard folder again to open it.`
         : 'The standard folder is empty, so you would start a new timeline. Click Use the standard folder again to do that.');
       return;

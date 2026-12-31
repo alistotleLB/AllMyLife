@@ -55,7 +55,7 @@ async function app(api, shots) {
   fs.writeFileSync(path.join(dir, 'allmylife.json'), JSON.stringify(demo));
   fs.mkdirSync(path.join(dir, 'keys'));
   fs.writeFileSync(path.join(dir, 'keys', 'search-keys.json'), JSON.stringify({ tmdb: TMDB_KEY, rawg: RAWG_KEY }));
-  const saved = () => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'allmylife.json'), 'utf8')); } catch { return null; } };
+  const saved = () => { try { return require('./pics-view.cjs').oldShape(JSON.parse(fs.readFileSync(path.join(dir, 'allmylife.json'), 'utf8')), dir); } catch { return null; } };
   async function waitSaved(test, what, ms = 8000) {
     const end = Date.now() + ms;
     while (Date.now() < end) {
@@ -78,13 +78,13 @@ async function app(api, shots) {
     const nLayers = start.layers.length;
     const status = () => b.ev(`(document.querySelector('[data-media-status]') || {}).textContent || ''`);
 
-    // 1. Add memory opens its menu: a memory, or a movie, series, song or game.
-    await b.click('#addBtn');
+    // 1. The arrow beside Add memory opens its menu: a movie, series, song or game.
+    await b.click('#addMore');
     await b.waitFor(`!document.querySelector('#ctxMenu').hidden`, 3000).catch(() => { throw new Error('Add memory did not open its menu'); });
     const menu = await b.ev(`[...document.querySelectorAll('#ctxMenu [data-ci]')].map((x) => x.textContent.replace(/N$/, '').trim()).join(',')`);
-    expect(menu === 'Memory,Movie,Series,Song,Game,A list of movies, series or games…', `Add memory's menu reads ${menu}`);
+    expect(menu === 'Movie,Series,Song,Game,A list of movies, series or games…', `Add memory's menu reads ${menu}`);
     if (shots) await b.shot(path.join(shots, 'items-1-menu.png'));
-    await b.click('#ctxMenu [data-ci="1"]');
+    await b.click('#ctxMenu [data-ci="0"]');
     await b.waitFor(`document.querySelector('#popover form.item-form [data-media-q]')`, 4000).catch(() => { throw new Error('Movie did not open the short form'); });
     expect(await b.ev(`document.querySelector('.item-form h3').textContent === 'New movie' && document.activeElement === document.querySelector('[data-media-q]') && document.querySelector('[data-media-tabs]').hidden`), 'the movie form has the wrong heading, no focus in its search, or tabs');
 
@@ -104,13 +104,15 @@ async function app(api, shots) {
     expect(ev.start === '' && !d.layers.some((l) => l.holds), `a new movie was dated ${ev.start} or made a layer before Add date`);
     expect(await b.ev(`!document.querySelector('.item-form [data-dated]').offsetParent && document.activeElement === document.querySelector('.item-form [data-add-date]') && !document.querySelector('[data-media-list] .song-open') && !document.querySelector('[data-media-list] .x')`), 'after the pick the date shows, Add date has no focus, or the row has a link or ×');
     await b.click('.item-form [data-add-date]');
-    d = await waitSaved((x) => (x.events.find((e) => e.id === ev.id) || {}).start === todayS, 'the movie dated today by Add date');
+    expect(await b.ev(`document.activeElement === document.querySelector('.item-form [name="sy"]')`), 'after Add date the year box has no focus');
+    await b.click('.item-form [data-dated] [data-today="s"]');
+    d = await waitSaved((x) => (x.events.find((e) => e.id === ev.id) || {}).start === todayS, 'the movie dated today');
     ev = d.events.find((e) => e.id === ev.id);
     let lay = d.layers.find((l) => l.id === ev.layerId);
     let rec = d.titles.find((t) => t.id === (ev.titles || [])[0]);
     expect(ev.title === 'Paddington 2' && ev.start === todayS && !ev.songs && lay && lay.name === 'Movies' && lay.holds === 'movie' && lay.glyph === 'film', `the movie saved as ${JSON.stringify({ ev, lay })}`);
     expect(rec && rec.kind === 'movie' && /^Paddington takes on odd jobs/.test(rec.synopsis || '') && rec.backdrop === 'https://image.tmdb.org/t/p/w780/padd2wide.jpg', `its record saved as ${JSON.stringify(rec)}`);
-    expect(await b.ev(`document.querySelector('.item-form').classList.contains('has-pick') && getComputedStyle(document.querySelector('.item-form .song-search')).display === 'none' && document.activeElement === document.querySelector('.item-form [name="sy"]') && !!document.querySelector('.item-form [data-clear-date]').offsetParent`), 'after Add date the search still shows, the year box has no focus, or there is no × by the date');
+    expect(await b.ev(`document.querySelector('.item-form').classList.contains('has-pick') && getComputedStyle(document.querySelector('.item-form .song-search')).display === 'none' && !!document.querySelector('.item-form [data-clear-date]').offsetParent`), 'after Add date the search still shows, or there is no × by the date');
     // The director comes with TMDB's details.
     // The director and the main cast (in billing order) come with TMDB's details, kept for search only.
     await waitSaved((x) => { const t = x.titles.find((y) => y.id === rec.id) || {}; return t.by === 'Paul King' && (t.cast || []).join() === 'Ben Whishaw,Hugh Grant'; }, 'the movie\'s director and cast');
@@ -138,10 +140,11 @@ async function app(api, shots) {
     if (shots) await b.shot(path.join(shots, 'items-3-card.png'));
     // Your stars: the left half of the fifth star gives 4½ (one Undo step); the right arrow then gives 5.
     await b.ev(`(() => { const s = document.querySelector('#popover [data-stars]'); const r = s.getBoundingClientRect(); s.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: r.left + r.width * 0.85, clientY: r.top + r.height / 2 })); return 1; })()`);
-    await waitSaved((x) => (x.events.find((e) => e.id === ev.id) || {}).rating === 4.5, 'a rating of 4½');
+    const rated = (x) => (x.titles.find((t) => t.title === 'Paddington 2') || {}).rating;
+    await waitSaved((x) => rated(x) === 4.5, 'a rating of 4½');
     expect((await b.ev('__allmylifeUndo.labels()')).slice(-1)[0] === 'Rate “Paddington 2” 4½ stars', 'the rating has the wrong Undo step');
     await b.ev(`(document.querySelector('#popover [data-stars]').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })), 1)`);
-    await waitSaved((x) => (x.events.find((e) => e.id === ev.id) || {}).rating === 5, 'a rating of 5 by the arrow key');
+    await waitSaved((x) => rated(x) === 5 && !('rating' in x.events.find((e) => e.id === ev.id)), 'a rating of 5 by the arrow key, on the movie and not on its date');
 
     // 5. Edit opens the short form with the movie and its date.
     await b.click('#popover [data-edit]');
@@ -153,7 +156,7 @@ async function app(api, shots) {
     // 6. Undo takes the two ratings back, then the movie and its new layer in one step; Redo brings them back.
     await b.key('z', { ctrl: true });
     await b.key('z', { ctrl: true });
-    expect(!(await D()).events.find((e) => e.id === ev.id).rating, 'two Undos did not take the ratings back');
+    expect(!rated(await D()), 'two Undos did not take the ratings back');
     await b.key('z', { ctrl: true });
     d = await D();
     expect(d.events.length === nEvents && d.layers.length === nLayers && !d.titles.some((t) => t.title === 'Paddington 2'), `Undo left ${d.events.length - nEvents} memories, ${d.layers.length - nLayers} layers and the record`);
@@ -162,15 +165,16 @@ async function app(api, shots) {
     expect(d.events.some((e) => e.solo && e.title === 'Paddington 2') && d.layers.some((l) => l.holds === 'movie'), 'Redo did not bring the movie and its layer back');
 
     // 7. A song on its own: on a new Music layer, under Movies, with no music note on its mark.
-    await b.click('#addBtn');
+    await b.click('#addMore');
     await b.waitFor(`!document.querySelector('#ctxMenu').hidden`, 3000);
-    await b.click('#ctxMenu [data-ci="3"]');
+    await b.click('#ctxMenu [data-ci="2"]');
     await b.waitFor(`document.querySelector('.item-form [data-media-q]')`, 4000).catch(() => { throw new Error('Song did not open the short form'); });
     await b.type('padd');
     await b.waitFor(`document.querySelectorAll('[data-media-results] .song-row').length >= 1`, 5000).catch(async () => { throw new Error(`the song search found nothing (status: ${await status()})`); });
     await b.key('Enter');
     await waitSaved((x) => x.events.some((e) => e.solo && (e.songs || []).length === 1), 'a song on its own');
     await b.click('.item-form [data-add-date]');
+    await b.click('.item-form [data-dated] [data-today="s"]');
     d = await waitSaved((x) => x.events.some((e) => e.solo && (e.songs || []).length === 1 && e.start), 'a song on its own, dated');
     const song = d.events.find((e) => e.solo && e.songs);
     const order = d.layers.map((l) => l.holds || '').filter(Boolean).join(',');
@@ -272,15 +276,15 @@ async function app(api, shots) {
     await waitSaved((x) => (own(x).photos || []).length === 5, 'Undo of the late photo');
 
     // Your photos shows them, under the movie's name.
-    const pho = await b.ev(`(() => { document.querySelector('#photosBtn').click(); return [...document.querySelectorAll('#phoPanel [data-pho-open]')].filter((x) => /^Paddington 2, /.test(x.getAttribute('aria-label'))).length; })()`);
+    const pho = await b.ev(`(() => { document.querySelector('#photosBtn').click(); return [...document.querySelectorAll('#photosWin [data-pho]')].filter((x) => /^Paddington 2, /.test(x.getAttribute('aria-label'))).length; })()`);
     expect(pho === 6, `Your photos shows ${pho} of the movie's 6 pictures`);
     if (shots) { await sleep(400); await b.shot(path.join(shots, 'items-7-your-photos.png')); }
     await b.ev(`(document.querySelector('#photosBtn').click(), 1)`);
 
     // 10. No date: a movie kept in Your library only, not on the timeline or under Unplaced.
-    await b.click('#addBtn');
+    await b.click('#addMore');
     await b.waitFor(`!document.querySelector('#ctxMenu').hidden`, 3000);
-    await b.click('#ctxMenu [data-ci="1"]');
+    await b.click('#ctxMenu [data-ci="0"]');
     await b.waitFor(`document.querySelector('.item-form [data-media-q]')`, 4000);
     await b.type('padd');
     await b.waitFor(`document.querySelectorAll('[data-media-results] .song-row').length === 3`, 5000);
@@ -288,6 +292,7 @@ async function app(api, shots) {
     d = await waitSaved((x) => x.events.filter((e) => e.solo).length === 3, 'a third item');
     const lone = d.events.find((e) => e.solo && e.id !== ev.id && e.titles);
     await b.click('.item-form [data-add-date]');
+    await b.click('.item-form [data-dated] [data-today="s"]');
     await waitSaved((x) => !!(x.events.find((e) => e.id === lone.id) || {}).start, 'the third movie dated');
     // The × in a circle takes the date away again.
     await b.click('.item-form [data-clear-date]');
@@ -296,48 +301,38 @@ async function app(api, shots) {
     await b.click('.item-form button[type="submit"]');
     await b.waitFor(`document.querySelector('#popover').hidden`, 3000).catch(() => { throw new Error('Done did not close a movie with no date'); });
     await sleep(200);
-    expect(await b.ev(`!document.querySelector('#lanes [data-ev="${lone.id}"]') && document.querySelector('#unplacedBtn').hidden`), 'a movie with no date shows on the timeline or under Unplaced');
+    expect(await b.ev(`!document.querySelector('#lanes [data-ev="${lone.id}"]') && (document.querySelector('#moreBtn').click(), !document.querySelector('#ctxMenu [data-ctx="unplaced"]'))`), 'a movie with no date shows on the timeline or under Unplaced');
+    await b.key('Escape');
 
-    // 11. Your library: it's there with no date; the cast finds a movie; a row dragged onto a memory adds it there.
-    await b.click('#menuBtn');
-    await b.click('[data-act="library"]');
+    // 11. Entertainment Library: it's there with no date; the cast finds a movie; Add to a memory puts it in one.
+    await b.click('#libraryBtn');
     await b.waitFor(`!document.querySelector('#libPanel').hidden && document.querySelectorAll('#libPanel .lib-item').length >= 3`, 3000).catch(() => { throw new Error('Your library did not open'); });
-    expect(await b.ev(`(() => { const g = [...document.querySelectorAll('#libPanel .lib-group')].find((x) => /^No date yet/.test(x.querySelector('h3').textContent)); const r = g && [...g.querySelectorAll('.lib-row')].find((x) => x.querySelector('b').textContent === ${JSON.stringify(lone.title)}); return !!r && !r.querySelector('.lib-when'); })()`), 'the movie with no date is not in Your library');
+    expect(await b.ev(`(() => { const g = [...document.querySelectorAll('#libPanel .lib-group')].find((x) => /^No date yet/.test(x.querySelector('h3').textContent)); const r = g && [...g.querySelectorAll('.lib-row')].find((x) => x.querySelector('b').textContent === ${JSON.stringify(lone.title)}); return !!r; })()`), 'the movie with no date is not in Your library');
     await b.ev(`(() => { const q = document.querySelector('[data-lib-q]'); q.value = 'whishaw'; q.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
     expect(await b.ev(`[...document.querySelectorAll('#libPanel .lib-row b')].map((x) => x.textContent).join() === 'Paddington 2'`), 'searching Your library for an actor did not find the movie');
     await b.ev(`(() => { const q = document.querySelector('[data-lib-q]'); q.value = ''; q.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
     const host = d.events.find((e) => !e.solo && !e.titles && e.start && e.id !== odd.id && !(d.layers.find((l) => l.id === e.layerId) || {}).places);
-    const dropped = await b.ev(`(() => {
-      const row = document.querySelector('#libPanel [data-lib-item="t:${rec.id}"]');
-      const el = document.querySelector('#lanes [data-ev="${host.id}"]');
-      if (!row || !el) return 'missing ' + !!row + ' ' + !!el;
-      el.scrollIntoView({ block: 'center' });
-      const r = el.getBoundingClientRect();
-      const dt = new DataTransfer();
-      const o = { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.left + 3, clientY: r.top + 3 };
-      row.dispatchEvent(new DragEvent('dragstart', o));
-      el.dispatchEvent(new DragEvent('dragover', o));
-      const lit = el.classList.contains('lib-drop');
-      el.dispatchEvent(new DragEvent('drop', o));
-      row.dispatchEvent(new DragEvent('dragend', o));
-      return lit ? 'ok' : 'not lit';
-    })()`);
-    expect(dropped === 'ok', `dragging the movie onto a memory: ${dropped}`);
-    d = await waitSaved((x) => ((x.events.find((e) => e.id === host.id) || {}).titles || []).includes(rec.id), 'the dragged movie in the memory');
+    await b.click('#libPanel [data-lib-item="t:' + rec.id + '"]');
+    await b.click('.lib-about [data-lib-do="addto"]');
+    await b.waitFor(`document.querySelector('#modal [data-q]')`, 3000);
+    await b.type(host.title);
+    await b.waitFor(`document.querySelector('#modal .pw-pick-row[data-ev="${host.id}"]')`, 3000).catch(() => { throw new Error('the memory to add the movie to was not found by its name'); });
+    await b.click(`#modal .pw-pick-row[data-ev="${host.id}"]`);
+    d = await waitSaved((x) => ((x.events.find((e) => e.id === host.id) || {}).titles || []).includes(rec.id), 'the movie in the memory it was added to');
     const dl = await b.ev('__allmylifeUndo.labels()');
-    expect(/^Add “Paddington 2” to /.test(dl[dl.length - 1] || ''), `the drop's Undo step reads ${JSON.stringify(dl.slice(-2))}`);
+    expect(/^Add “Paddington 2” to /.test(dl[dl.length - 1] || ''), `its Undo step reads ${JSON.stringify(dl.slice(-2))}`);
 
-    // An item saved with no synopsis (in a memory, from before): opening its row asks TMDB, and the open row fills in.
+    // An item saved with no synopsis (in a memory, from before): opening it asks TMDB, and its details fill in.
     await b.ev(`(__allmylifeUndo.change((x) => { x.titles.push({ id: 'peru', kind: 'movie', title: 'Paddington in Peru', year: '2024', ids: { tmdb: '516486' } }); const e = x.events.find((v) => v.id === '${host.id}'); e.titles = [...e.titles, 'peru']; }, 'Test'), 1)`);
     await b.ev(`(document.querySelector('[data-lib-item="t:peru"]').click(), 1)`);
-    await b.waitFor(`/Aunt Lucy/.test((document.querySelector('#libPanel .lib-item.open .item-syn') || {}).textContent)`, 8000).catch(() => { throw new Error('opening a row did not bring the synopsis it was missing'); });
-    expect(await b.ev(`document.activeElement === document.querySelector('[data-lib-item="t:peru"]')`), 'the details coming in took the keyboard off the open row');
+    await b.waitFor(`/Aunt Lucy/.test((document.querySelector('#libPanel .lib-side .item-syn') || {}).textContent)`, 8000).catch(() => { throw new Error('opening a title did not bring the synopsis it was missing'); });
+    expect(await b.ev(`document.activeElement === document.querySelector('[data-lib-item="t:peru"]')`), 'the details coming in took the keyboard off the open title');
 
     // 12. A game: Add date gives today; Release date, where Today was, gives the day it came out, and its card
     // says "Released", not "Played". Changed by hand, it is when you played it again.
-    await b.click('#addBtn');
+    await b.click('#addMore');
     await b.waitFor(`!document.querySelector('#ctxMenu').hidden`, 3000);
-    await b.click('#ctxMenu [data-ci="4"]');
+    await b.click('#ctxMenu [data-ci="3"]');
     await b.waitFor(`document.querySelector('.item-form [data-media-q]')`, 4000);
     expect(await b.ev(`document.querySelector('.item-form [data-release]').disabled && !document.querySelector('.item-form [data-today="s"]')`), 'a game’s form still has Today, or offers a release date before there is a game');
     await b.type('padd');
@@ -345,6 +340,8 @@ async function app(api, shots) {
     await b.key('Enter');
     await b.waitFor(`document.querySelector('.item-form').classList.contains('has-pick')`, 4000);
     await b.click('.item-form [data-add-date]');
+    const typeToday = () => b.ev(`(() => { const [y, m, d] = '${todayS}'.split('-').map(Number); for (const [n, v] of [['sy', y], ['sm', m], ['sd', d]]) { const x = document.querySelector('.item-form [name="' + n + '"]'); x.value = v; x.dispatchEvent(new Event('change', { bubbles: true })); } return 1; })()`);
+    await typeToday(); // (a game's form has no Today)
     const gameOf = (x) => x.events.find((e) => e.solo && e.title.startsWith('Paddington: Adv')) || {};
     await waitSaved((x) => gameOf(x).start === todayS && !gameOf(x).released, 'the game dated today');
     await b.click('.item-form [data-release]');
@@ -390,6 +387,7 @@ async function app(api, shots) {
     await b.click('.item-form [data-release]');
     await b.click('.item-form [data-clear-date]');
     await b.click('.item-form [data-add-date]');
+    await typeToday();
     await sleep(1500);
     await waitSaved((x) => gameOf(x).start === todayS, 'today, chosen while RAWG was still answering');
     await b.key('Escape');
@@ -398,9 +396,9 @@ async function app(api, shots) {
     // never a later season's, and never a span. One from before the day was kept asks TMDB for it.
     api.state.dayWait = 0;
     const addKind = async (ci, n) => {
-      await b.click('#addBtn');
+      await b.click('#addMore');
       await b.waitFor(`!document.querySelector('#ctxMenu').hidden`, 3000);
-      await b.click(`#ctxMenu [data-ci="${ci}"]`);
+      await b.click(`#ctxMenu [data-ci="${ci - 1}"]`);
       await b.waitFor(`document.querySelector('.item-form [data-media-q]')`, 4000);
       expect(await b.ev(`document.querySelector('.item-form [data-release]').disabled && !!document.querySelector('.item-form [data-today="s"]')`), 'the form has no Today, or offers a release date before anything is picked');
       await b.type('padd');
@@ -409,6 +407,7 @@ async function app(api, shots) {
       await b.key('Enter');
       await b.waitFor(`document.querySelector('.item-form').classList.contains('has-pick')`, 4000);
       await b.click('.item-form [data-add-date]');
+      await b.click('.item-form [data-dated] [data-today="s"]');
     };
     const last = (x, kind) => { const ids = x.titles.filter((t) => t.kind === kind).map((t) => t.id); return x.events.filter((e) => e.solo && (e.titles || []).some((id) => ids.includes(id))).pop() || {}; };
     await addKind(2, 1);
@@ -448,10 +447,18 @@ async function app(api, shots) {
     await waitSaved((x) => last(x, 'series').start === '2019', 'the year alone for a series with no known day');
     api.state.noDay = false;
     await b.key('Escape');
+    // The same movie once more: it is in the library without a date, so that one opens, and there is no second one.
+    const before = await b.ev('__allmylifeUndo.data().events.length');
+    const films = () => b.ev(`(() => { const d = __allmylifeUndo.data(); return d.events.filter((e) => e.solo && d.titles.some((t) => t.id === (e.titles || [])[0] && t.kind === 'movie')).map((e) => [e.id, e.start, e.titles[0]]); })()`);
+    const undated = (await films()).filter((x) => !x[1]);
+    expect(undated.length === 1, `movies without a date: ${JSON.stringify(undated)}`);
+    const others = JSON.stringify((await films()).filter((x) => x[1]));
     await addKind(1, 3);
-    const film = await b.ev(`(() => { const x = __allmylifeUndo.data(); const e = x.events[x.events.length - 1]; return x.titles.find((t) => t.id === e.titles[0]); })()`);
+    await b.waitFor(`document.querySelector('.item-form [data-release]:not([disabled])')`, 4000);
+    expect(await b.ev('__allmylifeUndo.data().events.length') === before, 'the same movie was added a second time');
     await b.click('.item-form [data-release]');
-    await waitSaved((x) => x.events[x.events.length - 1].start === film.released && x.events[x.events.length - 1].released === film.released, 'the movie on its release date');
+    await waitSaved((x) => x.events.some((e) => e.id === undated[0][0] && e.released && e.start === e.released && x.titles.some((t) => t.id === undated[0][2] && t.released === e.released)), 'the movie on its release date');
+    expect(JSON.stringify((await films()).filter((x) => x[0] !== undated[0][0])) === others, 'another movie changed with it');
     if (shots) {
       await b.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
       await b.setSize(1000, 640);

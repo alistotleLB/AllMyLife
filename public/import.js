@@ -1,5 +1,5 @@
-/* AllMyLife — bringing a Facebook, Instagram or X backup into the timeline: window.LLImport.
- * A reader (fbimport.js, window.LLFacebook; igimport.js, window.LLInstagram; ximport.js, window.LLX) turns a backup into the
+/* AllMyLife — bringing a Facebook, Instagram, X or Tumblr backup into the timeline: window.LLImport.
+ * A reader (fbimport.js, window.LLFacebook; igimport.js, window.LLInstagram; ximport.js, window.LLX; tmimport.js, window.LLTumblr) turns a backup into the
  * same records; this file chooses what to
  * bring in (filter, plan), copies the pictures and videos (copy) and builds the memories (build).
  * app.js's runImport does the guards, the one Undo step and the save, so this file never touches the
@@ -30,6 +30,8 @@
     instagram: { name: 'Instagram', reader: () => window.LLInstagram, layers: { posts: 'Instagram posts', media: 'Instagram photos' } },
     // X (Twitter) has no stories or albums: its photos layer holds only the posts with pictures.
     x: { name: 'X', reader: () => window.LLX, layers: { posts: 'X posts', media: 'X photos' } },
+    // Tumblr has no stories or albums either: its photos layer holds only the posts with pictures.
+    tumblr: { name: 'Tumblr', reader: () => window.LLTumblr, layers: { posts: 'Tumblr posts', media: 'Tumblr photos' } },
   };
   // Names a platform's layer had in older versions: still read as that layer's default name.
   const OLD_NAMES = { instagram: { media: ['Instagram stories'] } };
@@ -44,8 +46,9 @@
   // New layers' colours. Instagram's: a deep rose for posts and an amber for stories, so the two
   // platforms never share a colour. The photos teal is #1d7f97, 4.6:1 on white, so its small squares
   // still read (the style tile's imported layer). X's: a slate, its own black softened so the
-  // layer's beads still read on the dark theme. Shared layers take Facebook's.
-  const LAYER_COLORS = { facebook: { posts: '#5468c4', media: '#1d7f97' }, instagram: { posts: '#b5386e', media: '#a35a0c' }, x: { posts: '#4a5a6e', media: '#5b6b3a' } };
+  // layer's beads still read on the dark theme. Tumblr's: a violet and a green, as its own navy would be lost there.
+  // Shared layers take Facebook's.
+  const LAYER_COLORS = { facebook: { posts: '#5468c4', media: '#1d7f97' }, instagram: { posts: '#b5386e', media: '#a35a0c' }, x: { posts: '#4a5a6e', media: '#5b6b3a' }, tumblr: { posts: '#7a4fa8', media: '#2f7d5b' } };
   // A platform AllMyLife knows: its own key only, so a hand-made file's kind "constructor" or
   // "toString" is no platform.
   const isPlatform = (kind) => typeof kind === 'string' && Object.hasOwn(PLATFORMS, kind);
@@ -171,6 +174,7 @@
     if (b[0] === 0x89 && at(1, 'PNG')) return { kind: 'photo', type: 'image/png', ext: 'png' };
     if (at(0, 'GIF8')) return { kind: 'photo', type: 'image/gif', ext: 'gif' };
     if (at(0, 'RIFF') && at(8, 'WEBP')) return { kind: 'photo', type: 'image/webp', ext: 'webp' };
+    if (at(0, 'BM') && [12, 40, 52, 56, 64, 108, 124].includes(b[14]) && b[15] === 0) return { kind: 'photo', type: 'image/bmp', ext: 'bmp' };
     if (at(4, 'ftyp')) {
       // The same box starts HEIC and AVIF pictures: those are not videos.
       if (at(8, 'avif') || at(8, 'avis')) return { kind: 'photo', type: 'image/avif', ext: 'avif' };
@@ -181,21 +185,80 @@
     return { kind: null, type: '', ext: '' };
   }
   const hex = (buf) => Array.from(new Uint8Array(buf), (x) => x.toString(16).padStart(2, '0')).join('');
-  // A name made from the content: the same picture is stored once, and a second import never copies it again.
-  // Videos hash their size and first and last megabyte, so a 140 MB file isn't read twice.
-  async function mediaId(blob, kind) {
-    // A photo is hashed as it is read (no second copy of it in memory).
-    if (kind !== 'video') return `fb${hex(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())).slice(0, 22)}`;
-    const parts = kind === 'video'
-      ? [new TextEncoder().encode(`${blob.size}|`), await blob.slice(0, MB).arrayBuffer(), await blob.slice(Math.max(0, blob.size - MB)).arrayBuffer()]
-      : [await blob.arrayBuffer()];
-    const all = new Uint8Array(parts.reduce((n, p) => n + p.byteLength, 0));
-    let o = 0;
-    for (const p of parts) {
-      all.set(new Uint8Array(p), o);
-      o += p.byteLength;
+  const PIECE = 4 * MB; // a video is read this much at a time, never whole
+  const cancelledNow = (signal) => {
+    if (signal && signal.aborted) throw Object.assign(new Error('cancelled'), { aborted: true });
+  };
+  // What is stored under this name: 'free' (nothing), 'same' (the very same file, compared whole, a piece at a time) or
+  // 'other'. One that can't be read counts as another; no answer at all from AllMyLife is an error (status 0).
+  async function whatsThere(name, blob, signal) {
+    const url = `photos/${name}`;
+    // Every answer is read to its end, like the app's own (drained): thousands left unread once ended the page.
+    const ask = async (more) => {
+      cancelledNow(signal);
+      try {
+        const r = await fetch(url, { cache: 'no-store', signal, ...more });
+        return { status: r.status, ok: r.ok, length: Number(r.headers.get('content-length')), bytes: new Uint8Array(await r.arrayBuffer()) };
+      } catch {
+        cancelledNow(signal);
+        throw Object.assign(new Error('it couldn’t be saved'), { status: 0 });
+      }
+    };
+    const head = await ask({ method: 'HEAD' });
+    if (head.status === 404) return 'free';
+    if (!head.ok || head.length !== blob.size) return 'other';
+    for (let at = 0; at < blob.size; at += PIECE) {
+      const end = Math.min(at + PIECE, blob.size);
+      const theirs = await ask({ headers: { Range: `bytes=${at}-${end - 1}` } });
+      if (!theirs.ok || theirs.bytes.length !== end - at) return 'other';
+      const mine = new Uint8Array(await blob.slice(at, end).arrayBuffer());
+      cancelledNow(signal);
+      for (let i = 0; i < mine.length; i++) if (mine[i] !== theirs.bytes[i]) return 'other';
     }
-    return `fb${hex(await crypto.subtle.digest('SHA-256', all)).slice(0, 22)}`;
+    return 'same';
+  }
+  // A name from all of a video, read a piece at a time (each piece's hash, then the hash of those). Its "fbv" keeps it
+  // apart from the short names, which lib/whole.cjs checks a file against.
+  async function wholeVideoId(blob, signal) {
+    const hashes = [new TextEncoder().encode(`${blob.size}|`)];
+    for (let at = 0; at < blob.size; at += PIECE) {
+      cancelledNow(signal);
+      hashes.push(new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.slice(at, at + PIECE).arrayBuffer())));
+    }
+    return `fbv${hex(await crypto.subtle.digest('SHA-256', await new Blob(hashes).arrayBuffer())).slice(0, 22)}`;
+  }
+  // Videos hash their size and first and last megabyte, so a 140 MB file isn't read twice. That doesn't tell two files
+  // apart that differ only in between (a damaged copy and its good original), so a video goes under the first of its
+  // names that is free or holds this very file: this short one, the one from all of it, then that one with x2, x3…
+  // (a damaged file can have it). put(name), when given, stores it there; a name that another import took meanwhile is
+  // the server's 409, and the next one is tried. → { id, reused: it was stored already }
+  async function placeVideo(blob, { signal, put = null } = {}) {
+    const { ext } = await sniff(blob);
+    const short = await new Blob([`${blob.size}|`, blob.slice(0, MB), blob.slice(Math.max(0, blob.size - MB))]).arrayBuffer();
+    let id = `fb${hex(await crypto.subtle.digest('SHA-256', short)).slice(0, 22)}`;
+    let whole = '';
+    for (let n = 1; n < 10; n++) {
+      const there = await whatsThere(`${id}.${ext}`, blob, signal);
+      if (there === 'same') return { id, reused: true };
+      if (there === 'free') {
+        try {
+          if (put) await put(`${id}.${ext}`);
+          return { id, reused: false };
+        } catch (err) {
+          if (!err || err.status !== 409) throw err;
+        }
+      }
+      whole = whole || (await wholeVideoId(blob, signal));
+      id = n === 1 ? whole : `${whole}x${n}`;
+    }
+    throw Object.assign(new Error('it couldn’t be saved'), { status: 409 });
+  }
+  // A name made from the content: the same picture is stored once, and a second import never copies it again.
+  // A video's is the one placeVideo finds for it (for one added by hand). signal (videos): Cancel.
+  async function mediaId(blob, kind, { signal } = {}) {
+    if (kind === 'video') return (await placeVideo(blob, { signal })).id;
+    // A photo is hashed as it is read (no second copy of it in memory).
+    return `fb${hex(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())).slice(0, 22)}`;
   }
   // A still picture, size and length of a video, made on this computer before anything is uploaded.
   // null = the browser can't play it (FLV, damaged): it is then skipped, never stored.
@@ -405,7 +468,29 @@
   const homeSlot = (src) => (src.part === 'posts' && src.pics === true ? 'pics' : src.part);
   const partOf = (src) => (src && src.part === 'posts' && src.pics !== true ? 'posts' : 'media');
   // A post with a picture or a video of its own.
-  const hasPics = (p) => !!p && ((Array.isArray(p.photos) && p.photos.length > 0) || (Array.isArray(p.videos) && p.videos.length > 0));
+  const hasPics = (p) => !!p && ((Array.isArray(p.photos) && p.photos.length > 0) || (Array.isArray(p.videos) && p.videos.length > 0) || (Array.isArray(p.items) && p.items.length > 0));
+  // How a memory's pictures are read, and opened before they change. From 3.0.0 the app holds them as
+  // library items and hands its own accessors in (usePics): pics(ev) and postPics(ev, p) give them the
+  // old way (records, and a post's record ids), and open(ev) holds that memory the old way so the code
+  // below changes it as it always did; the app's commit turns it into items again. Without the app
+  // (the checks run this file alone) memories hold records.
+  const host = {
+    pics: (ev) => ({ photos: (ev && ev.photos) || [], videos: (ev && ev.videos) || [], cover: ev ? ev.cover ?? null : null, noCover: !!(ev && ev.noCover) }),
+    postPics: (ev, p) => ({ photos: (p && p.photos) || [], videos: (p && p.videos) || [] }),
+    open: (ev) => ev,
+    docs: (ev) => (ev.docs || []).length > 0, // (the app's: or one is on its way to it)
+  };
+  function usePics(h) {
+    for (const k of ['pics', 'postPics', 'open', 'docs']) if (h && typeof h[k] === 'function') host[k] = h[k];
+  }
+  const allPics = (ev) => {
+    const P = host.pics(ev);
+    return [...P.photos, ...P.videos];
+  };
+  const postIds = (ev, p) => {
+    const pp = host.postPics(ev, p);
+    return [...pp.photos, ...pp.videos];
+  };
   // Every Facebook key a stored picture stands for: the same picture can be in a backup twice, under
   // two numbers (uploaded twice, or in two albums), and is stored once.
   const keysOf = (x) => (x ? [x.key, ...(Array.isArray(x.keys) ? x.keys : [])].filter(Boolean) : []);
@@ -447,7 +532,7 @@
         if (!twins.has(slot)) twins.set(slot, []);
         twins.get(slot).push({ ev, post: p });
       }
-      if (src && src.kind === pk) for (const x of [...(ev.photos || []), ...(ev.videos || [])]) for (const k of keysOf(x)) media.add(k);
+      if (src && src.kind === pk) for (const x of allPics(ev)) for (const k of keysOf(x)) media.add(k);
     }
     return { posts, twins, media, homes, gone };
   }
@@ -477,13 +562,16 @@
       const m = byKey.get(k);
       if (m && m.path && !res.files.has(m.key)) res.files.set(m.key, m);
     };
-    const keysIn = (ev, id) => keysOf([...(ev.photos || []), ...(ev.videos || [])].find((y) => y.id === id));
+    const keysIn = (ev, id) => keysOf(allPics(ev).find((y) => y.id === id));
     const near = (h, p) => Math.abs(dayNum(h.post.time || h.ev.start) - dayNum(p.day)) <= 1;
     // When the key misses: the same post already in, written differently by a newer download. It is
     // on a day at most 1 away, in the same twin slot, and has the same words (or was edited after the
     // first 40 letters); a post without words shares its link or a picture. A post another one in
     // this backup matches by key, or one already matched, is never taken.
-    const keyHit = (p) => (ex.posts.get(p.key) || []).find((h) => near(h, p));
+    // Tumblr's key is the post's own number, the same in every backup: a hit whatever its date now, and
+    // another key is always another post, so no twin is looked for.
+    const ownNumber = (p) => String(p.key || '').startsWith('tb-');
+    const keyHit = (p) => (ex.posts.get(p.key) || []).find((h) => ownNumber(p) || near(h, p));
     const keyed = new Set(filtered.posts.map(keyHit).filter(Boolean).map((h) => h.post));
     const claimed = new Set();
     const sameWords = (h, p) => {
@@ -492,7 +580,7 @@
       if (a || b) return a === b || (a.length >= 40 && b.length >= 40 && a.slice(0, 40) === b.slice(0, 40));
       const link = (x) => cleanUrl(x && x.links && x.links[0] && x.links[0].url);
       if (link(h.post) && link(h.post) === link(p)) return true;
-      const have = new Set([...(h.post.photos || []), ...(h.post.videos || [])].flatMap((id) => keysIn(h.ev, id)));
+      const have = new Set(postIds(h.ev, h.post).flatMap((id) => keysIn(h.ev, id)));
       return (p.media || []).some((k) => have.has(k));
     };
     // Two posts that each have their own permanent address (X, Instagram) are different posts when the
@@ -504,17 +592,25 @@
       return !!(a && b && a !== b);
     };
     const twinOf = (p) => {
+      if (ownNumber(p)) return undefined;
       const t = ((ex.twins && ex.twins.get(twinSlot(p.key, p.time))) || []).find((h) => !keyed.has(h.post) && !claimed.has(h.post) && near(h, p) && !otherPost(h, p) && sameWords(h, p));
       if (t) claimed.add(t.post);
       return t;
     };
+    // Until 3.0.0 was finished, a Tumblr picture whose name a key can't hold went by its place in the post (tmimport.js), and
+    // another backup can have another order. Which picture such a key meant can't be told, so a post that has one, or had one
+    // taken off, gets none of those by itself: better one missing than one you removed, or the same one twice.
+    const placesIn = (keys) => new Set([...keys].map((k) => (/^(tm-.+-)\d+$/.exec(k) || [])[1]).filter(Boolean));
+    const byPlace = (k, places) => places.has((byKey.get(k) || {}).byPlace);
+    const offPlaces = placesIn(gone.postMedia);
+    const takenOff = (k) => gone.postMedia.has(k) || byPlace(k, offPlaces);
     for (let p of filtered.posts) {
       if (gone.posts.has(p.key)) {
         res.removed++;
         continue;
       }
       // Pictures you took off a post or day stay off; the post still comes with its words.
-      if (p.media.some((k) => gone.postMedia.has(k))) p = { ...p, media: p.media.filter((k) => !gone.postMedia.has(k)) };
+      if (p.media.some(takenOff)) p = { ...p, media: p.media.filter((k) => !takenOff(k)) };
       // A file that could never come in (not in the backup, can't be played) isn't tried again.
       if (p.media.some((k) => failed.has(k))) {
         p.media.forEach((k) => failed.has(k) && skipped.add(k));
@@ -529,8 +625,9 @@
         continue;
       }
       res.already++;
-      const have = new Set([...(hit.post.photos || []), ...(hit.post.videos || [])].flatMap((id) => keysIn(hit.ev, id)));
-      const missing = p.media.filter((k) => !have.has(k) && here(k));
+      const have = new Set(postIds(hit.ev, hit.post).flatMap((id) => keysIn(hit.ev, id)));
+      const places = placesIn(have);
+      const missing = p.media.filter((k) => !have.has(k) && !byPlace(k, places) && here(k));
       // A post from an earlier import that has no link to its page yet gains it.
       const url = !hit.post.url ? postUrl(p.url) : '';
       if (missing.length || url) {
@@ -627,38 +724,33 @@
       if (!o.videos) return;
       if (raw.size > MAX_VIDEO) return void (n.tooBig++, out.never.push(m.key));
       const blob = raw.slice(0, raw.size, s.type);
-      const id = await mediaId(blob, 'video');
-      const file = `${id}.${s.ext}`;
       const still = await poster(blob, { signal: o.signal });
       if (o.signal && o.signal.aborted) return void (out.cancelled = true);
       if (!still) return void (n.unplayable++, out.never.push(m.key));
       if (still.failed) return void n.failed++;
-      const posterName = still.poster ? `${id}.thumb.jpg` : '';
+      let id;
+      let posterName;
       try {
-        const have = await host.head(file);
-        if (posterName && !(have && (await host.head(posterName)))) await host.putPhoto(posterName, still.poster, 'image/jpeg');
-        if (have) n.reused++;
-        else {
-          const base = bytesDone;
-          try {
-            await putVideo(file, blob, {
-              signal: o.signal,
-              onProgress: (loaded) => {
-                bytesDone = base + loaded;
-                progress('videos', at, vids.length);
-              },
-            });
-          } finally {
-            bytesDone = base; // storeOne adds the whole file once it is done
-          }
-          n.copied++;
-        }
+        // The video first: only then is it known which name is its own, and its still goes under the same one.
+        const base = bytesDone;
+        const put = (name) => putVideo(name, blob, {
+          signal: o.signal,
+          onProgress: (loaded) => {
+            bytesDone = base + loaded;
+            progress('videos', at, vids.length);
+          },
+        });
+        const placed = await placeVideo(blob, { signal: o.signal, put }).finally(() => (bytesDone = base)); // storeOne adds the whole file once it is done
+        id = placed.id;
+        posterName = still.poster ? `${id}.thumb.jpg` : '';
+        if (posterName && !(placed.reused && (await host.head(posterName)))) await host.putPhoto(posterName, still.poster, 'image/jpeg');
+        n[placed.reused ? 'reused' : 'copied']++;
       } catch (err) {
         if (err && err.aborted) return void (out.cancelled = true);
         if (!stopFor(err && err.status)) n.failed++;
         return;
       }
-      out.stored.set(m.key, { kind: 'video', rec: { id, file, poster: posterName, w: still.w, h: still.h, dur: still.dur, size: blob.size } });
+      out.stored.set(m.key, { kind: 'video', rec: { id, file: `${id}.${s.ext}`, poster: posterName, w: still.w, h: still.h, dur: still.dur, size: blob.size } });
     }
     // Never rejects: a file that can't be read (gone, locked, a drive that dropped out) is one failure.
     async function storeOne(m, at) {
@@ -756,9 +848,12 @@
   };
   // Adds the stored files for these media keys to a memory (once each) and gives their ids, and
   // `added`: whether the memory changed. A picture already there under another Facebook key gains
-  // that key (so a later import knows it is in). res.dayFull counts videos past a memory's limit.
+  // that key (so a later import knows it is in). res.dayFull counts videos past a memory's limit, and
+  // res.attached holds the pictures and videos that were put on a memory.
   function addMedia(ev, keys, byKey, stored, res) {
     const ids = { photos: [], videos: [], added: false };
+    host.open(ev);
+    if (!Array.isArray(ev.photos)) ev.photos = [];
     for (const k of keys) {
       const got = stored.get(k);
       const m = byKey.get(k);
@@ -772,7 +867,8 @@
         }
         list.push(mediaExtras({ ...got.rec }, m));
         ids.added = true;
-      } else if (KEY_OK.test(String(m.key || '')) && !keysOf(x).includes(m.key) && keysOf(x).length < 20) {
+        res.attached[got.kind].add(got.rec.id);
+      } else if (KEY_OK.test(String(m.key || '')) && !keysOf(x).includes(m.key) && keysOf(x).length < 200) {
         x.keys = [...(x.keys || []), m.key];
         ids.added = true;
       }
@@ -827,8 +923,8 @@
   // own layers of that part and the one layer; for the one layer, every imported layer): shared or
   // one, the one with the most Facebook days (then the most of the next platform's); own, the one with
   // the most of this platform's days, which must be most of what it holds. Else one with the right
-  // name. Never a layer marked for something else, so your own layers and the other platform's stay
-  // out of it.
+  // name, unless it only has memories of your own. Never a layer marked for something else, so your
+  // own layers and the other platform's stay out of it.
   function findLayer(data, kind, part, shared) {
     const mode = modeOf(shared);
     const layers = (data && data.layers) || [];
@@ -848,6 +944,10 @@
       const c = counts.get(l.id) || {};
       return kinds.reduce((n, k) => n + (k !== pk ? c[k] || 0 : 0), 0) * 2 > (counts.all.get(l.id) || 0);
     };
+    // An older file's layer has imported days (or nothing at all, by now): with only your own memories on it, it is yours,
+    // whatever it is called.
+    const days = scope === 'all' ? counts : partCounts(data, 'all');
+    const imported = (l) => days.has(l.id) || !counts.all.get(l.id);
     let best = null;
     let bestScore = null;
     for (const l of layers) {
@@ -865,7 +965,7 @@
     if (best) return best;
     const names = mode === 'one' ? [SHARED_LAYERS.all, SHARED_LAYERS.posts, SHARED_LAYERS.media, ...defaultNames('all')] : mode === 'shared' ? [SHARED_LAYERS[part], ...defaultNames(part)] : [platform(pk).layers[part], ...oldNames(pk, part)];
     for (const n of names) {
-      const hit = layers.find((l) => low(l.name) === low(n) && open(l) && (mode !== 'own' || !others(l)));
+      const hit = layers.find((l) => low(l.name) === low(n) && open(l) && (l.from || imported(l)) && (mode !== 'own' || !others(l)));
       if (hit) return hit;
     }
     return null;
@@ -878,6 +978,13 @@
     const posts = part === 'posts' || mode === 'one';
     const color = LAYER_COLORS[mode === 'own' ? kindOf(kind) : 'facebook'] || LAYER_COLORS.facebook;
     return { id: uid(), name: name || defaultName(kind, part, mode), icon: posts ? '💬' : '📷', glyph: posts ? '' : 'camera', color: color[posts ? 'posts' : 'media'], kind: 'moment', places: '', size: 32, hidden: false, folded: false, locked: false, from: markOf(kind, part, mode) };
+  }
+  // The layer a platform's days of this part live on; made at the end when there is none.
+  function layerFor(data, kind, part, shared, ctx) {
+    const mode = modeOf(shared);
+    let layer = findLayer(data, kind, part, mode);
+    if (!layer) data.layers.push((layer = newLayer(kind, part, mode, ctx.uid)));
+    return layer;
   }
   // The names of the two layers an import would use, for the import screen's preview (the same name
   // twice for the one layer).
@@ -974,16 +1081,22 @@
     return res;
   }
 
-  // Its keys go with a picture, so a later import knows the picture is in (at most 20).
+  // Its keys go with a picture, so a later import knows the picture is in (at most 200).
   function mergeKeys(y, x) {
     if (!y || !x) return;
-    const keys = [...new Set([...keysOf(y), ...keysOf(x)])].filter((k) => k !== y.key).slice(0, 20);
+    const keys = [...new Set([...keysOf(y), ...keysOf(x)])].filter((k) => k !== y.key).slice(0, 200);
     if (keys.length) y.keys = keys;
   }
   // Whether a photos day (md) holds pictures a day of posts with pictures (to) holds too.
-  const dupesOf = (to, md) => ['photos', 'videos'].some((list) => (md[list] || []).some((x) => (to[list] || []).some((y) => y.id === x.id)));
+  const dupesOf = (to, md) => {
+    const a = host.pics(to);
+    const b = host.pics(md);
+    return ['photos', 'videos'].some((list) => b[list].some((x) => a[list].some((y) => y.id === x.id)));
+  };
   // The same picture on the platform's photos day of that date stays only with its post.
   function dropDupes(to, md) {
+    host.open(to);
+    host.open(md);
     for (const list of ['photos', 'videos']) {
       if (!Array.isArray(md[list])) continue;
       const have = new Set((to[list] || []).map((y) => y.id));
@@ -993,11 +1106,11 @@
     if (md.cover && !(md.photos || []).some((x) => x.id === md.cover)) md.cover = null;
   }
   // A day left with nothing but what the import wrote (before: its words and title before the change;
-  // own: notes you wrote): no posts or pictures, and no title, tags or details of yours (songs, movies,
+  // own: notes you wrote): no posts or pictures, and no title, tags, documents or details of yours (songs, movies,
   // series and games, a degree). linked: ids of memories another memory or post links to; such a day
   // stays too, so the link keeps somewhere to point.
   function leftEmpty(ev, before, own, linked) {
-    if ((ev.posts || []).length || (ev.photos || []).length || (ev.videos || []).length) return false;
+    if ((ev.posts || []).length || allPics(ev).length || host.docs(ev)) return false;
     if (linked && linked.has(ev.id)) return false;
     const title = ev.title && ev.title !== 'Untitled' && ev.title !== before.title && ev.title !== autoTitle(ev);
     const tags = (ev.tags || []).length > 1;
@@ -1054,7 +1167,7 @@
     const changed = new Map(); // memory → its words and title before
     const peek = (ev) => {
       if (!changed.has(ev)) changed.set(ev, { notes: mirror(ev), title: autoTitle(ev) });
-      return ev;
+      return host.open(ev);
     };
     const ids = (list) => new Set((list || []).map((x) => x.id));
     for (const ev of [...(evs || data.events)]) {
@@ -1107,7 +1220,9 @@
             }
           }
         }
-        to.posts.push({ ...p, id: freeId('p', used) });
+        const id = freeId('p', used);
+        to.posts.push({ ...p, id });
+        noteMove(data, ev, to, p, id);
         movedPosts.add(p);
         res.posts++;
       }
@@ -1142,6 +1257,14 @@
     Object.defineProperty(res, 'days', { value: [...changed.keys()].filter((ev) => !dropped.has(ev)) });
     return res;
   }
+  // The post p moved from ev to the memory `to`, where it is called id: what is noted of pictures deleted from it (deletedFrom,
+  // photos.js) goes along. (One with a key is found by that.)
+  function noteMove(data, ev, to, p, id) {
+    if (p.key || !Array.isArray(data.deletedFrom)) return;
+    const hit = (r, q) => !q.gone && !q.p.key && (q.in || r.ev) === ev.id && q.p.id === p.id;
+    if (!data.deletedFrom.some((r) => (r.posts || []).some((q) => hit(r, q)))) return;
+    data.deletedFrom = data.deletedFrom.map((r) => ((r.posts || []).some((q) => hit(r, q)) ? { ...r, posts: r.posts.map((q) => (hit(r, q) ? { ...q, in: to.id, p: { ...q.p, id } } : q)) } : r));
+  }
   // The other way (Edit post took a post's last picture or video): posts with no picture left on a
   // day of posts with pictures go back to the same platform's posts day on that date, made on its posts
   // layer when there is none. As sortPhotoPosts: only days on imported layers, a full posts day takes
@@ -1155,7 +1278,7 @@
     const changed = new Map(); // memory → its words and title before
     const peek = (ev) => {
       if (!changed.has(ev)) changed.set(ev, { notes: mirror(ev), title: autoTitle(ev) });
-      return ev;
+      return host.open(ev);
     };
     for (const ev of [...evs]) {
       const src = ev && ev.source;
@@ -1190,7 +1313,9 @@
       const moved = new Set();
       for (const p of going) {
         if (to.posts.length >= MAX_DAY_POSTS) break;
-        to.posts.push({ ...p, id: freeId('p', used) });
+        const id = freeId('p', used);
+        to.posts.push({ ...p, id });
+        noteMove(data, ev, to, p, id);
         moved.add(p);
         res.posts++;
       }
@@ -1223,7 +1348,7 @@
     const p = plan(filtered, ex);
     const byKey = filtered.byKey || new Map();
     const now = ctx.now();
-    const res = { made: { postDays: 0, mediaDays: 0 }, extended: { days: 0 }, added: 0, byCategory: {}, layerIds: { posts: null, media: null }, eventIds: [], dayFull: 0 };
+    const res = { made: { postDays: 0, mediaDays: 0 }, extended: { days: 0 }, added: 0, byCategory: {}, layerIds: { posts: null, media: null }, eventIds: [], dayFull: 0, postDates: 0, attached: { photo: new Set(), video: new Set() } };
     const touched = new Map(); // memory → its words and title before this import changed it
     const before = new Map(); // the same, for memories this import may change (taken before it does)
 
@@ -1247,7 +1372,7 @@
     };
     const peek = (ev) => {
       if (!touched.has(ev) && !before.has(ev)) before.set(ev, { notes: mirror(ev), title: autoTitle(ev) });
-      return ev;
+      return host.open(ev);
     };
     // A memory that was there already counts as extended only once something was really added to it.
     const touch = (ev) => {
@@ -1282,6 +1407,7 @@
       postsByDay.get(key).list.push(post);
     }
     if (postsByDay.size) {
+      const gained = new Set();
       for (const { slot, day, list } of postsByDay.values()) {
         const part = slot === 'pics' ? 'media' : 'posts';
         const layer = layerFor(part);
@@ -1300,11 +1426,13 @@
           if (ids.videos.length) rec.videos = ids.videos;
           ev.posts.push(rec);
           touch(ev);
+          gained.add(day);
           res.added++;
           res.byCategory[rec.cat] = (res.byCategory[rec.cat] || 0) + 1;
         }
         ev.posts.sort(byTime);
       }
+      res.postDates = gained.size;
     }
     // Posts already in that lacked some pictures (an earlier import without videos, say).
     for (const t of p.topUp) {
@@ -1377,6 +1505,8 @@
       ev.updatedAt = now;
     }
     res.days = touched.size;
+    Object.assign(res.made, { photos: res.attached.photo.size, videos: res.attached.video.size });
+    delete res.attached;
     return res;
   }
 
@@ -1391,7 +1521,7 @@
     if (isPostsDay(ev)) {
       return [...(ev.posts || [])].sort(byTime).map((p) => String(p.text || '').trim() || firstLink(p) || String(p.title || '').trim()).filter(Boolean).join('\n\n');
     }
-    const all = [...(ev.photos || []), ...(ev.videos || [])];
+    const all = allPics(ev);
     const albums = [...new Set(all.map((x) => x.album).filter(Boolean))];
     const caps = all.map((x) => x.cap).filter(Boolean);
     return [...albums, ...caps].join('\n\n');
@@ -1414,8 +1544,7 @@
       const kind = ev.source && ev.source.kind;
       return (posts[0] && catLabel(posts[0].cat, kind)) || `${platform(kind).name} post`;
     }
-    const photos = ev.photos || [];
-    const videos = ev.videos || [];
+    const { photos, videos } = host.pics(ev);
     const all = [...photos, ...videos];
     const counts = [photos.length ? plural(photos.length, 'photo', 'photos') : '', videos.length ? plural(videos.length, 'video', 'videos') : ''].filter(Boolean).join(' · ') || 'Photos';
     const album = all.length && all[0].album && all.every((x) => x.album === all[0].album) ? all[0].album : '';
@@ -1484,8 +1613,8 @@
   const result = () => ({
     ok: false, cancelled: false, reason: '',
     plan: { memories: 0, posts: 0, photos: 0, videos: 0, bytes: 0 },
-    made: { postDays: 0, mediaDays: 0 }, extended: { days: 0 },
-    posts: { added: 0, already: 0, removed: 0, filteredOut: 0, empty: 0, byCategory: {} },
+    made: { postDays: 0, mediaDays: 0, photos: 0, videos: 0 }, extended: { days: 0 },
+    posts: { added: 0, days: 0, already: 0, removed: 0, filteredOut: 0, empty: 0, byCategory: {} },
     photos: { copied: 0, reused: 0, failed: 0, removed: 0 }, videos: { copied: 0, reused: 0, failed: 0, unplayable: 0, tooBig: 0 },
     ms: { read: 0, media: 0, build: 0, save: 0, total: 0 },
     layerIds: { posts: null, media: null }, eventIds: [], problems: [],
@@ -1493,10 +1622,10 @@
 
   window.LLImport = {
     PLATFORMS, platform, kindOf, SHARED_LAYERS,
-    findLayer, layerNames, regroup, sortPhotoPosts, unsortPhotoPosts, modeOf, markOf, partOf, homeSlot, hasPics,
+    findLayer, layerFor, layerNames, regroup, sortPhotoPosts, unsortPhotoPosts, modeOf, markOf, partOf, homeSlot, hasPics, usePics,
     MAX_JSON, MAX_VIDEO, MAX_PHOTO, MAX_DAY_POSTS, MAX_DAY_VIDEOS,
     folderSource, devSource, memorySource,
-    sniff, mediaId, poster, putVideo,
+    sniff, mediaId, placeVideo, poster, putVideo,
     options, dayRange, filter, index, plan, copy, build, summary, result,
     autoTitle, mirror, catLabel,
   };

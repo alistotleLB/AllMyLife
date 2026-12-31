@@ -1,7 +1,7 @@
 {
   "name": "allmylife",
   "productName": "AllMyLife",
-  "version": "2.13.1",
+  "version": "3.0.0",
   "description": "A layered timeline of your life.",
   "author": "Ali Chehade Farhat",
   "license": "MIT",
@@ -21,7 +21,7 @@
     "publish": "node scripts/publish.cjs"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=22.13"
   },
   "build": {
     "appId": "com.alichehadefarhat.allmylife",
@@ -34,10 +34,15 @@
     "files": [
       "package.json",
       "server.js",
+      "lib/**",
       "electron/**",
       "public/**",
+      "vendor/**",
       "build/icon.png",
       "CHANGELOG.md"
+    ],
+    "asarUnpack": [
+      "vendor/**"
     ],
     "win": {
       "target": [
@@ -87,7 +92,7 @@
     "electron-updater": "^6.8.11"
   },
   "devDependencies": {
-    "electron": "^45.5.0",
+    "electron": "^45.8.2",
     "electron-builder": "^26.18.0"
   }
 }

@@ -3,6 +3,7 @@
  * Publish the Windows installers to GitHub Releases.
  *   npm run publish            build, then create release v<version> with every file at once
  *   npm run publish -- --draft the same, as a draft (nothing public until you publish it)
+ *   npm run publish -- --built upload the files already in release/ (the ones that were tried), built after the last commit
  * Refuses to run with uncommitted or unpushed work, so a release always matches GitHub.
  *
  * It builds with --publish never and uploads with `gh release create`, because electron-builder's
@@ -35,14 +36,18 @@ try {
   stop(`release v${version} already exists on GitHub.`);
 } catch {}
 
-console.log(`\n  Building AllMyLife ${version}…\n`);
-fs.rmSync(path.join(ROOT, 'release'), { recursive: true, force: true });
-run('node tools/installer-slides.cjs', { stdio: 'inherit' }); // the installer's pictures (build/slides, not in git)
-run('npx electron-builder --win --publish never', { stdio: 'inherit' });
+const built = process.argv.includes('--built');
+if (!built) {
+  console.log(`\n  Building AllMyLife ${version}…\n`);
+  fs.rmSync(path.join(ROOT, 'release'), { recursive: true, force: true });
+  run('node tools/installer-slides.cjs', { stdio: 'inherit' }); // the installer's pictures (build/slides, not in git)
+  run('npx electron-builder --win --publish never', { stdio: 'inherit' });
+}
 
 const rel = (f) => path.join(ROOT, 'release', f);
 const files = [`AllMyLife-Setup-${version}.exe`, `AllMyLife-Setup-${version}.exe.blockmap`, `AllMyLife-${version}-portable.exe`, 'latest.yml'];
 for (const f of files) if (!fs.existsSync(rel(f))) stop(`the build did not make ${f}.`);
+if (built && fs.statSync(rel(files[0])).mtimeMs < Number(run('git log -1 --format=%ct')) * 1000) stop('the installer is older than the last commit. Build it again.');
 const yml = fs.readFileSync(rel('latest.yml'), 'utf8');
 const sha = crypto.createHash('sha512').update(fs.readFileSync(rel(files[0]))).digest('base64');
 if (!yml.includes(`version: ${version}`) || !yml.includes(`sha512: ${sha}`)) stop('latest.yml does not match the installer.');

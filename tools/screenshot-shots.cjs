@@ -6,6 +6,12 @@ const menu = async (t, act) => {
   await t.click(`#menu [data-act="${act}"]`, { wait: 1500 });
 };
 
+// One of the Explore menu's rows, by its words.
+const explore = async (t, words) => {
+  await t.click('#exploreBtn');
+  await t.click({ js: `[...document.querySelectorAll('#ctxMenu button, #ctxMenu [role=menuitem]')].find((x) => x.textContent.includes(${JSON.stringify(words)}))` }, { wait: 1800 });
+};
+
 // Imports the made-up Facebook backup (tests/fixtures, Maya Okafor) and opens one of its days in the day sheet.
 const fbDay = (day, part = 'posts', then) => async (t) => {
   await t.ev(`__allmylifeImport.run(null, { categories: 'all' }).then((r) => r.ok)`);
@@ -82,16 +88,16 @@ const slowUploads = `(() => { const f0 = window.fetch; let n = 0; window.fetch =
 module.exports = [
   { name: '01-whole-life', steps: async (t) => t.key('f') },
   { name: '02-memory-card', steps: async (t) => { await t.key('f'); await t.click(ev('e65'), { wait: 900 }); } },
-  { name: '03-your-map', steps: async (t) => { await menu(t, 'map'); await t.click('.md-place[title^="Lisbon"]', { wait: 900 }); }, settle: 1500 },
-  { name: '04-life-in-numbers', steps: async (t) => menu(t, 'stats') },
-  { name: '05-snapshot', steps: async (t) => t.click('#snapBtn', { wait: 1800 }) },
+  { name: '03-your-map', steps: async (t) => { await t.click('#mapBtn', { wait: 1500 }); await t.click('.md-place[title^="Lisbon"]', { wait: 900 }); }, settle: 1500 },
+  { name: '04-life-in-numbers', steps: async (t) => explore(t, 'Your life in numbers') },
+  { name: '05-snapshot', steps: async (t) => explore(t, 'Snapshot') },
   { name: '06-dark-mode', dark: true, steps: async (t) => t.key('f') },
   // Chidinma's profile: made-up details, as in the rest of the demo life.
   { name: '07-people', steps: async (t) => {
     await t.ev(`(__allmylifeUndo.change((d) => { Object.assign(d.people.find((p) => p.name === 'Chidinma'), { rel: 'friend', met: '2001-09', cc: 'NG', country: 'Nigeria', how: 'First week at Queen’s College Ibadan. We were put at the same desk and argued about jollof for a whole term.', phone: '+234 803 555 0142', email: 'chidinma@example.com', notes: 'Birthday 14 March. Prefers voice notes to texts.' }); }), 1)`);
     await t.key('f');
     await t.click('#peopleBtn', { wait: 700 });
-    await t.ev(`[...document.querySelectorAll('#pplPanel [data-pp-open]')].find((x) => x.textContent.includes('Chidinma')).click(), 1`);
+    await t.ev(`[...document.querySelectorAll('#peopleWin [data-pp-open]')].find((x) => x.textContent.includes('Chidinma')).click(), 1`);
     await t.sleep(900);
   } },
   { name: '08-your-photos', steps: async (t) => {

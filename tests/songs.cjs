@@ -233,6 +233,7 @@ async function app(api, shots) {
       await b.waitFor(`document.querySelector('#popover [data-edit]')`, 4000).catch(() => { throw new Error('clicking the memory did not open its card'); });
       await b.click('#popover [data-edit]');
       await b.waitFor(`document.querySelector('#popover form.ev-form [data-media-q]')`, 4000).catch(() => { throw new Error('the memory form has no song box'); });
+      await b.ev(`(() => { const c = document.querySelector('#popover [data-reveal="media"]'); if (c) c.click(); return 1; })()`); // (behind + More while there are none)
     };
     // The form scrolls inside its popover: bring a control into view before clicking it, as a person would.
     const tap = async (sel) => {
@@ -250,7 +251,7 @@ async function app(api, shots) {
 
     // 1. Results while you type: one row per song, the sound-alike last, other versions under the first.
     await openForm();
-    expect(await b.ev(`(() => { const f = [...document.querySelectorAll('.ev-form .field > span')].map((s) => s.textContent); return f.indexOf('Songs, movies, series and games') === f.indexOf('Photos and videos') + 1 && document.querySelectorAll('.ev-form .media-field').length === 1; })()`), 'the one "Songs, movies, series and games" box is not right after Photos and videos');
+    expect(await b.ev(`(() => { const f = [...document.querySelectorAll('.ev-form .field:not([hidden]) > span')].map((s) => s.textContent); return f.includes('Songs, movies, series and games') && f.indexOf('Songs, movies, series and games') > f.indexOf('Notes') && document.querySelectorAll('.ev-form .media-field').length === 1; })()`), 'the one "Songs, movies, series and games" box does not show after the notes');
     await search('paper lanterns');
     await b.waitFor(`document.querySelectorAll('[data-media-results] .song-row').length === 3`, 4000).catch(async () => { throw new Error(`the search showed no results (status: ${await status()})`); });
     const r1 = await rows();
@@ -363,8 +364,8 @@ async function app(api, shots) {
     const nEv = await b.ev(`__allmylifeUndo.data().events.length`);
     const nSongs = await b.ev(`__allmylifeUndo.data().songs.length`);
     await b.click('#addBtn');
-    await b.click('#ctxMenu [data-ci="0"]'); // Add memory's menu: Memory
     await b.waitFor(`document.querySelector('#popover form.ev-form')`, 4000);
+    await b.ev(`(document.querySelector('#popover [data-reveal="media"]').click(), 1)`);
     await search('paper lanterns');
     await b.waitFor(`document.querySelectorAll('[data-media-results] .song-row').length === 3`, 4000).catch(async () => { throw new Error(`a new memory's song search found nothing (${await status()})`); });
     await b.key('Enter');
@@ -394,12 +395,11 @@ async function app(api, shots) {
     }
     await b.ev(`document.querySelector('#popover [data-close]').click()`);
     // Your library (it replaced Your music): the three songs, each with its memory; its find box narrows them.
-    await b.click('#menuBtn');
-    await b.click('[data-act="library"]');
+    await b.click('#libraryBtn');
     await b.waitFor(`!document.querySelector('#libPanel').hidden && document.querySelectorAll('#libPanel [data-lib-item^="s:"]').length === 3`, 3000).catch(() => { throw new Error('Your library does not show the three songs'); });
-    expect(await b.ev(`[...document.querySelectorAll('#libPanel .lib-item')].every((li) => li.querySelector('.lib-when small').textContent === 'In a memory')`), 'a song that is only in a memory does not say so in its row');
+    expect(await b.ev(`[...document.querySelectorAll('#libPanel .lib-item')].every((li) => (li.querySelector('.lib-sub') || {}).textContent)`), 'a song does not say who sings it');
     await b.click('#libPanel [data-lib-item^="s:"]');
-    expect(await b.ev(`document.querySelector('#libPanel .lib-item.open .ml-mem span').textContent === ${JSON.stringify(target.title)}`), 'a song opened in Your library does not show its memory');
+    expect(await b.ev(`document.querySelector('#libPanel .lib-side .ml-mem span').textContent === ${JSON.stringify(target.title)}`), 'a song opened in Your library does not show its memory');
     expect(await b.ev(`__allmylifeUndo.data().songs.some((x) => x.ids.isrc === '${ISRC}')`), 'the ISRC was not saved');
     await b.ev(`(() => { const q = document.querySelector('[data-lib-q]'); q.value = 'grandma'; q.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
     expect(await b.ev(`document.querySelectorAll('#libPanel .lib-item').length === 1`), 'finding a song in Your library did not narrow the list');

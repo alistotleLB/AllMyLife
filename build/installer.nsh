@@ -826,6 +826,10 @@ Var llF2
           StrCpy $llBackupResult saved
         ${ElseIf} $R3 = 2
           StrCpy $llBackupResult nothing
+        ${ElseIf} $R3 = 5
+          StrCpy $llBackupResult partial
+        ${ElseIf} $R3 = 6
+          StrCpy $llBackupResult unreadable
         ${Else}
           StrCpy $llBackupResult failed
         ${EndIf}
@@ -872,6 +876,10 @@ Var llF2
       !insertmacro llForScale llUnFinishPics
       ${If} $llBackupResult == saved
         StrCpy $1 "Your backup is in your Documents folder, as “$llBackupName”.$\r$\n$\r$\nTo bring it back, install AllMyLife and choose Restore from backup in its menu."
+      ${ElseIf} $llBackupResult == partial
+        StrCpy $1 "Your backup is in your Documents folder, as “$llBackupName”. Some photos, videos or albums aren't in it.$\r$\n$\r$\nKeep your memories folder too. Nothing in it was deleted."
+      ${ElseIf} $llBackupResult == unreadable
+        StrCpy $1 "Your timeline file is damaged, so AllMyLife can't restore the backup it saved in your Documents folder.$\r$\n$\r$\nKeep your memories folder too. Nothing in it was deleted."
       ${ElseIf} $llBackupResult == nothing
         StrCpy $1 "There was nothing to back up yet: your timeline was empty.$\r$\n$\r$\nInstall AllMyLife again any time to start it."
       ${ElseIf} $llBackupResult == failed

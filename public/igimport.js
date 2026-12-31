@@ -164,12 +164,14 @@
     const n = +((kind.re.exec(name) || [])[1] || 0);
     return { path, kind, n, format: lower(m[2]), root: parts.slice(0, rootLen).join('/'), id: `${parts.slice(0, rootLen).join('/')}|${name}` };
   }
+  // Messages are never read: whatever is in a folder called "messages" is left out before pages or pictures are looked
+  // for, whatever it is called itself.
+  const inMessages = (path) => pathParts(path).slice(0, -1).some((p) => lower(p) === 'messages');
   function indexFiles(listing) {
     const full = new Map();
     const tail = new Map();
     const base = new Map();
-    for (const it of Array.isArray(listing) ? listing : []) {
-      if (!it || typeof it.path !== 'string') continue;
+    for (const it of listing) {
       const parts = pathParts(it.path);
       const f = { path: it.path, size: Number(it.size) || 0 };
       const key = lower(parts.join('/'));
@@ -330,7 +332,8 @@
         const src = repair(String(m.uri || ''));
         const exif = (((m.media_metadata || {}).photo_metadata || (m.media_metadata || {}).video_metadata || {}).exif_data) || [];
         for (const x of Array.isArray(exif) ? exif : []) {
-          if (x && facts.lat == null && Number.isFinite(Number(x.latitude)) && Number.isFinite(Number(x.longitude)) && x.latitude !== '' && x.longitude !== '') {
+          // (Both must be there: Number(null) is 0, a pin on the equator.)
+          if (x && facts.lat == null && x.latitude != null && x.longitude != null && Number.isFinite(Number(x.latitude)) && Number.isFinite(Number(x.longitude)) && x.latitude !== '' && x.longitude !== '') {
             facts.lat = Number(x.latitude);
             facts.lon = Number(x.longitude);
           }
@@ -369,10 +372,11 @@
     const zone = o.timeZone || undefined;
     try {
       stopIfCancelled();
-      const listing = await source.list();
-      const index = indexFiles(listing);
-      let found = (Array.isArray(listing) ? listing : []).map((it) => it && pageOf(it.path)).filter(Boolean);
+      const listed = await source.list();
+      const listing = (Array.isArray(listed) ? listed : []).filter((it) => it && typeof it.path === 'string' && !inMessages(it.path));
+      let found = listing.map((it) => pageOf(it.path)).filter(Boolean);
       if (!found.length) return answer('no-backup');
+      const index = indexFiles(listing);
       // Page by page, JSON wins where both are there (a partial JSON download beside an HTML one
       // never hides the HTML pages); the same page twice (two downloads in one folder) is read once.
       const hasJson = new Set(found.filter((p) => p.format === 'json').map((p) => p.id));

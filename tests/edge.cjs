@@ -32,7 +32,10 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
+// test-edge.exe (24 December 2026) is Ali's shared starter: Edge on its own invisible desktop, so Explorer doesn't keep a copy of every page's icon and break,
+// and closed with this run however it ends. Computers without it use the installed Edge.
 const EDGE_PATHS = [
+  path.join(os.homedir(), '.claude', 'bin', 'test-edge.exe'),
   'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
   'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
 ];

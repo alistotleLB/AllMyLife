@@ -162,6 +162,12 @@
     return { kind: KINDS[kind] ? kind : 'movie', title: String(title).trim().slice(0, 200), year: /^\d{4}$/.test(str(year)) ? str(year) : '', ids: {}, byHand: true };
   }
   const norm = (t) => String(t || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  // One name: small differences in writing aside (capitals, dashes, dots), but “C” is not “C++” and “Airplane” not “Airplane!”.
+  const name = (t) => {
+    const s = String(t || '').normalize('NFC').toLowerCase().trim();
+    return s.replace(/[\s\-–—_'’‘"“”.,:;()[\]/]+/gu, ' ').trim() || s;
+  };
+  const sameName = (a, b) => name(a) === name(b);
   // The same movie, series or game: the same service ID, or (added by hand) the same kind, title and year.
   function sameTitle(a, b) {
     if (!a || !b || a.kind !== b.kind) return false;
@@ -170,7 +176,7 @@
     if (ia.tmdb || ib.tmdb) return !!ia.tmdb && ia.tmdb === ib.tmdb;
     // One RAWG entry can stand for several games ("Pokémon Red, Blue, Yellow"): under each name it is a game of its own.
     if (ia.rawg || ib.rawg) return !!ia.rawg && ia.rawg === ib.rawg && (!(a.shared || b.shared) || norm(a.title) === norm(b.title));
-    return !!a.byHand && !!b.byHand && norm(a.title) === norm(b.title) && (a.year || '') === (b.year || '');
+    return !!a.byHand && !!b.byHand && sameName(a.title, b.title) && (a.year || '') === (b.year || '');
   }
   // Checks a saved record (from a file): known fields only, each the right shape; app.js keeps the rest.
   function clean(t) {
@@ -254,7 +260,7 @@
   function failText(kind, service) {
     const who = service ? SERVICE[service] : 'The search';
     return {
-      key: `${who} didn’t accept your key. Check it in your search keys.`,
+      key: `${who} didn’t accept your key. Set up the lookup again in Settings.`,
       busy: `${who} isn’t answering right now.`,
       slow: 'That’s a lot of searches in a short time. Wait a minute, then try again.',
       offline: 'You’re offline. Connect to the internet to search.',
@@ -264,7 +270,7 @@
   }
   const waitText = (left) => `Searching a lot in a short time. Searching again in ${left} s…`;
 
-  const api = { lang, search, details, keys, setKey, record, withDetails, byHand, sameTitle, clean, dayOf, releaseOf, coverOf, backdropOf, linkOf, metaParts, platformsText, fmtLength, yearsText, failText, waitText, KINDS, _cache: cache };
+  const api = { lang, search, details, keys, setKey, record, withDetails, byHand, sameTitle, sameName, clean, dayOf, releaseOf, coverOf, backdropOf, linkOf, metaParts, platformsText, fmtLength, yearsText, failText, waitText, KINDS, _cache: cache };
   if (typeof window !== 'undefined') window.LLTitles = api;
   if (typeof module === 'object' && module.exports) module.exports = api; // the tests read it in Node too
 })();

@@ -111,6 +111,12 @@ function auditRules() {
   check1('a Letterboxd file', box === 'Dune, Part One (2021)\nParasite (2019)', box);
   const imdb = table('Const,Your Rating,Title,Title Type,Year\ntt1,9,Heat,Movie,1995\ntt2,10,Breaking Bad,TV Series,2008');
   check1('an IMDb file', imdb === 'Movies\nHeat (1995)\nSeries\nBreaking Bad (2008)', imdb);
+  // A table of one type only says so to a list of movies or series; a list of games reads it as before (no heading).
+  const shows = 'Title,Title Type,Year\nBreaking Bad,TV Series,2008\nThe Wire,TV Mini Series,2002';
+  const heads = [L.table(shows, true), L.table('Title,Title Type\nHeat,Movie', true), L.table(shows), L.table(shows, false)];
+  const plainShows = 'Breaking Bad (2008)\nThe Wire (2002)';
+  check1('a table of series only, and of movies only', heads[0] === `Series\n${plainShows}` && heads[1] === 'Movies\nHeat' && heads[2] === plainShows && heads[3] === plainShows, JSON.stringify(heads));
+  check1('its kind', require('../public/listfilms.js').parse(heads[0]).titles.every((t) => t.kind === 'series'));
   const comma = 'Game, The\nThe Good, the Bad and the Ugly';
   check1('a list that starts with “Game, The”', table(comma) === comma, table(comma));
   const dates = 'The Perfect Date, Movie\nHeat\nRonin';
@@ -153,7 +159,7 @@ async function auditFilms() {
 // ── What would be added, against a library of its own ────────────────────
 function plans() {
   const window = { LLList: require('../public/listimport.js'), LLFilms: require('../public/listfilms.js'), LLTitles: require('../public/titles.js') };
-  require('vm').runInNewContext(fs.readFileSync(path.join(ROOT, 'public/listui.js'), 'utf8'), { window, document: { querySelector: () => null }, navigator: {}, Promise, setTimeout, clearTimeout, AbortController });
+  require('vm').runInNewContext(fs.readFileSync(path.join(ROOT, 'public/listui.js'), 'utf8'), { window, document: { querySelector: () => null }, navigator: {}, Promise, setTimeout, clearTimeout, AbortController, Blob });
   let titles = [];
   window.LLListUI.init({ server: () => false, data: () => ({ titles, events: [{ titles: titles.map((t) => t.id) }] }) });
   const had = (id, title, year = '', rawg = '') => ({ id, kind: 'game', title, year, ...(rawg ? { ids: { rawg } } : { byHand: true }) });
@@ -258,6 +264,12 @@ function plans() {
   is('a name there, its year on the list', move([had('a', 'Qqqq')], own, [bare('Qqqq', '2001')]), 'a/2001');
   is('one that gets its details too', move([had('a', 'Celeste', '2018')], own, [hit, bare('Celeste', '2018')]), '');
   is('one with a date', move([had('a', 'Celeste', '2018', '1')], { ...own, start: '2020' }, [hit]), '');
+  is('one with a status and no date', move([had('a', 'Celeste', '2018', '1')], { ...own, status: 'completed' }, [hit]), '');
+  // A series looked up as a movie: a movie has no status, and its dates and notes stay.
+  const D = { layers: [{ id: 'S', holds: 'series' }], titles: [hadFilm('a', 'series', 'Fargo')], events: [{ solo: true, titles: ['a'], title: 'Fargo', start: '2020-05-01', status: 'completed', notes: 'Cold.', layerId: 'S' }, { solo: true, titles: ['a'], title: 'Fargo', start: '', status: 'unwatched', layerId: 'S' }] };
+  window.LLListUI.init({ server: () => false, data: () => D, blocked: () => false, fits: () => true, nowIso: () => 'now', homeLayer: (k) => k, uid: () => 'u', commit() {}, details() {}, toast() {} });
+  window.LLListUI.apply([found('Fargo', { ...film('movie', '275', 'Fargo', '1996'), released: '1996-03-08' }, { rec: 'a', as: 'series', why: 'chosen' })], 'film');
+  is('a series that is a movie', D.titles[0].kind + D.events.map((e) => `|${e.start}/${e.status}/${e.notes}/${e.released}`).join(''), 'movie|2020-05-01/undefined/Cold./undefined|/undefined/undefined/undefined');
   is('one in a memory only', move([had('a', 'Celeste', '2018', '1')], {}, [hit]), '');
 }
 
@@ -350,6 +362,12 @@ function tmdb(u, json, state) {
 }
 
 // ── Part 2, the app ──────────────────────────────────────────────────────
+// Entertainment Library → Add a title → A list of movies, series or games…
+async function addList(b) {
+  await b.click('[data-lib-act="add"]');
+  await b.waitFor(`!document.querySelector('#ctxMenu').hidden`, 2000);
+  await b.ev(`([...document.querySelectorAll('#ctxMenu [data-ci]')].find((x) => /^A list of/.test(x.textContent)).click(), 1)`);
+}
 async function app(api, shots) {
   const browser = require('./browser.cjs');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'allmylife-test-list-'));
@@ -369,8 +387,8 @@ async function app(api, shots) {
     const settled = () => b.waitFor('!LLListUI.state().list.items.some((x) => x.st === "wait") && !LLListUI.state().run.on', 15000);
     const text = (sel) => b.ev(`(document.querySelector(${JSON.stringify(sel)}) || {}).textContent || ''`);
     const menu = async () => {
-      await b.click('#menuBtn');
-      await b.click('#menu [data-act="list"]');
+      await b.click('#addMore');
+      await b.click('#ctxMenu [data-ctx="list"]');
       await b.waitFor(`document.querySelector('.lw [data-text]')`, 4000);
       await b.click('.lw [data-kind="game"]');
     };
@@ -379,10 +397,10 @@ async function app(api, shots) {
 
     // 1. No key: the box to connect RAWG, or a plain list in one Undo step.
     await menu();
-    await b.waitFor(`document.querySelector('.lw-key [data-tk-key]')`, 4000);
+    await b.waitFor(`document.querySelector('[data-lw="start"]')`, 4000);
     await type('Celeste\nHades 2\nCeleste\nSome Unknown Thing');
     await b.waitFor(`document.querySelector('.lw-sum b').textContent === '4'`, 3000);
-    expect(!(await b.ev(`!!document.querySelector('[data-lw="start"]')`)) && !(await b.ev(`document.querySelector('[data-lw="plain"]').disabled`)), 'without a key, only the plain list should be offered');
+    expect(!(await b.ev(`document.querySelector('[data-lw="plain"]').disabled`)), 'without a key, the list can not be added by name');
     await shot('1-nokey');
     await b.click('[data-lw="plain"]');
     await b.waitFor(`document.querySelector('#modal').hidden && !document.querySelector('[data-lib-more]').hidden`, 4000);
@@ -396,9 +414,7 @@ async function app(api, shots) {
     await b.waitFor(`document.querySelector('.lw-key [data-tk-key]')`, 4000);
     await b.ev(`document.querySelector('.lw-key [data-tk-key]').value = '${KEY}'`);
     await b.click('.lw-key [data-tk-save]');
-    await b.waitFor(`document.querySelector('[data-lw="start"]') && !document.querySelector('[data-lw="start"]').disabled`, 5000);
-    await b.click('[data-lw="start"]');
-    await settled();
+    await settled(); // (it starts by itself once the key is accepted)
     await b.click('[data-lw="add"]');
     await b.waitFor(`document.querySelector('#modal').hidden`, 4000);
     const was = g.map((t) => t.id).join();
@@ -445,6 +461,7 @@ async function app(api, shots) {
     await b.click('[data-lw="these"]');
     expect(/Which “Dead Space” did you play/.test(await text('.lw-q')), `the second question reads “${await text('.lw-q')}”`);
     // The second click of a double-click lands on the question that has just come: it answers nothing.
+    expect((await text('.lw-answers [data-lw="skip"]')) === 'Add by name only' && /You can still choose until you add the list/.test(await text('.lw-hint')), `leaving a title for now reads “${await text('.lw-answers [data-lw="skip"]')}”, “${await text('.lw-hint')}”`);
     await b.ev(`document.querySelector('.lw-answers [data-lw="skip"]').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 }))`);
     expect(/Which “Dead Space” did you play/.test(await text('.lw-q')), 'a double-click answered the next question too');
     await b.click('[data-lw="back"]');
@@ -499,7 +516,7 @@ async function app(api, shots) {
     await sleep(400);
     await b.click('[data-lw="start"]');
     await settled();
-    expect(await b.ev(`!document.querySelector('[data-dates]').hidden && !document.querySelector('[data-lw="dates"]').checked`) && (await text('#lwDates')) === '3 of 4 can go there, from 2001 to 2017. The rest stay in Your library.', `the switch reads “${await text('[data-dates]')}”`);
+    expect(await b.ev(`!document.querySelector('[data-dates]').hidden && !document.querySelector('[data-lw="dates"]').checked`) && (await text('#lwDates')) === '3 of 4 can go there, from 2001 to 2017. The rest stay in your Entertainment Library.', `the switch reads “${await text('[data-dates]')}”`);
     expect((await text('[data-lw="add"]')) === 'Add 3 and update 1', `with the switch off the button reads “${await text('[data-lw="add"]')}”`);
     await shot('7-dates-off');
     await b.click('.lw-dates .switch');
@@ -656,7 +673,7 @@ async function app(api, shots) {
     const locks = () => b.ev('navigator.locks.query().then((q) => q.held.filter((l) => l.name === "allmylife-list").length)');
     await sleep(300);
     expect((await locks()) === 0, 'a window without a list keeps other windows from adding one');
-    await b.click('[data-lib-add="list"]');
+    await addList(b);
     await b.waitFor(`document.querySelector('.lw [data-text]')`, 4000);
     expect((await locks()) === 1, 'the window for a new list does not hold its place');
     await b.ev(`document.querySelector('#menu [data-act="about"]').click()`);
@@ -664,7 +681,7 @@ async function app(api, shots) {
     expect((await locks()) === 0, 'a window that was replaced keeps other windows from adding a list');
     await b.key('Escape');
     await b.ev(`(() => { const q = document.querySelector('[data-lib-q]'); q.value = 'zzz'; q.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
-    await b.click('[data-lib-add="list"]');
+    await addList(b);
     await b.waitFor(`document.querySelector('[data-lw="start"]')`, 4000);
     await type('Portal 2\nHollow Knight');
     await sleep(400);
@@ -785,8 +802,8 @@ async function filmsApp(api, shots) {
     const text = (sel) => b.ev(`(document.querySelector(${JSON.stringify(sel)}) || {}).textContent || ''`);
     const states = () => b.ev(`LLListUI.state().list.items.map((x) => x.line + ':' + x.st + (x.pick[0] ? '=' + x.pick[0].id : '')).join('|')`);
     const menu = async () => {
-      await b.click('#menuBtn');
-      await b.click('#menu [data-act="list"]');
+      await b.click('#addMore');
+      await b.click('#ctxMenu [data-ctx="list"]');
       await b.waitFor(`document.querySelector('.lw [data-text]')`, 4000);
     };
     const shot = (n) => shots && b.shot(path.join(shots, `films-${n}.png`));
@@ -795,10 +812,23 @@ async function filmsApp(api, shots) {
     await menu();
     await type('Movies\nInterstellar\nFargo\nSeries\nThe Crown');
     await b.waitFor(`/Choose what’s on the list first/.test(document.querySelector('[data-side]').textContent)`, 3000);
-    expect(await b.ev(`document.querySelector('[data-lw="start"]').disabled && !document.querySelector('[data-lw="plain"]')`), 'a list could start before its kind was chosen');
+    expect(await b.ev(`document.querySelector('[data-lw="start"]').disabled && document.querySelector('[data-lw="plain"]').disabled`), 'a list could start before its kind was chosen');
     await shot('0-kind');
+    // A table dropped in before its kind is chosen is read for the kind chosen after it.
+    await b.ev(`(() => { const d = new DataTransfer(); d.items.add(new File(['Title,Title Type,Year\\nThe Crown,TV Series,2016'], 'seen.csv')); document.querySelector('.lw-paper').dispatchEvent(new DragEvent('drop', { dataTransfer: d, bubbles: true, cancelable: true })); return 1; })()`);
+    const boxText = () => b.ev(`document.querySelector('.lw [data-text]').value`);
+    await b.waitFor(`document.querySelector('.lw [data-text]').value === 'The Crown (2016)'`, 4000).catch(async () => { throw new Error(`a dropped table was read as ${await boxText()}`); });
+    const read = [];
+    for (const kind of ['series', 'game', 'movie']) {
+      await b.click(`.lw [data-kind="${kind}"]`);
+      read.push(await boxText());
+    }
+    expect(read.join('|') === 'Series\nThe Crown (2016)|The Crown (2016)|Series\nThe Crown (2016)', `a table of series, as series, games and movies: ${JSON.stringify(read)}`);
+    await type('Movies\nInterstellar\nFargo\nSeries\nThe Crown');
     await b.click('.lw [data-kind="film"]');
-    await b.waitFor(`document.querySelector('.lw-key [data-tk="tmdb"] [data-tk-key]') && document.querySelector('.lw-sum b').textContent === '3'`, 4000).catch(() => { throw new Error('movies and series did not ask for TMDB, or headings were counted'); });
+    await b.waitFor(`document.querySelector('.lw-sum b').textContent === '3'`, 4000).catch(() => { throw new Error('headings were counted'); });
+    await b.click('[data-lw="start"]');
+    await b.waitFor(`document.querySelector('.lw-key [data-tk="tmdb"] [data-tk-key]')`, 4000).catch(() => { throw new Error('movies and series did not ask for TMDB'); });
     await shot('1-nokey');
     await b.click('[data-lw="plain"]');
     await b.waitFor(`document.querySelector('#modal').hidden && !document.querySelector('[data-lib-more]').hidden`, 4000);
@@ -815,9 +845,7 @@ async function filmsApp(api, shots) {
     await b.waitFor(`document.querySelector('.lw-key [data-tk-key]')`, 4000);
     await b.ev(`document.querySelector('.lw-key [data-tk-key]').value = '${KEY}'`);
     await b.click('.lw-key [data-tk-save]');
-    await b.waitFor(`document.querySelector('[data-lw="start"]') && !document.querySelector('[data-lw="start"]').disabled`, 5000);
-    await b.click('[data-lw="start"]');
-    await settled();
+    await settled(); // (it starts by itself once the key is accepted)
     expect((await states()) === 'Interstellar:ok=movie:104|Fargo:ask|The Crown:ok=series:202', `the plain ones came out as ${await states()}`);
     await b.click('[data-lw="choose"]');
     expect(/Which “Fargo” did you watch/.test(await text('.lw-q')) && /Movie · 1996/.test(await text('.lw-opts')) && /Series · 2014/.test(await text('.lw-opts')), `the question reads “${await text('.lw-ask')}”`);
@@ -885,10 +913,10 @@ async function filmsApp(api, shots) {
     await sleep(1200);
     expect(!fs.existsSync(kept), 'the finished list was kept');
 
-    // 4. From the Series tab: series, at once. Details that don't come now are looked up by the app later.
-    await b.click('[data-lib-kind="series"]');
-    await b.click('[data-lib-add="list"]');
-    await b.waitFor(`document.querySelector('.lw [data-kind="series"][aria-pressed="true"]')`, 4000).catch(() => { throw new Error('the Series tab did not choose Series'); });
+    // 4. From the Series view: series, at once. Details that don't come now are looked up by the app later.
+    await b.click('[data-lib-view="series"]');
+    await addList(b);
+    await b.waitFor(`document.querySelector('.lw [data-kind="series"][aria-pressed="true"]')`, 4000).catch(() => { throw new Error('the Series view did not choose Series'); });
     await type('Silo');
     await b.waitFor(`document.querySelector('[data-lw="start"]') && !document.querySelector('[data-lw="start"]').disabled`, 4000);
     await b.ev(`(() => { window.__fetch = window.fetch; window.fetch = (u, o) => (/titles\\/details/.test(u) ? Promise.reject(new Error('net')) : window.__fetch(u, o)); return 1; })()`);
@@ -900,8 +928,8 @@ async function filmsApp(api, shots) {
     expect((await films())[3].needsDetails === true, 'missing details were not marked for later');
     // 5. Movies answer and series don't: half an answer is not a match. Then a saved list that was changed by hand.
     await b.ev('window.fetch = window.__fetch, 1');
-    await b.click('[data-lib-kind="all"]');
-    await b.click('[data-lib-add="list"]');
+    await b.click('[data-lib-view="all"]');
+    await addList(b);
     await b.waitFor(`document.querySelector('.lw [data-text]')`, 4000);
     await b.click('.lw [data-kind="film"]');
     await type('The Matrix');
@@ -1016,7 +1044,7 @@ async function auditApp(api, shots) {
     // A4. A "Series" heading on a list of movies: it says so, finds series by hand too, and an answer outlives a restart.
     await open('movie', 'Movies\nInterstellar\nSeries\nFargo\nQuite Another Thing');
     expect(/some are series/.test(await text('[data-side]')), 'a heading for the other kind is not mentioned');
-    expect(/Look up 3 titles/.test(await text('[data-lw="start"]')), `the button reads “${await text('[data-lw="start"]')}”`);
+    expect(/^Look them up$/.test(await text('[data-lw="start"]')), `the button reads “${await text('[data-lw="start"]')}”`);
     await shot('2-heading');
     await b.click('[data-lw="start"]');
     await settled();
@@ -1048,9 +1076,12 @@ async function auditApp(api, shots) {
     expect(!(await data()).titles.some((t) => t.title === 'Silo'), 'Undo after the details came did not take the list back');
     await sleep(800);
 
-    // A12. The Music tab has nothing to add as a list.
-    await b.ev(`document.querySelector('[data-lib-kind="music"]').click()`);
-    expect(!/Add a list|Find details/.test(await text('[data-lib-more]')), `the Music tab offers “${await text('[data-lib-more]')}”`);
+    // A12. A list added from the Music view isn't taken for a list of songs: it asks what it holds.
+    await b.ev(`document.querySelector('[data-lib-view="music"]').click()`);
+    await addList(b);
+    await b.waitFor(`document.querySelector('.lw [data-kind]')`, 4000);
+    expect(!(await b.ev(`!!document.querySelector('.lw [data-kind][aria-pressed="true"]')`)), 'a list added from the Music view has a kind already');
+    await b.key('Escape');
 
     // A list finished or thrown away elsewhere is not added here as well.
     await open('game', 'Celeste');

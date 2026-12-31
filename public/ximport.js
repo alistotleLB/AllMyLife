@@ -353,6 +353,34 @@
       }
       report.edits = [...stale].filter((v) => have.has(v)).length;
       stopIfCancelled();
+      // Each edited post's versions, listed once (looking through them all for every post took seconds).
+      const versions = new Map(); // the first version's id → the ids of them all
+      for (const [v, f] of firstOf) {
+        if (!versions.has(f)) versions.set(f, []);
+        versions.get(f).push(v);
+      }
+      // A long post's words as they are compared, cleaned once each (not once for every post: half a minute, frozen).
+      const bare = (t) => norm(unescape(String(t || '').replace(/https:\/\/t\.co\/\w+/g, '')));
+      const headOf = (n) => n.head ?? (n.head = bare(n.text).replace(/^(@[A-Za-z0-9_]{1,15} )+/, ''));
+      // The first unused one in the file written within 5 seconds of one of these times that starts with these words.
+      // They are looked up by time: going through them all for every post took seconds in a big archive.
+      notes.forEach((n, i) => (n.nth = i));
+      const byTimeWritten = [...notes].sort((a, b) => a.at - b.at);
+      const noteOf = (times, start) => {
+        let best = null;
+        for (const t of times) {
+          let lo = 0;
+          for (let hi = byTimeWritten.length; lo < hi; ) {
+            const mid = (lo + hi) >> 1;
+            if (byTimeWritten[mid].at < t - 5000) lo = mid + 1;
+            else hi = mid;
+          }
+          for (let n; (n = byTimeWritten[lo]) && n.at <= t + 5000; lo++) {
+            if (!n.used && (!best || n.nth < best.nth) && headOf(n).startsWith(start)) best = n;
+          }
+        }
+        return best;
+      };
 
       const posts = [];
       const items = [];
@@ -375,7 +403,10 @@
       const seen = new Set();
       for (let i = 0; i < all.length; i++) {
         const { tw, id, page } = all[i];
-        if (i % 500 === 0) stopIfCancelled();
+        if (i % 500 === 0) {
+          if (i) await new Promise((r) => setTimeout(r, 0)); // the window stays responsive, and Cancel is heard
+          stopIfCancelled();
+        }
         if (stale.has(id)) continue;
         // An edited post is dated when it was first posted, not when it was last edited.
         const firstTw = firstOf.has(id) ? byId.get(firstOf.get(id)) : null;
@@ -400,8 +431,7 @@
         const shown = range[0] > 0 && range[0] < 400 ? Array.from(String(tw.full_text || '')).slice(range[0]).join('') : String(tw.full_text || '');
         const short = norm(unescape(shown.replace(/https:\/\/t\.co\/\w+/g, ''))).replace(/…$/, '').replace(/^(@[A-Za-z0-9_]{1,15} )+/, '').slice(0, 60);
         const grail = page.kind === 'grailbird';
-        const bare = (t) => norm(unescape(String(t || '').replace(/https:\/\/t\.co\/\w+/g, '')));
-        const note = short.length >= 10 ? notes.find((n) => !n.used && bare(n.text).replace(/^(@[A-Za-z0-9_]{1,15} )+/, '').startsWith(short.slice(0, 40)) && [ms, msLast].some((t) => Math.abs(n.at - t) <= 5000)) : null;
+        const note = short.length >= 10 ? noteOf([ms, msLast], short.slice(0, 40)) : null;
         if (note) {
           note.used = true;
           report.longPosts++;
@@ -414,7 +444,7 @@
         const to = String(tw.in_reply_to_screen_name || '');
         if (/^[A-Za-z0-9_]{1,15}$/.test(to) && lower(text).startsWith(`@${lower(to)} `)) text = tidy(text.slice(to.length + 2));
         const keys = [];
-        for (const m of mediaNames(tw, [id, ...[...firstOf.entries()].filter(([v, f]) => f === firstOf.get(id) && v !== id).map(([v]) => v)])) {
+        for (const m of mediaNames(tw, [id, ...(versions.get(firstOf.get(id)) || []).filter((v) => v !== id)])) {
           const file = m.names.map((n) => media.get(n)).find(Boolean) || null;
           // The older archive (before 2018) never held pictures: they are only on X's servers.
           if (grail && !file) {

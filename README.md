@@ -57,24 +57,27 @@ It was made by a TV producer who spends his days on edit timelines and wanted on
 - **Name your chapters.** "Childhood in Lagos", "The London years". Click a chapter to zoom straight to it.
 - **Zoom from a lifetime to a single day.** Scroll, drag, or type `2011`, `age 15` or `June 2011` in the search box.
 - **Keep your people close.** Give someone a profile with their picture, how you met and how to reach them. Open it to see your story together, while everything you shared lights up on the timeline.
-- **See all your photos in one place.** Your photos gathers every photo and video by year and month. Search it for things like "Mum 2025", or pick a few to make a new memory.
+- **See all your photos in one place.** The Personal Media Library gathers every photo and video by year and month, and brings in whole folders of them. Search it for things like "Mum 2025", or pick a few to make a new memory.
+- **Keep your documents too.** Letters, contracts, certificates and scans have their own place, in PDF, Word, PowerPoint and more. Read them right in AllMyLife.
+- **Clear out the doubles.** Find duplicates spots the same photo or video in several versions and keeps the best one everywhere you used it.
 - **See where life took you.** Your map pins every place you've added, from home towns to weekend trips. Pick one to see its memories along the years you were there.
 - **Feel the scale of it.** Life in numbers shows your life in weeks, where the time went, and your busiest years.
 - **Take a picture of your whole life.** Snapshot makes one image you can print, frame or send to someone.
-- **Bring in your Facebook, Instagram and X years.** ⋯ → Import from social media adds your posts, photos, videos and stories from a Facebook, Instagram or X (Twitter) backup, and each day reads like a diary page.
+- **Bring in your Facebook, Instagram, X and Tumblr years.** ⋯ → Import… → From social media adds your posts, photos, videos and stories from a Facebook, Instagram, X (Twitter) or Tumblr backup, and each day reads like a diary page.
+- **Go back to any year.** Ask what your life was like in a year, a month or on one day, or open a page for each chapter.
 - **Look back on this day.** On this day shows what happened on today's date in earlier years, right beside your timeline.
-- **Add the soundtrack.** Find the songs that go with a memory as you type, and see them all in Your library.
-- **Keep what you watched and played.** Add movies, series, songs and games with their poster and story, rate them out of five stars, add your own photos and videos, and drag them from Your library onto a memory. Click one there to see all about it, right in the list.
+- **Add the soundtrack.** Find the songs that go with a memory as you type, and see them all in your Entertainment Library.
+- **Keep what you watched and played.** Add movies, series, songs and games with their poster and story, rate them out of five stars, add your own photos and videos, and drag them from your Entertainment Library onto a memory. Click one there to see all about it, right in the list.
 - **Add a whole list at once.** Have your movies, series or games in a text file, one title per line? AllMyLife finds the picture and year of each one, and asks you when it isn't sure. You can put them all on your timeline too, each on the day it came out.
 - **Scrub through the years.** Drag along the dates at the top to see your age, the country you lived in and a post from that time.
 - **Watch it back.** Play turns your life, a chapter or a friendship into a slideshow.
-- **Never lose a thing.** Every change saves instantly, undo goes back step by step (even after you close AllMyLife), and a daily backup is kept automatically.
+- **Never lose a thing.** Every change saves instantly, undo goes back step by step (even after you close AllMyLife), and a daily copy of your timeline is kept automatically. Back up everything, photos and videos included, to another drive, by hand or every day, week or month.
 
 ## Screenshots
 
 <table>
   <tr>
-    <td colspan="2"><img src="docs/img/08-your-photos.png" alt="Your photos beside the timeline: every photo by year and month, with a line on the timeline marking when they were taken"><br><sub><b>Your photos.</b> Every photo and video in your memories, right beside your timeline.</sub></td>
+    <td colspan="2"><img src="docs/img/08-your-photos.png" alt="The Personal Media Library: photos and videos by year and month, with documents, people, places and albums"><br><sub><b>Personal Media Library.</b> Every photo, video and document you have, by year and month.</sub></td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/img/02-memory-card.png" alt="A memory card for Grandma's 80th, with people, place, a note and a linked memory"><br><sub><b>Every memory tells its story.</b> People, place, notes, photos and linked memories.</sub></td>
@@ -85,7 +88,7 @@ It was made by a TV producer who spends his days on edit timelines and wanted on
     <td width="50%"><img src="docs/img/05-snapshot.png" alt="Snapshot of your life: the whole timeline as one image"><br><sub><b>Snapshot.</b> Your whole life as one picture, ready to download or copy.</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/img/07-people.png" alt="Chidinma's profile beside the timeline: how they met, how to reach her, and every memory they share"><br><sub><b>Your people.</b> How you met, and your whole story together.</sub></td>
+    <td width="50%"><img src="docs/img/07-people.png" alt="Everyone in one list, with Chidinma's profile beside it: how they met, how to reach her, and every memory they share"><br><sub><b>Your people.</b> How you met, and your whole story together.</sub></td>
     <td width="50%"><img src="docs/img/06-dark-mode.png" alt="The timeline in dark mode"><br><sub><b>Dark mode.</b> It follows your Windows setting.</sub></td>
   </tr>
 </table>
@@ -109,7 +112,7 @@ Get the latest version from the **[Releases page](https://github.com/alistotleLB
 3. **Click anywhere on a layer** to add a memory at that moment. Or press `N`.
 4. **Name your chapters** on the strip under the years, such as "School years" or "First job".
 5. **Add the details** whenever they come back: photos, people, places, a few lines of notes.
-6. **Step back.** Press `F` to see your whole life, then try Your map, Life in numbers and Play from the `⋯` menu.
+6. **Step back.** Press `F` to see your whole life, then open Map in the bar at the bottom, and Play your life and Your life in numbers under Explore.
 
 The full list of everything you can do, with shortcuts, is in the **[user guide](docs/GUIDE.md)**.
 
@@ -117,7 +120,7 @@ The full list of everything you can do, with shortcuts, is in the **[user guide]
 
 - **Nothing leaves your computer.** No account, no cloud and no tracking. AllMyLife only goes online to check for a new version, and when you look something up: for a song, only the words you type go to Apple, and the song's name, artist and length to MusicBrainz; for a movie, series or game, only the words you type go to TMDB or RAWG, with your own free key.
 - **Plain files you own, where you want them.** Your timeline is one JSON file with your photos in a folder next to it. **⋯ → Settings → Keeping your memories safe** shows where, and **Move to another folder…** moves everything to a folder you choose, such as OneDrive or a USB drive.
-- **Backups built in.** A copy is kept for each of the last 30 days you used AllMyLife. **Settings → Back up now** makes one `.zip` with all your memories and photos.
+- **Backups built in.** A copy is kept for each of the last 30 days you used AllMyLife. **Settings → Back up now** makes one `.zip` with your timeline, people, albums and the photos kept with your memories. Photos and videos you import live in your Photos and Videos folder, which has a backup of its own there, best on another drive.
 
 ## FAQ
 
@@ -125,7 +128,7 @@ The full list of everything you can do, with shortcuts, is in the **[user guide]
 
 **Do I need an account or the internet?** Neither. Everything works offline, the world map included. Only looking up a song, movie, series or game needs the internet.
 
-**How do I move to a new computer?** Choose **Settings → Back up now** for one `.zip` file, then **Settings → Restore from backup…** on the new computer.
+**How do I move to a new computer?** Choose **Settings → Back up now** for one `.zip` file, then **Settings → Restore from backup…** on the new computer. If you have imported photos, also bring their backup: under **Settings → Keeping your memories safe**, back up your Photos and Videos folder to a drive, and on the new computer choose **Bring them back from a backup…** there.
 
 **I used LifeLine. How do I move to AllMyLife?** AllMyLife is LifeLine's new name, and you don't need to do anything: LifeLine updates itself to AllMyLife. The first time AllMyLife opens, it brings your memories, photos and videos across, and LifeLine's own folder stays on your computer, untouched, as a backup. Installing AllMyLife yourself does the same.
 
@@ -135,4 +138,4 @@ The full list of everything you can do, with shortcuts, is in the **[user guide]
 
 ---
 
-<p align="center"><sub>Made by Ali Chehade Farhat · <a href="LICENSE">MIT license</a> · <a href="CHANGELOG.md">What's new</a> · <a href="docs/DEVELOPING.md">Developing</a><br>Map from Natural Earth · Place names from <a href="https://www.geonames.org/">GeoNames</a> (CC BY 4.0)</sub></p>
+<p align="center"><sub>Made by Ali Chehade Farhat · <a href="LICENSE">MIT license</a> · <a href="CHANGELOG.md">What's new</a> · <a href="docs/DEVELOPING.md">Developing</a><br>Map from Natural Earth · Place names from <a href="https://www.geonames.org/">GeoNames</a> (CC BY 4.0) · Photos optimized with <a href="vendor/avif/README.md">libavif and others</a></sub></p>

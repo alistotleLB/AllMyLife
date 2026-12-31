@@ -3,23 +3,36 @@
  * AllMyLife checks. Nothing opens on screen and your real data is never touched.
  *
  *   npm test                         every check
- *   npm test -- --only server        one check (syntax, server, tidy, storage, missing, safety, undo, tour, flags,
- *                                    add, memform, dates, drag, undokeys, unsaved, keyboard, view, focus, search, startover, backup, bigbackup,
- *                                    reader, media, import, daysheet, daylayer, importscreen, instagram, x, desktop, health, lifeline, dblclick, card, photoimport,
- *                                    bigsave, songs, titles, items, library, list, onthisday, people, oldprofiles, scrub, map, audit, design, photos, degree, lanenames, layermove, settings)
+ *   npm test -- --only server        one check (syntax, server, tidy, faults, lost, lostapp, carried, salvage, leftovers, storage, missing, safety, undo, tour, whatcan, whatcanapp, flags,
+ *                                    askfirst, menufresh, welcomeback, example, questions, keepsake, unopened, postback, everything, everyfault, restorelate, addsplit, explore, areas, barwords, peoplewin, mapwin, tlnames, tlkeys, layerwin, layermenu, chaptint, tlday, tledges, maptowns, mappins, mapplaces, mapempty, townfaults, mapfaults, listfaults, mapdays, linefaults, seenfaults, playwords, listsmall, byhand, lookupset, numbers, helptabs, otdalways, photosrow, libbar, libside, libpeople, viewmem, daymem, samename, personwhen, dayfaults, stackfaults, peoplefaults, datefaults, datetick, add, memform, formenter, formleft, formdays, formname, formlook, meaning, itemdate, birthday, cardpeople, formfaults, formagain, dates, drag, undokeys, unsaved, keyboard, view, focus, search, searchwords, searchgroups, searchhidden, searchboth, searchchapter, searchmany, searchlate, searchfaults, searchstay, searchstayfaults, startover, backup, bigbackup,
+ *                                    reader, media, import, daysheet, daylayer, importscreen, instagram, x, tumblr, desktop, health, lifeline, dblclick, card, photoimport,
+ *                                    bigsave, songs, titles, items, progress, library, list, onthisday, people, oldprofiles, scrub, map, audit, design, photos, degree, lanenames, layermove, settings,
+ *                                    libundo, libcrash, libwindows, libbeacon, libimport, libconvert, libforeign, libnewer, librestore, libstall, libempty, libyear, meta, optimizer, optimport, optdrawer, optcrash, optlibrary, optkill, optbacked, optlast, optrestore, optolder, opttrim, optsettings,
+ *                                    auditforms, auditdrag, auditimport, auditload, auditmap, auditspeed,
+ *                                    memadd, memimport, memdelete, memstartover, memalbums, memshows, memunused, memrestore,
+ *                                    impfolder, impflow, implist, impcrash, imppause, impbackup, impremove, impempty, impguard, impaudit, implooks, drawer, drawerlist, drawerstops, drawercounts, drawerdocs, drawerdocslate, drawerways, drawerapp,
+ *                                    restoreroom, restorestops, restorewindow, restorefaults, restoremends, docrestore, restoreapp, restoretwo, restorepages, pvmove, pvkill, pvmirror, pvbring, pvcheck, pvprogress, pvsettings, pvtruth, pvways, pvsmall, docsreader, docpages, officeread, officesafe, officedamaged, officebombs, officestops, officepages, officelong, officecharts, officekept, officearea, officeold, officeoldbad, officeoldshow, docschema, docrules, tagkeep, tagundo, tagpanel, tagdocs, docimport, docadd, docshrink, doctwin, docedit, docmirror, docdamage, docempty, dilist, disame, diold, dicrash, distops, dilooks, dilate, diroutes, difaults, dislow, diapp,
+ *                                    docdata, docmove, docfolder, docdelete, docstart, docattach, docrace, docsides, docfaults, doccross,
+ *                                    docfocus, docaround, docform, docformlate, docsheet, docsearch, docwords, docnocopy, docmemapp,
+ *                                    docwindow, doclist, docspeed, docpagearea, docdetails, docbar, docnotes, doclate, docapp,
+ *                                    foldermove, folderkill, foldermeddled, folderbusy, folderlost, folderdialog, lifelinestart, folderlinks, folderother, foldermany, lifelinesafe, appsecret, latehistory, backupcodes,
+ *                                    dupmatch, dupmerge, duprules, dupjoin, dupsure, dupagreed, dupcheck, dupfaults, dupview, dupfilms, dupspeed, dupapp)
  *   node tests/import-reader.cjs     the Facebook reader, the media server and the import also run alone
  *   node tests/server-media.cjs      (import-flow.cjs --alone skips the part that needs the fixture)
  *   node tests/import-flow.cjs
  *   node tests/import-instagram.cjs   the Instagram reader, layers and screen
  *   node tests/import-x.cjs           the X (Twitter) reader, layer and screen
+ *   node tests/import-tumblr.cjs      the Tumblr reader, layer and screen
  *   node tests/songs.cjs [--shots <dir>]  songs in memories, against a local stub of Apple and MusicBrainz
  *   node tests/titles.cjs [--shots <dir>] movies, series and games, and Your library, against a stub of TMDB and RAWG
  *   node tests/list-import.cjs [--shots <dir>] adding a list of games, movies or series from a text file, against stubs of RAWG and TMDB
  *   node tests/items.cjs [--shots <dir>]  movies, series, songs and games on their own, against the same stub
+ *   node tests/progress.cjs [--shots <dir>] the statuses of games and series (Playing, Completed…), against the same stub
  *   node tests/library.cjs [--shots <dir>] Your library: opening a row in place, the order, ticking and deleting several
- *   npm test -- --only tour --shots <folder>
- *                                    also save a picture of each tour step
- *   npm test -- --built              run the desktop check on the built app
+ *   npm test -- --only tour,whatcan --shots <folder>
+ *                                    also save a picture of each tour step (ALLMYLIFE_TEST_DARK=1: in dark mode,
+ *                                    for the checks on the example life, withDemo)
+ *   npm test -- --built              run the desktop checks (desktop, drawerapp, restoreapp, whatcanapp) on the built app
  *                                    (release/win-unpacked/resources/app.asar)
  */
 'use strict';
@@ -31,6 +44,14 @@ const http = require('http');
 
 const ROOT = path.join(__dirname, '..');
 const args = process.argv.slice(2);
+// (A slip such as --list isn't the full set, which takes most of an hour.)
+{
+  const odd = args.filter((a, i) => !['--only', '--built', '--shots'].includes(a) && !['--only', '--shots'].includes(args[i - 1]));
+  if (odd.length) {
+    console.error(`  Unknown option: ${odd.join(' ')}. Nothing was run. Options: --only <names>, --built, --shots <folder>.`);
+    process.exit(2);
+  }
+}
 const only = args.includes('--only') ? args[args.indexOf('--only') + 1] : null;
 const BUILT = args.includes('--built');
 const SHOTS = args.includes('--shots') ? path.resolve(args[args.indexOf('--shots') + 1]) : null;
@@ -44,16 +65,35 @@ function expect(cond, msg) {
   if (!cond) throw new Error(msg);
 }
 
+// Waits for the desktop app to close by itself. Its report is written before it closes, so a report alone
+// doesn't show that it can: callers also expect 0 (closed) here, not 'still open' or a crash's number.
+function ended(child, ms) {
+  return new Promise((resolve) => {
+    const t = setTimeout(() => (child.kill(), resolve('still open')), ms);
+    child.on('exit', (code) => (clearTimeout(t), resolve(code)));
+  });
+}
+const closedWell = (code, what) => expect(code === 0, `${what} did not close by itself: ${code === 'still open' ? 'it was still open and had to be stopped' : `it ended with ${code}`}`);
+
 // ---------- syntax ----------
 async function syntax() {
-  for (const f of ['server.js', 'electron/main.cjs', 'electron/preload.cjs', 'electron/quiet.cjs', 'electron/storage.cjs', 'electron/health.cjs', 'public/app.js', 'public/fbimport.js', 'public/igimport.js', 'public/ximport.js', 'public/import.js', 'public/platforms.js', 'public/songs.js', 'public/titles.js', 'public/listimport.js', 'public/listfilms.js', 'public/listui.js', 'scripts/publish.cjs', 'tools/make-fb-fixture.cjs', 'tools/make-fb-stress.cjs', 'tools/stress-import.cjs', 'tools/bench-save.cjs', 'tools/bench-page.cjs', 'tests/browser.cjs', 'tests/edge.cjs', 'tests/import-reader.cjs', 'tests/server-media.cjs', 'tests/import-flow.cjs', 'tests/day-sheet.cjs', 'tests/day-layer.cjs', 'tests/import-screen.cjs', 'tests/import-instagram.cjs', 'tests/import-x.cjs', 'tests/songs.cjs', 'tests/titles.cjs', 'tests/items.cjs', 'tests/library.cjs', 'tests/big-backup.cjs', 'tests/photos.cjs', 'tools/screenshot-shots.cjs', 'tools/match-films.cjs']) {
+  for (const f of ['server.js', 'electron/main.cjs', 'electron/preload.cjs', 'electron/quiet.cjs', 'electron/storage.cjs', 'electron/health.cjs', 'public/app.js', 'public/fbimport.js', 'public/igimport.js', 'public/ximport.js', 'public/tmimport.js', 'public/import.js', 'public/platforms.js', 'public/songs.js', 'public/titles.js', 'public/listimport.js', 'public/listfilms.js', 'public/listui.js', 'public/whatcanido.js', 'public/photos.js', 'public/docpages.js', 'public/documents.js', 'tests/doc-pages.cjs', 'tests/documents-page.cjs', 'tests/documents-window.cjs', 'scripts/publish.cjs', 'tools/make-fb-fixture.cjs', 'tools/make-fb-stress.cjs', 'tools/stress-import.cjs', 'tools/bench-save.cjs', 'tools/bench-page.cjs', 'lib/whole.cjs', 'tests/restore-mends.cjs', 'tests/browser.cjs', 'tests/edge.cjs', 'tests/import-reader.cjs', 'tests/server-media.cjs', 'tests/import-flow.cjs', 'tests/memory-form.cjs', 'tests/search.cjs', 'tests/day-sheet.cjs', 'tests/day-layer.cjs', 'tests/import-screen.cjs', 'tests/import-instagram.cjs', 'tests/import-x.cjs', 'tests/songs.cjs', 'tests/titles.cjs', 'tests/items.cjs', 'tests/library.cjs', 'tests/library-dates.cjs', 'tests/progress.cjs', 'lib/job-process.cjs', 'lib/keep.cjs', 'lib/keep-engine.cjs', 'lib/library-keep.cjs', 'tests/library-keep.cjs', 'tests/library-restore.cjs', 'tests/big-backup.cjs', 'tests/faults.cjs', 'tests/photos.cjs', 'tests/library-db.cjs', 'tests/pics-view.cjs', 'lib/library.cjs', 'lib/library-worker.cjs', 'lib/library-import.cjs', 'lib/import-engine.cjs', 'lib/imports.cjs', 'lib/import-host.cjs', 'lib/pvfolder.cjs', 'lib/places.cjs', 'electron/library-worker.cjs', 'electron/looks.cjs', 'electron/thumbs.js', 'public/libimport.js', 'tests/library-import.cjs', 'public/importdrawer.js', 'public/keep.js', 'public/autobackup.js', 'electron/autobackup.cjs', 'tests/autobackup.cjs', 'tests/look.cjs', 'lib/import-preview.cjs', 'tests/import-drawer.cjs', 'tests/memories-library.cjs', 'tools/screenshot-shots.cjs', 'tools/match-films.cjs', 'public/mediameta.js', 'lib/scan.cjs', 'tools/make-photo-archive.cjs', 'tests/meta.cjs', 'lib/optimizer.cjs', 'tests/optimizer.cjs', 'tests/optimize.cjs', 'lib/keep-optimize.cjs', 'tests/optimize-library.cjs', 'tools/make-real-photos.cjs', 'lib/docs.cjs', 'tests/docs-reader.cjs', 'lib/library-sides.cjs', 'tests/documents-keep.cjs', 'tools/make-documents.cjs', 'lib/office-view.cjs', 'lib/office.cjs', 'lib/office-worker.cjs', 'public/officepages.js', 'public/officecharts.js', 'tests/office-pages.cjs', 'tools/make-office.cjs', 'tests/folders.cjs', 'public/lookalike.js', 'public/dupes.js', 'public/dupes-worker.js', 'public/dupes-films.js', 'tests/duplicates.cjs', 'tools/make-films.cjs']) {
     execFileSync(process.execPath, ['--check', path.join(ROOT, f)], { stdio: 'pipe' });
   }
+  // Two page scripts that set the same name of the window: the later one takes the other's place, and what used it breaks.
+  const owner = new Map();
+  for (const [, f] of fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8').matchAll(/<script src="([\w-]+\.js)"/g)) {
+    for (const name of new Set([...fs.readFileSync(path.join(ROOT, 'public', f), 'utf8').matchAll(/\b(?:window|root)\.(LL\w+) = /g)].map((m) => m[1]))) {
+      expect(!owner.has(name), `window.${name} is set by both ${owner.get(name)} and ${f}`);
+      owner.set(name, f);
+    }
+  }
+  expect(owner.size > 8, `only ${owner.size} names of the window were found, so this looks in the wrong place`);
   // Two functions with the same name in one scope pass --check, but the later one silently replaces the
   // earlier one everywhere: 1.7.0 shipped with every memory's date reading "Invalid Date at Invalid Date"
   // because a new whenText(ms) for Settings replaced the timeline's whenText(ev). Check each file's
   // shared scope: the top level, or two spaces in for the page scripts, which are one big function.
-  const scopes = [['public/app.js', '  '], ['public/flags.js', '  '], ['server.js', ''], ['electron/main.cjs', ''], ['electron/storage.cjs', ''], ['electron/quiet.cjs', '']];
+  const scopes = [['public/app.js', '  '], ['public/flags.js', '  '], ['server.js', ''], ['electron/main.cjs', ''], ['electron/storage.cjs', ''], ['electron/quiet.cjs', ''], ['lib/library-worker.cjs', ''], ['lib/imports.cjs', '  '], ['lib/keep.cjs', '  '], ['lib/keep-engine.cjs', '  '], ['lib/import-engine.cjs', '  '], ['lib/pvfolder.cjs', '']];
   for (const [f, indent] of scopes) {
     const seen = new Map();
     fs.readFileSync(path.join(ROOT, f), 'utf8').split(/\r?\n/).forEach((line, i) => {
@@ -92,6 +132,26 @@ function request(port, method, url, { body, headers = {} } = {}) {
 // The start-up clean-up: photos and videos nothing names, over a week old, are removed; anything named
 // by the timeline, the Undo history or a daily copy, anything newer, and anything else in the folder stays.
 // When a file it needs can't be read whole, nothing at all is removed.
+// Runs `body` (an async function's text, given the server module as `s`) in a server of its own on
+// folder dir, and gives back what it returns. For checks of server functions no route reaches yet.
+async function serverEval(dir, body, port) {
+  const code = `const s = require(${JSON.stringify(path.join(ROOT, 'server.js'))});
+s.start(${port}).then(async () => { let out; try { out = await (async (s) => { ${body} })(s); } catch (err) { out = { error: err.message }; }
+  await s.whenIdle(); await s.closeLibrary(); process.stdout.write('\\nRESULT ' + JSON.stringify(out) + '\\n'); process.exit(0); });`;
+  const child = spawn(process.execPath, ['-e', code], { env: { ...process.env, ALLMYLIFE_DATA_DIR: dir }, stdio: 'pipe', windowsHide: true });
+  let out = '';
+  let err = '';
+  child.stdout.on('data', (d) => (out += d));
+  child.stderr.on('data', (d) => (err += d));
+  await new Promise((resolve) => {
+    const t = setTimeout(() => (child.kill(), resolve()), 60000);
+    child.on('exit', () => (clearTimeout(t), resolve()));
+  });
+  const m = out.match(/\nRESULT (.*)\n/);
+  expect(m, `the server gave no answer: ${out} ${err}`);
+  return JSON.parse(m[1]);
+}
+
 async function tidyCheck() {
   const port = 4797;
   const run = async (dir) => {
@@ -139,22 +199,30 @@ async function tidyCheck() {
   const history = JSON.stringify({ version: 1, past: [], future: [{ label: 'Import 1 day from Facebook', diff: { videos: [{ file: 'fbbbbbbbbbbbbbbbbbbbbbbb.mp4', poster: 'fbbbbbbbbbbbbbbbbbbbbbbb.thumb.jpg' }] } }] });
   const copy = JSON.stringify({ updatedAt: 'z', layers: [], events: [{ id: 'e9', photos: [{ file: 'fbcccccccccccccccccccccc.png' }] }] });
 
+  // From 2.14.0 nothing is deleted in the background (Ali, 21 Dec 2026): starting leaves every file,
+  // and the clean-up only reports what nothing uses (the Check library screen will show it).
   const dir = tmpDir('tidy');
   const photos = make(dir, { timeline, history, copy });
   const out = await run(dir);
-  const left = new Set(fs.readdirSync(photos));
-  for (const n of ['fbaaaaaaaaaaaaaaaaaaaaaa.jpg', 'fbaaaaaaaaaaaaaaaaaaaaaa.thumb.jpg', 'fbbbbbbbbbbbbbbbbbbbbbbb.mp4', 'fbbbbbbbbbbbbbbbbbbbbbbb.thumb.jpg', 'fbcccccccccccccccccccccc.png', 'fbffffffffffffffffffffff.jpg', 'notes.txt']) {
-    expect(left.has(n), `the clean-up removed ${n}, which it must keep`);
-  }
-  for (const n of ['fbdddddddddddddddddddddd.jpg', 'fbdddddddddddddddddddddd.thumb.jpg', 'fbeeeeeeeeeeeeeeeeeeeeee.mp4']) expect(!left.has(n), `the clean-up kept ${n}, which nothing uses`);
-  expect(/Removed 3 unused photos and videos/.test(out), `the start-up lines don't say what was removed: ${out}`);
+  expect(fs.readdirSync(photos).length === 10, `starting AllMyLife removed files: ${fs.readdirSync(photos).join(', ')}`);
+  expect(!/Removed/.test(out), `the start-up lines speak of a clean-up: ${out}`);
+  const report = await serverEval(dir, 'return s.tidyPhotos();', port);
+  const unused = (report.unused || []).map((f) => f.name).sort();
+  const want = ['fbdddddddddddddddddddddd.jpg', 'fbdddddddddddddddddddddd.thumb.jpg', 'fbeeeeeeeeeeeeeeeeeeeeee.mp4', 'fbffffffffffffffffffffff.jpg'];
+  expect(unused.join() === want.join(), `the report lists ${JSON.stringify(report)} instead of ${want.join(', ')}`);
+  expect(report.bytes === 4000, `the report adds up ${report.bytes} bytes instead of 4000`);
+  expect(fs.readdirSync(photos).length === 10, 'the report removed files');
 
-  // A daily copy cut short (or an unreadable timeline): nothing at all is removed.
-  for (const [what, files] of [['a daily copy cut short', { timeline, history, copy: copy.slice(0, -5) }], ['a timeline that isn’t whole', { timeline: timeline.slice(0, -5), history, copy }], ['an Undo history cut short', { timeline, history: history.slice(0, -5), copy }]]) {
+  // A daily copy cut short (or an unreadable timeline): nothing is reported, and nothing removed.
+  for (const [what, files] of [['a daily copy cut short', { timeline, history, copy: copy.slice(0, -5) }], ['a timeline that isn’t whole', { timeline: timeline.slice(0, -5), history, copy }], ['an Undo history cut short', { timeline, history: history.slice(0, -5), copy }],
+    // Damaged but still JSON: it names nothing, which must not read as "nothing is used".
+    ['an empty object for a timeline', { timeline: '{}', history, copy }], ['a timeline without its memories', { timeline: '{"updatedAt":"a","layers":[],"events":null}', history, copy }], ['an empty object for an Undo history', { timeline, history: '{}', copy }], ['an empty object for a daily copy', { timeline, history, copy: '{}' }], ['a timeline in the place of the Undo history', { timeline, history: JSON.stringify({ updatedAt: 'a', layers: [], events: [] }), copy }], ['an Undo history in the place of the timeline', { timeline: JSON.stringify({ past: [], future: [] }), history, copy }]]) {
     const d = tmpDir('tidy');
     const ph = make(d, files);
     await run(d);
-    expect(fs.readdirSync(ph).length === 10, `with ${what}, the clean-up should leave every file: ${fs.readdirSync(ph).join(', ')}`);
+    const r = await serverEval(d, 'return s.tidyPhotos();', port);
+    expect(!(r.unused && r.unused.length), `with ${what}, the report still listed files: ${JSON.stringify(r)}`);
+    expect(fs.readdirSync(ph).length === 10, `with ${what}, every file should stay: ${fs.readdirSync(ph).join(', ')}`);
   }
 }
 
@@ -173,10 +241,10 @@ async function server() {
     expect(JSON.parse((await request(port, 'GET', '/api/version')).body).version === VERSION, 'wrong version');
     const wn = JSON.parse((await request(port, 'GET', '/api/whats-new')).body);
     expect(wn.version === VERSION && wn.changes.length === 1 && wn.changes[0].version === VERSION && wn.changes[0].items.length >= 1 && wn.changes[0].items.length <= 6, `What's new for ${VERSION} missing in CHANGELOG.md: ${JSON.stringify(wn)}`);
-    // Since an older version: every version after it, none left out, newest first.
+    // Since an older version: every version after it up to this one, none left out, newest first (a newer one may be written down already).
     const headings = [...fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8').matchAll(/^## (\S+)/gm)].map((m) => m[1]);
     const since = JSON.parse((await request(port, 'GET', '/api/whats-new?since=2.1.0')).body).changes.map((c) => c.version);
-    expect(since.join() === headings.slice(0, headings.indexOf('2.1.0')).join() && since.includes('2.8.0'), `What's new since 2.1.0 lists ${since.join()}`);
+    expect(since.join() === headings.slice(headings.indexOf(VERSION), headings.indexOf('2.1.0')).join() && since.includes('2.8.0'), `What's new since 2.1.0 lists ${since.join()}`);
     // 2.1.1 to 2.7.1 were internal numbers, never published: everything in them is under 2.8.0 (Ali, 18 Dec 2026).
     expect(!headings.some((v) => /^2\.(1\.1|[2-7]\.\d+)$/.test(v)), `CHANGELOG.md lists a version that was never published: ${headings.join()}`);
     expect(JSON.parse((await request(port, 'GET', `/api/whats-new?since=${VERSION}`)).body).changes.length === 0, `What's new since ${VERSION} should be empty`);
@@ -219,6 +287,15 @@ async function server() {
     const zip = (await request(port, 'GET', '/api/backup.zip')).body;
     expect(zip.includes('photos/keep01.jpg') && zip.includes('photos/keep01.thumb.jpg'), 'a photo in use is missing from the backup');
     expect(!zip.includes('gone01'), 'a photo no memory uses went into the backup');
+    expect(JSON.stringify(JSON.parse((await request(port, 'GET', '/api/backup.zip?check=1')).body).missing) === '{"photos":0,"videos":0}', 'the backup check misses photos that are there');
+    // A photo the timeline names whose file is gone (its thumbnail still there): the backup's check says so.
+    fs.renameSync(path.join(dir, 'photos', 'keep01.jpg'), path.join(dir, 'away.jpg'));
+    const lacks = JSON.parse((await request(port, 'GET', '/api/backup.zip?check=1')).body);
+    expect(lacks.photos === 0 && lacks.missing.photos === 1 && lacks.missing.videos === 0, `a backup without a photo's original does not say so: ${JSON.stringify(lacks)}`);
+    // Start over's backup names how many the person was told of: one more gone by then, and there is no backup.
+    expect((await request(port, 'GET', '/api/backup.zip?lacks=0')).status === 409, 'a backup went ahead with more photos missing than the person was told');
+    expect((await request(port, 'GET', '/api/backup.zip?lacks=1')).status === 200, 'a backup without the photo the person was told of was refused');
+    fs.renameSync(path.join(dir, 'away.jpg'), path.join(dir, 'photos', 'keep01.jpg'));
     // Photos that can't be read stop a backup: one without them must never look complete.
     fs.renameSync(path.join(dir, 'photos'), path.join(dir, 'photos-away'));
     fs.writeFileSync(path.join(dir, 'photos'), 'not a folder');
@@ -315,13 +392,16 @@ async function bigSaveCheck() {
     expect((await request(4796, 'PUT', '/api/data', { body: '{"updatedAt":"x","layers":[],"events":[]', headers: { ...json, 'x-allmylife-force': '1' } })).status === 400, 'a timeline cut short was accepted');
     const over = await request(4796, 'PUT', '/api/data', { body: Buffer.alloc(limit + 10, 32), headers: { ...json, 'x-allmylife-force': '1' } }).catch(() => ({ status: 413 }));
     expect(over.status === 413, `a timeline over the limit got ${over.status}`);
+    // The server cuts the connection on it, which the line above takes for a refusal: it must still be running.
+    expect((await request(4796, 'GET', '/api/data').catch(() => ({}))).status === 200, 'the server stopped on a timeline over the limit');
     expect(JSON.parse(fs.readFileSync(path.join(dir, 'allmylife.json'), 'utf8')).updatedAt === 'mine', 'a refused save changed the file');
   } finally {
     s.child.kill();
   }
 
-  // Start-up clean-up after a cancelled import: 2,000 leftover photos over a week old, one 8 MB timeline
-  // (and its history) naming 100 of them. About 0.5 s; searching each file once per photo took 4.5 s here.
+  // After a cancelled import: 2,000 leftover photos over a week old, one 8 MB timeline (and its history)
+  // naming 100 of them and 32,000 others. Starting (which fills the library from the memories) stays
+  // quick and removes nothing; the report of unused files searches each file once, not once per photo.
   const dir2 = path.join(root, 'tidy');
   const photos = path.join(dir2, 'photos');
   fs.mkdirSync(photos, { recursive: true });
@@ -340,9 +420,11 @@ async function bigSaveCheck() {
   fs.writeFileSync(path.join(dir2, 'undo-history.json'), JSON.stringify({ version: 1, stamp: 'a', past: [{ label: 'x', diff: { lists: { events: { ch: [['e1', JSON.stringify(filler)]] } } } }], future: [] }));
   const s2 = await startServer(dir2, 4794);
   s2.child.kill();
-  const left = new Set(fs.readdirSync(photos));
-  expect(left.size === 100 && names.slice(0, 100).every((n) => left.has(`${n}.jpg`)), `the clean-up left ${left.size} photos instead of the 100 the timeline names`);
-  expect(s2.startMs < 2000, `with 2,000 leftover photos AllMyLife took ${s2.startMs} ms to start (about 0.5 s expected; searching each file once per photo took 4.5 s)`);
+  expect(fs.readdirSync(photos).length === 2000, `starting removed photos: ${fs.readdirSync(photos).length} of 2,000 left`);
+  expect(s2.startMs < 2000, `with 2,000 leftover photos and 32,000 in memories AllMyLife took ${s2.startMs} ms to start`);
+  const rep = await serverEval(dir2, 'const t0 = Date.now(); const r = await s.tidyPhotos(); return { n: r.unused.length, ms: Date.now() - t0 };', 4794);
+  expect(rep.n === 1900, `the report found ${rep.n} unused photos instead of 1,900`);
+  expect(rep.ms < 2000, `the report of unused photos took ${rep.ms} ms (searching each file once per photo took 4.5 s)`);
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
 
@@ -380,6 +462,9 @@ async function storageCheck() {
   fs.writeFileSync(path.join(cur, 'photos', 'abc123.thumb.jpg'), Buffer.alloc(500, 2));
   fs.writeFileSync(path.join(cur, 'backups', 'allmylife-2026-11-30.json'), '{}');
   fs.writeFileSync(path.join(cur, 'allmylife.json.tmp'), 'half');
+  // A restore a stop left half done: its library, and the timeline to go back to if that can't be used.
+  fs.writeFileSync(path.join(cur, 'library.restore.db'), 'the backup’s library');
+  fs.writeFileSync(path.join(cur, 'allmylife.before-a1_B-2.json'), '{"title":"before"}');
   // Which folder a pick turns into
   const empty = path.join(root, 'empty');
   fs.mkdirSync(empty);
@@ -406,8 +491,8 @@ async function storageCheck() {
   const to = path.join(busy, 'AllMyLife');
   let last = 0;
   const r = await st.switchTo({ from: cur, to, mode: 'move', onProgress: (p) => (last = p) });
-  expect(r.files === 4 && last === 100, `move copied ${r.files} files, progress ${last}`);
-  for (const f of ['allmylife.json', 'photos/abc123.jpg', 'photos/abc123.thumb.jpg', 'backups/allmylife-2026-11-30.json']) {
+  expect(r.files === 6 && last === 100, `move copied ${r.files} files, progress ${last}`);
+  for (const f of ['allmylife.json', 'library.restore.db', 'allmylife.before-a1_B-2.json', 'photos/abc123.jpg', 'photos/abc123.thumb.jpg', 'backups/allmylife-2026-11-30.json']) {
     expect(fs.existsSync(path.join(to, f)), `${f} missing after the move`);
     expect(fs.existsSync(path.join(cur, f)), `${f} gone from the old folder`);
   }
@@ -443,9 +528,11 @@ async function storageCheck() {
   // When AllMyLife must not start on the chosen folder
   st.writeConfig(ud, to);
   expect(st.readConfig(ud).hasTimeline && !st.isMissing(st.readConfig(ud)), 'a folder with its timeline should open');
-  fs.renameSync(path.join(to, 'allmylife.json'), path.join(to, 'gone.json'));
-  expect(st.isMissing(st.readConfig(ud)), 'a folder whose timeline vanished (OneDrive not synced) should count as missing');
-  fs.renameSync(path.join(to, 'gone.json'), path.join(to, 'allmylife.json'));
+  fs.renameSync(to, `${to} away`);
+  fs.mkdirSync(to);
+  expect(st.isMissing(st.readConfig(ud)), 'a folder with nothing in it any more (OneDrive not synced) should count as missing');
+  fs.rmdirSync(to);
+  fs.renameSync(`${to} away`, to);
   fs.writeFileSync(path.join(ud, 'folder.json'), '{ broken');
   expect(st.readConfig(ud).broken && st.isMissing(st.readConfig(ud)), 'an unreadable folder setting should not fall back silently');
   expect(!fs.existsSync(path.join(ud, 'folder.json.tmp')), 'folder setting left a temporary file');
@@ -460,6 +547,7 @@ async function storageCheck() {
   await st.switchTo({ from: cur, to: path.join(root, 'standard'), mode: 'use', allowEmpty: true });
   // A brand-new AllMyLife with nothing saved yet can still switch folders
   const fresh = path.join(root, 'fresh');
+  fs.mkdirSync(fresh);
   const r2 = await st.switchTo({ from: fresh, to: path.join(root, 'fresh-target'), mode: 'move' });
   expect(r2.files === 0 && st.isFolder(path.join(root, 'fresh-target')), 'a new AllMyLife could not switch folders');
 }
@@ -478,13 +566,11 @@ async function missing() {
     stdio: 'ignore',
     windowsHide: true,
   });
-  await new Promise((resolve) => {
-    const t = setTimeout(() => (child.kill(), resolve()), 40000);
-    child.on('exit', () => (clearTimeout(t), resolve()));
-  });
+  const code1 = await ended(child, 40000);
   expect(fs.existsSync(report), 'the app wrote no report');
   const r = JSON.parse(fs.readFileSync(report, 'utf8'));
   if (r.error) throw new Error(r.error);
+  closedWell(code1, 'the missing-folder screen');
   const m = r.checks.missing || {};
   expect(/can’t find your memories folder/.test(m.text) && m.text.includes(gone), `missing-folder screen says: ${m.text}`);
   expect(/Try again/.test(m.text) && /Find the folder/.test(m.text) && /Use the standard folder/.test(m.text), 'missing-folder screen lacks its buttons');
@@ -498,12 +584,13 @@ async function missing() {
     stdio: 'ignore',
     windowsHide: true,
   });
-  await new Promise((resolve) => {
-    const t = setTimeout(() => (again.kill(), resolve()), 40000);
-    again.on('exit', () => (clearTimeout(t), resolve()));
-  });
+  const code2 = await ended(again, 40000);
   const r2 = JSON.parse(fs.readFileSync(report, 'utf8'));
+  if (r2.error) throw new Error(r2.error);
+  closedWell(code2, 'AllMyLife, with its folder back,');
   expect(r2.checks && r2.checks.dataDir && path.resolve(r2.checks.dataDir) === path.resolve(gone), `after the folder came back, AllMyLife opened ${r2.checks && r2.checks.dataDir}`);
+  // Its Back up now stayed in the test's own folder: no Save window on the screen.
+  expect(fs.readdirSync(dir).some((f) => /^AllMyLife backup .*\.zip$/.test(f)), 'the backup of a test run did not stay in its own folder');
 }
 
 // ---------- coming from LifeLine (the app's name up to 1.15.0) ----------
@@ -570,7 +657,7 @@ async function lifelineCheck() {
   fs.mkdirSync(path.join(broken, 'undo-history.json'), { recursive: true }); // a folder where a file goes: that copy fails
   let failed = null;
   await st.copyFromLifeLine(ll.data, broken).catch((e) => (failed = e));
-  expect(failed && JSON.stringify(listAll(broken)) === JSON.stringify(['backups', 'photos', 'undo-history.json']), `a failed copy left ${listAll(broken)}`);
+  expect(failed && JSON.stringify(listAll(broken)) === JSON.stringify(['undo-history.json']), `a failed copy left ${listAll(broken)}`);
   // A chosen folder that's gone, and an unreadable folder.json.
   fs.writeFileSync(path.join(ll.ud, 'folder.json'), JSON.stringify({ dataDir: path.join(root, 'USB drive', 'LifeLine'), hasTimeline: true }));
   const gone = st.lifelineFolder(ll.ud);
@@ -592,13 +679,11 @@ async function lifelineCheck() {
       stdio: 'ignore',
       windowsHide: true,
     });
-    await new Promise((resolve) => {
-      const t = setTimeout(() => (child.kill(), resolve()), 45000);
-      child.on('exit', () => (clearTimeout(t), resolve()));
-    });
+    const code = await ended(child, 45000);
     expect(fs.existsSync(report), 'the app wrote no report');
     const out = JSON.parse(fs.readFileSync(report, 'utf8'));
     if (out.error) throw new Error(out.error);
+    closedWell(code, 'AllMyLife');
     return out.checks.lifeline;
   };
   // An unplugged drive: say so, and Not now starts AllMyLife empty.
@@ -661,14 +746,12 @@ async function desktop() {
     stdio: 'ignore',
     windowsHide: true,
   });
-  await new Promise((resolve) => {
-    const t = setTimeout(() => (child.kill(), resolve()), 60000);
-    child.on('exit', () => (clearTimeout(t), resolve()));
-  });
+  const code = await ended(child, 60000);
   const front = (await fg.stop()).trim();
   expect(fs.existsSync(report), 'the app wrote no report (it may have crashed)');
   const r = JSON.parse(fs.readFileSync(report, 'utf8'));
   if (r.error) throw new Error(r.error);
+  closedWell(code, 'AllMyLife');
   const c = r.checks;
   // Test windows open at full size behind Ali's windows (fully drawn), never taking focus.
   expect(c.quiet.quietMode && c.quiet.opacity === 1 && !c.quiet.focused, `the test window took focus or stayed see-through: ${JSON.stringify(c.quiet)}`);
@@ -692,11 +775,11 @@ async function desktop() {
   const shown = c.updateButton || {};
   for (const s of Object.keys(want)) expect(shown[s] === ['available', 'downloading', 'ready'].includes(s), `"Update available" button ${shown[s] ? 'shown' : 'hidden'} when "${s}"`);
   const st = c.settings || {};
-  expect(!st.hasX && st.heads && st.heads.join('|') === 'You|Your timeline|Keeping your memories safe|Search keys|The app|Start over…', `Settings rows: ${JSON.stringify(st.heads)}, × shown: ${st.hasX}`);
+  expect(!st.hasX && st.heads && st.heads.join('|') === 'You|Your timeline|Keeping your memories safe|Movie and game lookup|The app|Start over…', `Settings rows: ${JSON.stringify(st.heads)}, × shown: ${st.hasX}`);
   expect(/All changes saved/.test(st.status || ''), `Settings header: "${st.status}"`);
   expect(st.update && st.update.includes(`AllMyLife ${VERSION} is up to date`) && /Checked 5 minutes ago/.test(st.update) && /Check for updates/.test(st.update), `Settings, updates: "${st.update}"`);
-  expect(/No backup of your own yet/.test(st.backupBefore || '') && /Back up now/.test(st.backupBefore), `Settings, backup before: "${st.backupBefore}"`);
-  expect(/Last backup: today at/.test(st.backupAfter || '') && (st.backupAfter || '').includes('Backups'), `Settings, backup after: "${st.backupAfter}"`);
+  expect(/Timeline\s*No backup yet/.test(st.backupBefore || '') && /Back up everything/.test(st.backupBefore), `Settings, backup before: "${st.backupBefore}"`);
+  expect(/Timeline\s*today at/.test(st.backupAfter || '') && (st.backupAfter || '').includes('Backups'), `Settings, backup after: "${st.backupAfter}"`);
   expect(/All changes saved .*Last backup: today at/.test(st.pillTitle || ''), `the Saved chip's tooltip after a backup: "${st.pillTitle}"`);
   const zips = fs.readdirSync(backups).filter((f) => /^AllMyLife backup \d{4}-\d\d-\d\d \d\d\.\d\d\.zip$/.test(f));
   expect(zips.length === 1 && st.backupFile && path.resolve(st.backupFile.path) === path.resolve(backups, zips[0]), `backup file: ${zips.join(', ')} / backup.json ${JSON.stringify(st.backupFile)}`);
@@ -709,6 +792,9 @@ async function desktop() {
   expect(ss.ticked && !ss.open && !ss.kept && /^Backup saved in .*Start over · Your timeline is empty again\s*Undo$/.test(ss.toast) && !/Downloads/.test(ss.toast), `Start over, backup saved: ${JSON.stringify(ss)}`);
   const soZips = fs.existsSync(path.join(backups, 'Start over')) ? fs.readdirSync(path.join(backups, 'Start over')).filter((f) => /^AllMyLife backup .*\.zip$/.test(f)) : [];
   expect(soZips.length === 1 && zipEntries(fs.readFileSync(path.join(backups, 'Start over', soZips[0]))).some((e) => e.startsWith('allmylife.json ')), `Start over's backup file: ${soZips.join(', ') || 'none'}`);
+  // The memories themselves, not only a file of that name: an erase that ran before the backup would leave it empty.
+  const soSaved = JSON.parse(zipText(fs.readFileSync(path.join(backups, 'Start over', soZips[0])), 'allmylife.json')).events;
+  expect(soSaved.some((e) => e.id === 'seed1' && e.title === 'First flat'), `Start over's backup does not hold the memory it erased: ${JSON.stringify(soSaved).slice(0, 200)}`);
   expect(so.undo && so.undo.clicked && so.undo.kept, `Undo after Start over: ${JSON.stringify(so.undo)}`);
   desktopSnapshot(c.snapshot, pictures);
   const rs = c.restore || {};
@@ -729,13 +815,15 @@ async function desktop() {
   const a = c.autoDownload || {};
   expect(a.shown && a.before === true && a.after === false && a.stateAfter === false, `Download updates automatically: ${JSON.stringify(a)}`);
   expect(a.file && a.file.autoDownload === false && a.fileBack && a.fileBack.autoDownload === true, `updates.json: ${JSON.stringify(a)}`);
+  expect(c.withoutSecret === 403, `a program without the secret got ${c.withoutSecret} from the app's server`);
   expect(c.version.version === VERSION, `version ${c.version.version} ≠ ${VERSION}`);
   expect(c.save.putStatus === 200 && c.save.savedBack, `save failed: ${JSON.stringify(c.save)}`);
   // Your photos → Save copies (the folder picker faked as "My Documents").
   const pc = c.photoCopies || {};
   const copies = fs.readdirSync(picked).filter((f) => /\.jpg$/.test(f)).sort();
   expect(pc.first && pc.first.saved === 2 && pc.first.failed === 0 && pc.again && pc.again.saved === 1 && pc.none && pc.none.saved === 0 && pc.none.failed === 1, `Save copies answered ${JSON.stringify(pc)}`);
-  expect(copies.join('|') === '2020-01-02 Beach day.jpg|2020-01-02 Beach day (2).jpg|con photo.jpg'.split('|').sort().join('|') && copies.every((f) => fs.readFileSync(path.join(picked, f), 'utf8') === 'copy-me'), `Save copies made: ${copies.join(', ')}`);
+  expect(copies.join('|') === '2020-01-02 Beach day.jpg|2020-01-02 Beach day (2).jpg|2021-06-05 Lisbon.jpg|con photo.jpg'.split('|').sort().join('|') && copies.every((f) => fs.readFileSync(path.join(picked, f), 'utf8') === (f.startsWith('2021') ? 'copy-me-too' : 'copy-me')), `Save copies made: ${copies.join(', ')}`);
+  expect(c.pvCopies && c.pvCopies.saved === 1 && c.pvCopies.failed === 2, `Save copies of the Photos and Videos folder (${c.pvFolderSet}) answered ${JSON.stringify(c.pvCopies)}`);
   expect(c.linksOpenOutside.includes('https://github.com/alistotleLB/AllMyLife'), 'links do not open in the normal browser');
   expect(path.resolve(c.dataDir) === path.resolve(dir, 'data'), 'wrong data folder');
   const s = c.storage || {};
@@ -788,13 +876,11 @@ async function healthCheck() {
     stdio: 'ignore',
     windowsHide: true,
   });
-  await new Promise((resolve) => {
-    const t = setTimeout(() => (child.kill(), resolve()), 60000);
-    child.on('exit', () => (clearTimeout(t), resolve()));
-  });
+  const code = await ended(child, 60000);
   expect(fs.existsSync(report), 'the app wrote no report (it may have crashed)');
   const r = JSON.parse(fs.readFileSync(report, 'utf8'));
   if (r.error) throw new Error(r.error);
+  closedWell(code, 'AllMyLife');
   const c = r.checks.health || {};
   expect(c.hangShown && c.hangParent && /AllMyLife stopped responding/.test(c.hangText) && /Wait/.test(c.hangText) && /Reopen/.test(c.hangText), `the message when the window stops responding: ${JSON.stringify(c.hangText)}`);
   expect(c.hangClosedWhenBack, 'the message stayed when the window responded again');
@@ -815,13 +901,13 @@ async function healthCheck() {
 }
 
 // ---------- tour (headless Edge, nothing opens on screen) ----------
-const STEPS = ['add', 'title', 'year', 'done', 'memory', 'whole', 'finish'];
+const STEPS = ['add', 'title', 'year', 'done', 'memory'];
 async function tour() {
   const browser = require('./browser.cjs');
   const TITLE = 'Our first flat';
   const YEAR = '1999';
   const readSaved = (dir) => {
-    try { return JSON.parse(fs.readFileSync(path.join(dir, 'allmylife.json'), 'utf8')); } catch { return null; }
+    try { return require('./pics-view.cjs').oldShape(JSON.parse(fs.readFileSync(path.join(dir, 'allmylife.json'), 'utf8')), dir); } catch { return null; }
   };
   const waitSaved = async (dir, test, what, ms = 6000) => {
     const end = Date.now() + ms;
@@ -834,6 +920,7 @@ async function tour() {
   };
   const tourDone = (d) => d.settings && d.settings.tourDone;
   const noErrors = (b, label) => expect(!b.errors.length, `${label}: the page reported errors: ${b.errors.join(' | ').slice(0, 400)}`);
+  const whatCan = `(() => ({ open: LLWhatCan.isOpen(), at: LLWhatCan.state().at, lead: document.querySelector('.wc-lead:not([hidden])')?.textContent ?? null }))()`;
   const tourHidden = (b) => b.waitFor(`document.querySelector('#tour').hidden`, 4000).catch(() => { throw new Error('the tour did not close'); });
   const visibleStep = (b, step, ms = 5000) =>
     b.waitFor(`!document.querySelector('#tour').hidden && document.querySelector('#tour').dataset.step === ${JSON.stringify(step)}`, ms)
@@ -852,7 +939,7 @@ async function tour() {
   async function atStep(b, step, shotFile) {
     await visibleStep(b, step);
     const n = STEPS.indexOf(step) + 1;
-    expect(await b.ev(`document.querySelector('#tourCard .tour-progress').textContent.includes('Step ${n} of 7')`), `the "${step}" step does not say "Step ${n} of 7"`);
+    expect(await b.ev(`document.querySelector('#tourCard .tour-progress').textContent.includes('Step ${n} of 5')`), `the "${step}" step does not say "Step ${n} of 5"`);
     // The card may slide into place, so give its position a moment to settle.
     let g;
     for (let i = 0; i < 20; i++) {
@@ -922,13 +1009,12 @@ async function tour() {
       expect(await b.ev(`document.querySelector('#tourCard .tour-body').textContent.includes(${JSON.stringify(TITLE)})`), 'the memory step does not show the title that was typed');
       expect(await b.ev(`document.querySelector('#tourCard .tour-body').textContent.includes('Next time, click straight on a layer at the year you want.')`), 'the memory step does not teach clicking on a layer');
       expect(await b.ev(`!!document.querySelector('#lanes [data-ev]')`), 'no memory appears on the timeline');
-      await next(b);
-      await atStep(b, 'whole', 'tour-6-whole');
-      await b.click('#fitBtn');
-      await atStep(b, 'finish', 'tour-7-finish');
-      expect(await b.ev(`/finish/i.test(document.querySelector('[data-tour="next"]').textContent)`), 'the last step button is not called Finish');
+      expect(await b.ev(`document.querySelector('[data-tour="next"]').textContent.trim() === 'See what else I can do' && !document.querySelector('[data-tour="skip"]').offsetParent`), 'the last step does not lead to What can I do?, or still offers to skip');
       await next(b);
       await tourHidden(b);
+      // The tour ends on What can I do?, on the feature after the one just tried.
+      expect(JSON.stringify(await b.ev(whatCan)) === JSON.stringify({ open: true, at: 'photos', lead: 'Your first memory is on your timeline. Here is what else you can do.' }), `after the tour: ${JSON.stringify(await b.ev(whatCan))}`);
+      if (SHOTS) await b.shot(path.join(SHOTS, 'tour-6-whatcan.png'));
 
       const d = await waitSaved(b.dataDir, (x) => tourDone(x) === true && (x.events || []).some((e) => e.title === TITLE), 'the memory and tourDone true');
       const saved = d.events.find((e) => e.title === TITLE);
@@ -937,16 +1023,29 @@ async function tour() {
       await b.reload();
       await browser.sleep(1200);
       expect(await b.ev(`document.querySelector('#tour').hidden`), 'the tour started again after it was finished');
+      expect(!(await b.ev(whatCan)).open, 'What can I do? opened by itself at the next start');
 
-      // Replay from the menu, then skip.
+      // Replay from What can I do?, then skip: straight to the timeline, with a note saying where to find it.
       await b.click('#menuBtn');
-      await b.click('#menu [data-sub]');
-      await b.waitFor(`(() => { const x = document.querySelector('#menu [data-act="tour"]'); return !!x && x.offsetParent !== null; })()`, 3000).catch(() => { throw new Error('Help in the menu has no visible "Show me around" item'); });
-      await b.click('#menu [data-act="tour"]');
+      await b.click('#menu [data-act="whatcan"]');
+      expect((await b.ev(whatCan)).open && (await b.ev(whatCan)).lead === null, `opened from the menu: ${JSON.stringify(await b.ev(whatCan))}`);
+      await b.click('[data-wc-go="tour"]');
       await atStep(b, 'add');
+      expect(!(await b.ev(whatCan)).open, 'What can I do? stayed open under the tour');
       await b.click('[data-tour="skip"]');
       await tourHidden(b);
-      expect(await b.ev(`(() => { const t = document.querySelector('#toast'); return !!t && !t.hidden && t.textContent.trim().length > 0; })()`), 'no message appeared after skipping the tour');
+      expect(await b.ev(`/What can I do\\?.*menu/.test(document.querySelector('#toast:not([hidden])')?.textContent || '')`), 'skipping the tour did not say where to find What can I do?');
+      expect(!(await b.ev(whatCan)).open, 'skipping the tour opened What can I do?');
+      // Skipped with the form open: the form closes too, and what was typed is kept.
+      await b.ev('__allmylifeTour.start(), 1');
+      await openForm(b);
+      await visibleStep(b, 'title');
+      await b.click('.ev-form [name="title"]');
+      await b.type('Skipped halfway');
+      await b.click('[data-tour="skip"]');
+      await tourHidden(b);
+      await b.waitFor(`!document.querySelector('form.ev-form')`, 3000).catch(() => { throw new Error('skipping the tour left the memory form open'); });
+      expect(await b.ev(`__allmylifeUndo.data().events.filter((e) => e.title === 'Skipped halfway').length`) === 1, 'skipping the tour lost what was typed');
       noErrors(b, 'full walk');
     } finally {
       await b.close();
@@ -986,6 +1085,9 @@ async function tour() {
       await atStep(b, 'done');
       await b.click('.ev-form button[type="submit"]');
       await atStep(b, 'memory', 'tour-dark-5-memory');
+      await next(b);
+      await tourHidden(b);
+      expect((await b.ev(whatCan)).lead === 'Your first memory is waiting in Unplaced. Here is what else you can do.', `after a memory without a year: ${JSON.stringify(await b.ev(whatCan))}`);
       noErrors(b, 'dark mode');
     } finally {
       await b.close();
@@ -1066,7 +1168,7 @@ async function safety() {
     // 2. Nothing the page uses is blocked by the security policy.
     await b.ev(`window.__csp = []; document.addEventListener('securitypolicyviolation', (e) => window.__csp.push(e.violatedDirective + ' ' + e.blockedURI)); 1`);
     for (const act of ['stats', 'map', 'settings', 'about']) {
-      await b.ev(`document.querySelector('#modal [data-close]')?.click(); document.querySelector('#menu [data-act="${act}"]').click(); 1`);
+      await b.ev(`document.querySelector('#modal [data-close]')?.click(); ${act === 'stats' ? `document.querySelector('#exploreBtn').click(); [...document.querySelectorAll('#ctxMenu button')].find((x) => /in numbers/.test(x.textContent)).click()` : act === 'map' ? `document.querySelector('#mapBtn').click()` : `document.querySelector('#menu [data-act="${act}"]').click()`}; 1`);
       await browser.sleep(act === 'map' ? 2500 : 500);
     }
     const blocked = await b.ev('window.__csp');
@@ -1295,8 +1397,12 @@ function demoDir(name, tweak) {
   fs.writeFileSync(path.join(dir, 'allmylife.json'), JSON.stringify(demo));
   return dir;
 }
+// The saved timeline, its memories' pictures in the old shape (tests/pics-view.cjs).
 const savedFile = (dir, file = 'allmylife.json') => {
-  try { return JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')); } catch { return null; }
+  try {
+    const d = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'));
+    return file === 'allmylife.json' ? require('./pics-view.cjs').oldShape(d, dir) : d;
+  } catch { return null; }
 };
 async function waitSavedFile(dir, test, what, ms = 8000, file = 'allmylife.json') {
   const end = Date.now() + ms;
@@ -1311,7 +1417,7 @@ async function waitSavedFile(dir, test, what, ms = 8000, file = 'allmylife.json'
 async function withDemo(name, fn, opts = {}) {
   const browser = require('./browser.cjs');
   const dir = demoDir(name, opts.tweak);
-  const b = await browser.open({ dataDir: dir, width: 1400, height: 900 });
+  const b = await browser.open({ dataDir: dir, width: 1400, height: 900, env: opts.env || {}, dark: opts.dark ?? process.env.ALLMYLIFE_TEST_DARK === '1' });
   try {
     await b.waitFor(`window.__allmylifeUndo && document.querySelectorAll('#lanes [data-ev]').length > 5`, 10000).catch(() => { throw new Error('the timeline did not draw'); });
     await browser.sleep(300);
@@ -1354,14 +1460,12 @@ async function addFlow() {
     const before = await memoryCount(b);
     // Opening the form and closing it with nothing typed adds nothing.
     await b.click('#addBtn');
-    await b.click('#ctxMenu [data-ci="0"]'); // Add memory's menu: Memory
     await b.waitFor(`document.querySelector('#popover form.ev-form')`, 4000).catch(() => { throw new Error('"Add" did not open the memory form'); });
     await b.key('Escape');
     await b.waitFor(`!document.querySelector('#popover form.ev-form')`, 3000).catch(() => { throw new Error('Esc did not close an empty memory form'); });
     expect((await memoryCount(b)) === before, 'an empty form that was closed still added a memory');
     // A real one.
     await b.click('#addBtn');
-    await b.click('#ctxMenu [data-ci="0"]'); // Add memory's menu: Memory
     await b.waitFor(`document.querySelector('#popover form.ev-form')`, 4000);
     await b.click('.ev-form [name="title"]');
     await b.type('Learned to sail');
@@ -1444,7 +1548,6 @@ async function addFormSteady() {
     const formState = `(() => { const f = document.querySelector('#popover form.ev-form'); return f && { layer: f.querySelector('[name="layer"]').value, kind: f.dataset.kind }; })()`;
     const openAdd = async () => {
       await b.click('#addBtn');
-      await b.click('#ctxMenu [data-ci="0"]'); // Add memory's menu: Memory
       await b.waitFor(`document.querySelector('#popover form.ev-form')`, 4000).catch(() => { throw new Error('"Add" did not open the memory form'); });
       await browser.sleep(200);
     };
@@ -1479,15 +1582,16 @@ async function addFormSteady() {
     expect(await b.ev(`!document.querySelector('.ev-form [data-note]').hidden`), 'leaving Until empty did not say it was saved as a moment for now');
     // Every detail shown with its chip: the form keeps its top edge and Done is fully inside the window.
     // (The form can be taller than the window, so each chip is scrolled into view first, as she would.)
-    for (const k of ['place', 'people', 'tags', 'links', 'related']) {
+    await b.click('.ev-form [data-more]');
+    for (const k of ['people', 'place', 'meaning', 'media', 'tags', 'links', 'related']) {
       await b.ev(`document.querySelector('.ev-form [data-reveal="${k}"]').scrollIntoView({ block: 'center' }), 1`);
       await b.click(`.ev-form [data-reveal="${k}"]`);
       await b.ev('document.activeElement.blur(), 1'); // its suggestions close, as when she moves on
       await browser.sleep(250);
     }
     await browser.sleep(400);
-    const fit = await b.ev(`(() => { const p = document.querySelector('#popover').getBoundingClientRect(); const d = document.querySelector('.ev-form button[type="submit"]').getBoundingClientRect(); return { shown: [...document.querySelectorAll('.ev-form [data-extra]')].filter((f) => !f.hidden).length, chips: !document.querySelector('.ev-form [data-add-chips]').hidden, top: p.top, bottom: p.bottom, dTop: d.top, dBottom: d.bottom, vh: innerHeight }; })()`);
-    expect(fit.shown === 5 && !fit.chips, `the chips did not show all five details (and go): ${JSON.stringify(fit)}`);
+    const fit = await b.ev(`(() => { const p = document.querySelector('#popover').getBoundingClientRect(); const d = document.querySelector('.ev-form button[type="submit"]').getBoundingClientRect(); return { shown: [...document.querySelectorAll('.ev-form [data-extra]')].filter((f) => !f.hidden).length, left: [...document.querySelectorAll('.ev-form [data-reveal]')].filter((c) => !c.hidden).map((c) => c.dataset.reveal).join(), top: p.top, bottom: p.bottom, dTop: d.top, dBottom: d.bottom, vh: innerHeight }; })()`);
+    expect(fit.shown === 7 && fit.left === 'photos,docs', `the chips did not show all seven details (only Photos and Documents, which open a menu, stay): ${JSON.stringify(fit)}`);
     expect(Math.abs(fit.top - top0) < 1, `the form moved from ${top0} to ${fit.top} while filling it in`);
     expect(fit.bottom <= fit.vh && fit.dTop >= 0 && fit.dBottom <= fit.vh, `with every detail shown, Done is not inside the window: ${JSON.stringify(fit)}`);
     await b.click('.ev-form button[type="submit"]');
@@ -1517,7 +1621,8 @@ async function addFormSteady() {
     await b.click('.ev-form button[type="submit"]');
     await b.waitFor(`!document.querySelector('#popover form.ev-form')`, 4000);
     await browser.sleep(200);
-    await b.click('#unplacedBtn');
+    await b.click('#moreBtn');
+    await b.click('#ctxMenu [data-ctx="unplaced"]');
     await b.waitFor(`document.querySelector('#popover .lens-pop [data-id]')`, 3000).catch(() => { throw new Error('the Unplaced list did not open'); });
     const id = await b.ev(`__allmylifeUndo.data().events.find((e) => e.title === 'A day at the fair').id`);
     await b.click(`#popover [data-id="${id}"] button`);
@@ -1570,7 +1675,6 @@ async function memFormCheck() {
     await browser.sleep(300);
     const open = async (sel) => {
       await b.click(sel);
-      if (sel === '#addBtn') await b.click('#ctxMenu [data-ci="0"]'); // Add memory's menu: Memory
       await b.waitFor(`document.querySelector('#popover form.ev-form')`, 4000).catch(() => { throw new Error(`${sel} did not open the memory form`); });
       await browser.sleep(200);
     };
@@ -1579,14 +1683,16 @@ async function memFormCheck() {
         chips: [...f.querySelectorAll('[data-reveal]')].map((c) => c.textContent.trim()), chipsShown: vis('[data-add-chips]'), shown: [...f.querySelectorAll('[data-extra]')].filter((x) => !x.hidden).map((x) => x.dataset.extra),
         addEnd: vis('[data-add-end]'), until: vis('[data-until]'), kind: f.dataset.kind, focus: document.activeElement && (document.activeElement.name || document.activeElement.dataset.reveal || document.activeElement.className),
         extras: vis('[data-media-extras]'), tile: (f.querySelector('.ph.add') || {}).ariaLabel || null, rows: f.querySelector('[name="notes"]').rows, labels: [...f.querySelectorAll('.field > span')].filter((x) => x.getClientRects().length).map((x) => parseFloat(getComputedStyle(x).fontSize)) }; })()`;
-    // 1. A new memory: plain "Saves as you type", Year (optional) with the hint as its tooltip, nothing of the old form.
+    // 1. A new memory: plain "Saves as you type", Year (optional) with the hint under it (formlook), nothing of the old form.
     await open('#addBtn');
     let st = await b.ev(look);
-    expect(st.ph === 'Year (optional)' && /^No idea when\? Leave the year empty/.test(st.tip) && st.old === 0, `the new form's Year box or leftovers: ${JSON.stringify(st)}`);
+    expect(st.ph === 'Year (optional)' && !st.tip && st.old === 0, `the new form's Year box or leftovers: ${JSON.stringify(st)}`);
     expect(/^rgba\(0, 0, 0, 0\)$|transparent/.test(st.noteBg) && st.noteSize >= 13 && st.labels.every((x) => x >= 13), `"Saves as you type" is not plain text, or a label is under 13 px: ${JSON.stringify(st)}`);
-    expect(st.chips.join('|') === 'Place|People|Tags|Link|Linked memory' && st.chipsShown && !st.shown.length, `an empty memory's details: ${JSON.stringify(st)}`);
-    expect(st.addEnd && !st.until && st.kind === 'moment' && st.rows === 2 && st.tile === 'Add photos or videos' && !st.extras, `the new form's dates, notes, photo tile or search extras: ${JSON.stringify(st)}`);
+    expect(st.chips.join('|') === 'Photos|People|Place|Meaning|Songs, movies, games|Documents|Tags|Link|Linked memory' && st.chipsShown && !st.shown.length, `an empty memory's details: ${JSON.stringify(st)}`);
+    expect(st.addEnd && !st.until && st.kind === 'moment' && st.rows === 2 && !st.extras, `the new form's dates, notes or search extras: ${JSON.stringify(st)}`);
     // 2. The search box's "Can't find it?" and credit show only while she searches (2 letters or more).
+    await b.click('.ev-form [data-more]');
+    await b.click('.ev-form [data-reveal="media"]');
     const q = (v) => b.ev(`(() => { const q = document.querySelector('[data-media-q]'); q.value = ${JSON.stringify(v)}; q.dispatchEvent(new Event('input', { bubbles: true })); return !document.querySelector('[data-media-extras]').hidden; })()`);
     expect(!(await q('d')) && (await q('do')) && !(await q('')), 'the search box\'s extras do not follow what is typed (hidden, shown from 2 letters, hidden again)');
     // 3. Notes grow with the words, to about 10 lines, then scroll.
@@ -1619,19 +1725,17 @@ async function memFormCheck() {
     // 5. A chip shows its field in its place, with the cursor in it, and goes; the field stays.
     await b.click('.ev-form [data-reveal="tags"]');
     st = await b.ev(look);
-    expect(st.shown.join() === 'tags' && st.chips.join('|') === 'Place|People|Link|Linked memory' && st.focus === '', `+ Tags left ${JSON.stringify(st)}`);
+    expect(st.shown.join() === 'media,tags' && st.chips.join('|') === 'Photos|People|Place|Meaning|Documents|Link|Linked memory' && st.focus === '', `+ Tags left ${JSON.stringify(st)}`);
     expect(await b.ev(`document.activeElement === document.querySelector('.ev-form [data-chips="tags"] input')`), '+ Tags did not put the cursor in the Tags box');
     await b.ev('document.activeElement.blur(), 1'); // its suggestions close, as when she moves on
     await browser.sleep(250);
     await b.click('.ev-form [data-reveal="place"]');
     const pin = await b.ev(`(() => { const f = document.querySelector('.ev-form'); const box = f.querySelector('[data-place-field] .chip-input'); const pin = box && box.querySelector('[data-pick]'); const r = pin && pin.getBoundingClientRect(); const br = box && box.getBoundingClientRect(); return pin && { label: pin.getAttribute('aria-label'), title: pin.title, inside: r.right <= br.right && r.right > br.right - 40 && r.top >= br.top, focus: document.activeElement === box.querySelector('input'), order: [...f.querySelectorAll('[data-extra]')].filter((x) => !x.hidden).map((x) => x.dataset.extra).join() }; })()`);
-    expect(pin && pin.label === 'Pick it on the map' && pin.title === 'Pick it on the map' && pin.inside && pin.focus && pin.order === 'place,tags', `Place and its map pin: ${JSON.stringify(pin)}`);
-    // 6. Color: a button with the code's dot and name, opening the form's own list; Esc closes just the list.
-    const colorSt = `(() => { const f = document.querySelector('.ev-form'); const m = f.querySelector('[data-color-menu]'); const btn = f.querySelector('[data-color-btn]'); return { name: btn.textContent.trim(), open: !m.hidden, exp: btn.getAttribute('aria-expanded'), opts: [...m.querySelectorAll('[role="option"]')].map((o) => o.textContent.trim()), on: [...m.querySelectorAll('[aria-selected="true"]')].map((o) => o.textContent.trim()), focus: document.activeElement && document.activeElement.textContent.trim(), row: Math.abs(btn.getBoundingClientRect().top - f.querySelector('[data-layer-btn]').getBoundingClientRect().top) < 4 }; })()`;
+    expect(pin && pin.label === 'Pick it on the map' && pin.title === 'Pick it on the map' && pin.inside && pin.focus && pin.order === 'place,media,tags', `Place and its map pin: ${JSON.stringify(pin)}`);
+    // 6. Meaning: its chip opens the form's own list at once (a button with the code's dot and name); Esc closes just the list.
+    const colorSt = `(() => { const f = document.querySelector('.ev-form'); const m = f.querySelector('[data-color-menu]'); const btn = f.querySelector('[data-color-btn]'); return { name: btn.textContent.trim(), open: !m.hidden, exp: btn.getAttribute('aria-expanded'), opts: [...m.querySelectorAll('[role="option"]')].map((o) => o.textContent.trim()), on: [...m.querySelectorAll('[aria-selected="true"]')].map((o) => o.textContent.trim()), focus: document.activeElement && document.activeElement.textContent.trim() }; })()`;
+    await b.click('.ev-form [data-reveal="meaning"]');
     let cs = await b.ev(colorSt);
-    expect(cs.name === 'None' && !cs.open && cs.row, `the Color button: ${JSON.stringify(cs)}`);
-    await b.click('.ev-form [data-color-btn]');
-    cs = await b.ev(colorSt);
     const codes = await b.ev(`__allmylifeUndo.data().colors.map((c) => c.name)`);
     expect(cs.open && cs.exp === 'true' && cs.opts.join('|') === ['None', ...codes, 'Own fill color…'].join('|') && cs.on.join() === 'None' && cs.focus === 'None', `the Color list: ${JSON.stringify(cs)}`);
     await b.key('ArrowDown');
@@ -1651,9 +1755,9 @@ async function memFormCheck() {
     await b.waitFor(`document.querySelector('#popover [data-edit]')`, 3000).catch(() => { throw new Error('clicking the home did not open its card'); });
     await open('#popover [data-edit]');
     st = await b.ev(look);
-    expect(st.shown.join() === 'place,people' && st.chips.join('|') === 'Tags|Link|Linked memory' && st.until && !st.addEnd && !st.extras, `a memory with a place and a person: ${JSON.stringify(st)}`);
+    expect(st.shown.join() === 'people,place' && st.chips.join('|') === 'Photos|Meaning|Songs, movies, games|Documents|Tags|Link|Linked memory' && st.until && !st.addEnd && !st.extras, `a memory with a place and a person: ${JSON.stringify(st)}`);
     await b.key('Escape');
-    // 8. A country: no Color and no "+ Place" (the country is its place).
+    // 8. A country: no Meaning and no "+ Place" (the country is its place).
     const country = await b.ev(`__allmylifeUndo.data().events.find((e) => e.layerId === 'l_countries' && document.querySelector('#lanes [data-ev="' + e.id + '"] .shape')).id`);
     await b.ev(`document.querySelector('#lanes [data-ev="${country}"] .shape').scrollIntoView({ block: 'center' }); 1`);
     await b.click(`#lanes [data-ev="${country}"] .shape`);
@@ -1661,7 +1765,7 @@ async function memFormCheck() {
     await open('#popover [data-edit]');
     st = await b.ev(look);
     const cf = await b.ev(`(() => { const f = document.querySelector('.ev-form'); return { color: f.querySelector('.color-field').hidden, layer: !!f.querySelector('[data-layer-btn]'), head: f.querySelector('h3').textContent }; })()`);
-    expect(cf.color && !cf.layer && /country/.test(cf.head) && !st.chips.includes('Place'), `a country's form: ${JSON.stringify({ ...cf, chips: st.chips })}`);
+    expect(cf.color && !cf.layer && /country/.test(cf.head) && !st.chips.includes('Place') && !st.chips.includes('Meaning'), `a country's form: ${JSON.stringify({ ...cf, chips: st.chips })}`);
     await b.key('Escape');
     // 9. An end typed (or "Still going on" ticked) on a period layer stays when a moment layer is picked after.
     const pickLayer = (id) => b.ev(`(() => { const l = document.querySelector('.ev-form [name="layer"]'); l.value = '${id}'; l.dispatchEvent(new Event('change', { bubbles: true })); return document.querySelector('.ev-form').dataset.kind; })()`);
@@ -1830,7 +1934,6 @@ async function layerMoveCheck() {
     expect(back.sort().join() === goneIds.sort().join(), `Undo brought back ${back.length} of the layer's ${goneIds.length} memories`);
     // 4. The memory form moves by its title bar and stays put while you type.
     await b.click('#addBtn');
-    await b.click('#ctxMenu [data-ci="0"]');
     await b.waitFor(`document.querySelector('#popover form.ev-form')`, 4000).catch(() => { throw new Error('"Add" did not open the memory form'); });
     await sleep(300);
     const box = () => b.ev(`(() => { const r = document.querySelector('#popover').getBoundingClientRect(); return { x: r.left, y: r.top }; })()`);
@@ -1889,7 +1992,6 @@ async function datesCheck() {
     await b.key('Escape');
     // Today, beside the date boxes of a new memory: fills them with today's date, on the same row.
     await b.click('#addBtn');
-    await b.click('#ctxMenu [data-ci="0"]'); // Add memory's menu: Memory
     await b.waitFor(`document.querySelector('.ev-form [data-today="s"]')`, 4000).catch(() => { throw new Error('the new memory form has no Today button'); });
     const today = await b.ev(`(() => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].join('-'); })()`);
     const row = await b.ev(`(() => {
@@ -1992,6 +2094,7 @@ async function cardCheck() {
     })()`;
     await openCard('e65');
     let s = await b.ev(LOOK);
+    if (SHOTS) await b.shot(path.join(SHOTS, 'card-e65.png'));
     expect(s.peek && s.note.startsWith('We filled the garden'), `a memory with a note does not show it in its card's header: ${JSON.stringify(s)}`);
     expect(s.noteLines <= 2, `the note in the card's header runs past two lines: ${JSON.stringify(s)}`);
     expect(s.thumbs === 2 && s.count === '2 photos', `a memory with 2 photos does not show them and their count in its header: ${JSON.stringify(s)}`);
@@ -2008,7 +2111,10 @@ async function cardCheck() {
     // button, so Enter does too; the test's key presses send no keypress, which Enter on a button needs).
     if (await b.ev(`document.querySelector('#popover').hidden`)) await openCard('e65');
     await b.ev(`[...document.querySelectorAll('#popover .hero-tools .hero-btn')].pop().focus()`);
-    await b.key('Tab');
+    for (let i = 0; i < 5; i++) { // past the people and the place
+      await b.key('Tab');
+      if (!(await b.ev(`document.activeElement.matches('#popover .cw-name')`))) break;
+    }
     expect(await b.ev(`document.activeElement.matches('#popover .peek-thumb')`), `Tab from the card's buttons does not reach the thumbnails: ${await b.ev('document.activeElement.className')}`);
     await b.key(' ');
     await b.waitFor(`!document.querySelector('#lightbox').hidden`, 3000).catch(() => { throw new Error('Space on a thumbnail in the card did not open the photo'); });
@@ -2054,7 +2160,9 @@ async function cardCheck() {
         // With no room for a peek the card is as it always was, with its ⌄ button (a very long title in
         // a very narrow window may then scroll or reach the round buttons, as before the peek).
         expect(s.peek ? s.fits && !s.overlap : s.arrow, `in a ${w}×${h} window the card of ${id} overlaps or overflows: ${JSON.stringify(s)}`);
-        if (id === 'e65') expect(s.peek && s.more && s.note && s.count, `in a ${w}×${h} window the card lost its note, photo count or "More": ${JSON.stringify(s)}`);
+        if (SHOTS && w === 460) await b.shot(path.join(SHOTS, `card-460-${id}.png`));
+        if (id === 'e65' && w === 1100) expect(s.noteLines === 1 && s.thumbs === 2, `with little room the card drops its pictures before the note's second line: ${JSON.stringify(s)}`);
+        if (id === 'e65') expect(s.peek && s.more && s.note && s.count, `in a ${w}×${h} window the card ${id} lost its note, photo count or "More": ${JSON.stringify(s)}`);
       }
     }
   }, { tweak });
@@ -2262,7 +2370,10 @@ const PHOTO_DROP = (dates) => `(async () => {
   }
   const w = document.querySelector('#lanesWrap');
   const r = w.getBoundingClientRect();
-  w.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + 40 }));
+  // As the pointer does: to what really is there, first over it and then let go.
+  const y = r.top + 40;
+  const x = [0.5, 0.05, 0.95].map((k) => r.left + r.width * k).find((v) => !document.elementFromPoint(v, y).closest('#popover'));
+  for (const type of ['dragover', 'dragover', 'drop']) document.elementFromPoint(x, y).dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true, clientX: x, clientY: y }));
   return n;
 })()`;
 async function photoImportFlow() {
@@ -2282,7 +2393,7 @@ async function photoImportFlow() {
     const open = async () => {
       expect((await b.ev(PHOTO_DROP(['2021-08-14', '2021-08-14', '2022-03-05', '2022-06-12']))) === 4, 'the test photos were not made');
       await b.waitFor(`document.querySelectorAll('.ph-import .ph-group').length === 3`, 8000)
-        .catch(async () => { throw new Error(`dropping photos did not show 3 groups: ${await b.ev(`(document.querySelector('#modal') || {}).innerText || 'no dialog'`)}`); });
+        .catch(async () => { throw new Error(`dropping photos did not show 3 groups: ${await b.ev(`((document.querySelector('#modal') || {}).innerText || 'no dialog') + ' / ' + document.querySelector('#toast').textContent + ' / ' + document.querySelectorAll('.ph-import').length`)}`); });
     };
     // Porto already has a photo and shows no cover on purpose (noCover needs a photo to stick).
     await b.ev(`(async () => {
@@ -2349,7 +2460,7 @@ async function photoImportFlow() {
     expect(d.events.length === before, `adding to memories you already have changed the count from ${before} to ${d.events.length}`);
     const porto2 = evIn(d, 'e43');
     expect(porto2.noCover === true && !porto2.cover, `Porto (no cover) got a cover: ${JSON.stringify({ noCover: porto2.noCover, cover: porto2.cover })}`);
-    expect(!d.layers.find((l) => l.id === 'l_love').hidden, 'the hidden layer of the wedding was not shown');
+    expect(d.layers.find((l) => l.id === 'l_love').hidden && (await b.ev(`!!document.querySelector('#lanes [data-ev="pi_wed"]')`)), 'the wedding isn’t shown alone in its hidden layer'); // (3.0.0)
     expect(!d.events.some((e) => /^Photos from/.test(e.title)), 'a duplicate memory was made');
     expect((await b.ev('__allmylifeUndo.steps()')).past === steps + 1, 'the import was not one undo step');
     expect(/^Added 3 photos to 2 memories/.test(await toastText(b)), `the message says: ${await toastText(b)}`);
@@ -2357,7 +2468,7 @@ async function photoImportFlow() {
     await b.ev(`(document.activeElement && document.activeElement.blur(), 1)`);
     await b.key('Escape');
     await b.key('z', { ctrl: true });
-    d = await waitSavedFile(dir, (x) => !(evIn(x, 'pi_wed').photos || []).length && (evIn(x, 'e43').photos || []).length === porto && x.events.length === before && !(evIn(x, 'pi_wed').cover), 'one Ctrl+Z taking the photos out again');
+    d = await waitSavedFile(dir, (x) => !(evIn(x, 'pi_wed').photos || []).length && (evIn(x, 'e43').photos || []).length === porto && x.events.length === before && !(evIn(x, 'pi_wed').cover) && x.layers.find((l) => l.id === 'l_love').hidden === true, 'one Ctrl+Z taking the photos out again');
     expect(d.layers.find((l) => l.id === 'l_love').hidden === true, 'one Ctrl+Z did not hide the wedding layer again');
     // Redo, then add 2 more photos to the wedding: it keeps the cover it has.
     await b.ev('(__allmylifeUndo.redo(), 1)');
@@ -2371,6 +2482,8 @@ async function photoImportFlow() {
     d = await waitSavedFile(dir, (x) => (evIn(x, 'pi_wed').photos || []).length === 4, 'two more photos in the wedding');
     expect(evIn(d, 'pi_wed').cover === cover, 'adding photos changed the cover the wedding already had');
     // Again, now choosing "New memory" for the wedding day.
+    // (The wedding's card opened by itself after the last ones: a drop on the timeline still opens the dialog.)
+    await b.waitFor(`!!document.querySelector('.card-actions') && document.querySelector('.card-actions').offsetParent !== null`, 6000);
     await open();
     await b.click(`${ROW(0)} [data-choice="new"]`);
     await b.click(`${ROW(1)} [data-inc]`);
@@ -2434,9 +2547,14 @@ async function unsavedFlow() {
 // went with Undo in one toast, and Settings then shows when the last backup was made.
 async function startOverFlow() {
   await withDemo('startover', async (b, dir) => {
-    // Note each download instead of letting it land in a Downloads folder.
-    await b.ev(`(window.__downloads = [], document.addEventListener('click', (e) => { const a = e.target.closest && e.target.closest('a[download]'); if (a) { e.preventDefault(); window.__downloads.push(a.download); } }, true), 1)`);
+    await catchDownloads(b);
     expect(!(await b.ev(`localStorage.getItem('allmylife.lastBackup')`)), 'a last backup time was there before any backup');
+    // A memory moved just before, on a slow disk: its save takes 1.5 s, and the backup must wait for it.
+    const bar = await wideBar(b);
+    await b.ev(`(() => { const f = window.fetch; window.fetch = (u, o) => (o && o.method === 'PUT' && String(u).startsWith('api/data') ? new Promise((r) => setTimeout(r, 1500)).then(() => f(u, o)) : f(u, o)); return 1; })()`);
+    await b.drag({ x: bar.x, y: bar.y }, { x: bar.x + 160, y: bar.y });
+    const moved = await b.ev(`__allmylifeUndo.data().events.find((e) => e.id === '${bar.id}').start`);
+    expect(moved !== bar.start && evIn(savedFile(dir), bar.id).start === bar.start, 'the memory was not moved, or was saved before Start over began');
     await b.ev(`(document.querySelector('#menu [data-act="settings"]').click(), 1)`);
     await b.waitFor(`document.querySelector('#modal [data-erase]')`, 3000).catch(() => { throw new Error('Settings has no Start over'); });
     await b.ev(`(document.querySelector('#modal [data-erase]').click(), 1)`);
@@ -2446,7 +2564,10 @@ async function startOverFlow() {
     const toastText = await b.ev(`document.querySelector('#toast').innerText`);
     expect(/^Backup sent to your browser’s downloads · Your timeline is empty again\s*Undo$/.test(toastText), `the toast after Start over says: ${toastText}`);
     const downloads = await b.ev(`window.__downloads`);
+    await b.waitFor('window.__files[0]', 5000);
     expect(downloads.length === 1 && /^AllMyLife backup \d{4}-\d\d-\d\d \d\d\.\d\d\.zip$/.test(downloads[0]), `downloads: ${JSON.stringify(downloads)}`);
+    const inBackup = JSON.parse(zipText(Buffer.from(await b.ev('window.__files[0]'), 'base64'), 'allmylife.json')).events;
+    expect(inBackup.length > 5 && (evIn({ events: inBackup }, bar.id) || {}).start === moved, `Start over's backup holds ${inBackup.length} memories, and the one just moved starts ${(evIn({ events: inBackup }, bar.id) || {}).start}, not ${moved}`);
     await waitSavedFile(dir, (x) => !x.events.some((e) => e.id === 'e1'), 'the erased timeline');
     const at = Number(await b.ev(`localStorage.getItem('allmylife.lastBackup')`));
     expect(at > Date.now() - 60000, 'Start over did not record when the backup was made');
@@ -2456,9 +2577,121 @@ async function startOverFlow() {
     await b.ev(`(document.querySelector('#menu [data-act="settings"]').click(), 1)`);
     await b.waitFor(`document.querySelector('#modal [data-backup-row]')`, 3000);
     const row = await b.ev(`document.querySelector('#modal [data-backup-row]').innerText`);
-    expect(/Last backup: today at/.test(row), `Settings after Start over says: ${row}`);
+    expect(/Timeline\s*today at/.test(row) && !/missing/.test(row), `Settings after Start over says: ${row}`);
   });
+  // Two photos and a video on the timeline whose files are gone: the backup can't hold them, so Start over
+  // stops and says so before erasing anything, and goes on only when asked again.
+  const tweak = (d) => {
+    const pic = (id) => ({ id, file: `${id}.jpg`, thumb: `${id}.thumb.jpg`, w: 4, h: 3 });
+    d.events[0].photos = [pic('gone01'), pic('gone02')];
+    d.events[0].videos = [{ id: 'v1', file: 'gone03.mp4' }];
+    d.events[1].photos = [pic('here01')]; // this one is there
+  };
+  await withDemo('startover', async (b, dir) => {
+    await catchDownloads(b);
+    fs.mkdirSync(path.join(dir, 'photos'), { recursive: true });
+    for (const n of ['here01.jpg', 'here01.thumb.jpg']) fs.writeFileSync(path.join(dir, 'photos', n), 'a photo');
+    const count = await memoryCount(b);
+    const open = async (sel) => {
+      await b.ev(`(document.querySelector('#menu [data-act="settings"]').click(), 1)`);
+      await b.waitFor(`document.querySelector('#modal ${sel}')`, 3000);
+    };
+    await open('[data-erase]');
+    await b.ev(`(document.querySelector('#modal [data-erase]').click(), 1)`);
+    await b.waitFor(`document.querySelector('#modal [data-yes]')`, 3000);
+    await b.ev(`(document.querySelector('#modal [data-yes]').click(), 1)`);
+    await b.waitFor(`!document.querySelector('#modal [data-erase-msg]').hidden`, 8000).catch(() => { throw new Error('Start over said nothing about the missing photos'); });
+    const said = await b.ev(`({ msg: document.querySelector('#modal [data-erase-msg]').textContent, yes: document.querySelector('#modal [data-yes]').textContent, files: window.__downloads.length })`);
+    expect(/^2 photos and 1 video are missing from your memories folder/.test(said.msg) && /Nothing was erased\.$/.test(said.msg) && said.yes === 'Back up the rest and erase' && !said.files, `Start over with missing photos: ${JSON.stringify(said)}`);
+    expect((await memoryCount(b)) === count, 'Start over erased the timeline although photos were missing from its backup');
+    await picture(b, 'start-over-missing');
+    // Unticked and ticked again: it asks afresh.
+    await b.ev(`(document.querySelector('#modal [data-backup]').click(), document.querySelector('#modal [data-backup]').click(), 1)`);
+    expect((await b.ev(`document.querySelector('#modal [data-yes]').textContent`)) === 'Back up and erase', 'ticking the backup again did not start afresh');
+    await b.ev(`(document.querySelector('#modal [data-yes]').click(), 1)`);
+    await b.waitFor(`/the rest/.test(document.querySelector('#modal [data-yes]').textContent) && !document.querySelector('#modal [data-yes]').disabled`, 8000);
+    await b.ev(`(document.querySelector('#modal [data-no]').click(), 1)`);
+    // Back up now goes ahead and says it, in the message and in Settings.
+    await open('[data-backup-row]');
+    await b.ev(`(document.querySelector('#modal [data-backup-row] [data-backup]').click(), 1)`);
+    await b.waitFor(`document.querySelector('#modal [data-backup-missing]')`, 8000).catch(() => { throw new Error('Settings does not say that photos are missing'); });
+    await b.waitFor(`/^Backing up/.test(document.querySelector('#toast').innerText)`, 5000).catch(() => {}); // (once it is known what the file lacks)
+    const now = await b.ev(`({ row: document.querySelector('#modal [data-backup-missing]').textContent, toast: document.querySelector('#toast').innerText })`);
+    expect(/^2 photos and 1 video are missing/.test(now.row) && /Not in it: 2 photos and 1 video missing from your memories folder/.test(now.toast), `Back up now with missing photos: ${JSON.stringify(now)}`);
+    await b.ev(`(document.querySelector('#modal [data-set-tab="safe"]').click(), 1)`);
+    await picture(b, 'settings-missing');
+    await b.key('Escape');
+    // Asked twice, Start over goes ahead without them.
+    await open('[data-erase]');
+    await b.ev(`(document.querySelector('#modal [data-erase]').click(), 1)`);
+    await b.waitFor(`document.querySelector('#modal [data-yes]')`, 3000);
+    await b.ev(`(document.querySelector('#modal [data-yes]').click(), 1)`);
+    const told = (n) => b.waitFor(`document.querySelector('#modal [data-erase-msg]').textContent.startsWith('${n} photos and 1 video are missing') && !document.querySelector('#modal [data-erase-msg]').hidden && /the rest/.test(document.querySelector('#modal [data-yes]').textContent) && !document.querySelector('#modal [data-yes]').disabled`, 8000).catch(async () => { throw new Error(`Start over did not say that ${n} photos are missing: ${await b.ev(`document.querySelector('#modal').innerText`)}`); });
+    await told(2);
+    const here = (on) => (on ? fs.renameSync(path.join(dir, 'here01.away'), path.join(dir, 'photos', 'here01.jpg')) : fs.renameSync(path.join(dir, 'photos', 'here01.jpg'), path.join(dir, 'here01.away')));
+    // One more gone since it was said: the yes was for two, so it asks again.
+    here(false);
+    await b.ev(`(document.querySelector('#modal [data-yes]').click(), 1)`);
+    await told(3);
+    expect((await memoryCount(b)) === count && (await b.ev('window.__downloads.length')) === 1, 'Start over went ahead with more photos missing than it had said');
+    // …and when it goes between the look and the backup itself: the server refuses, and it asks again.
+    here(true);
+    await b.ev(`(document.querySelector('#modal [data-backup]').click(), document.querySelector('#modal [data-backup]').click(), 1)`);
+    await b.ev(`(document.querySelector('#modal [data-yes]').click(), 1)`);
+    await told(2);
+    await b.ev(`(() => { const f = window.fetch; window.__f = f; window.__held = null; window.fetch = (u, o) => (/lacks=/.test(u) ? new Promise((r) => { window.__held = r; }).then(() => { window.fetch = f; return f(u, o); }) : f(u, o)); return 1; })()`);
+    await b.ev(`(document.querySelector('#modal [data-yes]').click(), 1)`);
+    await b.waitFor('window.__held', 8000);
+    here(false);
+    await b.ev('(window.__held(), 1)');
+    await told(3);
+    expect((await memoryCount(b)) === count && (await b.ev('window.__downloads.length')) === 1, 'Start over went ahead although a photo went missing at the last moment');
+    here(true);
+    await b.ev(`(document.querySelector('#modal [data-yes]').click(), 1)`);
+    await waitSavedFile(dir, (x) => !x.events.some((e) => e.id === 'e1'), 'the timeline erased after asking twice');
+    // …with a backup of all there was: Back up now's download, then this one. The library stayed, so Settings still
+    // says what is missing.
+    expect((await b.ev('window.__downloads.length')) === 2, 'Start over erased without handing over its backup');
+    await b.waitFor('window.__files[1]', 5000);
+    const rest = Buffer.from(await b.ev('window.__files[1]'), 'base64');
+    expect(JSON.parse(zipText(rest, 'allmylife.json')).events.length === count && zipText(rest, 'photos/here01.jpg') === 'a photo', 'the backup made without the missing photos does not hold the rest');
+    await open('[data-backup-row]');
+    expect(await b.ev(`!!document.querySelector('#modal [data-backup-missing]')`), 'Settings no longer says that photos of the library, which stayed, are missing');
+    expect(/not in this file: photos: 2, videos: 1/.test(zipText(rest, 'README.txt')), `the backup's README does not say what is missing: ${zipText(rest, 'README.txt')}`);
+  }, { tweak, allowErrors: true }); // the page asks for the missing pictures
 }
+// With --shots: a picture of the window as it stands, in light and in dark.
+async function picture(b, name) {
+  if (!SHOTS) return;
+  fs.mkdirSync(SHOTS, { recursive: true });
+  const was = await b.ev('document.documentElement.dataset.theme');
+  for (const theme of ['light', 'dark']) {
+    await b.ev(`document.documentElement.dataset.theme = '${theme}'`);
+    await new Promise((r) => setTimeout(r, 500)); // a dialog still fading in
+    await b.shot(path.join(SHOTS, `${name}-${theme}.png`));
+  }
+  await b.ev(was ? `document.documentElement.dataset.theme = '${was}'` : 'delete document.documentElement.dataset.theme');
+}
+// Notes each download and keeps its bytes instead of letting it land in a Downloads folder.
+// (The page may not fetch a blob: address, so the blob is noted when it gets one.)
+const catchDownloads = (b) => b.ev(`(() => {
+  const blobs = new Map();
+  const make = URL.createObjectURL;
+  URL.createObjectURL = (x) => { const u = make.call(URL, x); blobs.set(u, x); return u; };
+  window.__downloads = [];
+  window.__files = [];
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest && e.target.closest('a[download]');
+    if (!a) return;
+    e.preventDefault();
+    const n = window.__downloads.push(a.download) - 1;
+    if (!blobs.has(a.href)) return;
+    const f = new FileReader();
+    f.onload = () => { window.__files[n] = f.result.split(',')[1]; };
+    f.readAsDataURL(blobs.get(a.href));
+  }, true);
+  return 1;
+})()`);
 
 // The app without a mouse: shortcuts, Tab to a memory, Enter, the menu key, Esc.
 async function keyboardFlow() {
@@ -2527,7 +2760,8 @@ async function playEscape(b) {
   // Closing Play goes back to the view from before it, with no card open.
   await new Promise((r) => setTimeout(r, 600));
   const v0 = await b.ev(`JSON.parse(localStorage.getItem('allmylife.view.v1'))`);
-  await b.click('#playBtn');
+  await b.click('#exploreBtn');
+  await b.click('#ctxMenu [data-ctx="play"]');
   await b.waitFor(`!document.querySelector('#player').hidden && document.querySelector('#player .pl-scope')`, 3000).catch(() => { throw new Error('Play did not start'); });
   const changed = await b.ev(`(() => {
     const s = document.querySelector('#player .pl-scope');
@@ -2547,7 +2781,8 @@ async function playEscape(b) {
   expect(v0 && v1 && near(v0.start, v1.start) && near(v0.end, v1.end), `after Play the view moved from ${JSON.stringify(v0)} to ${JSON.stringify(v1)}`);
   expect(await b.ev(`document.querySelector('#popover').hidden`), 'after Play a card was left open');
   // With the list itself focused.
-  await b.click('#playBtn');
+  await b.click('#exploreBtn');
+  await b.click('#ctxMenu [data-ctx="play"]');
   await b.waitFor(`!document.querySelector('#player').hidden && document.querySelector('#player .pl-scope')`, 3000);
   await b.ev(`document.querySelector('#player .pl-scope').focus(); 1`);
   await b.key('Escape');
@@ -2648,7 +2883,7 @@ async function settingsFlow() {
 async function focusFlow() {
   await withDemo('focus', async (b) => {
     const dialogs = [
-      ['About', async () => { await b.click('#menuBtn'); await b.click('#menu [data-sub]'); await b.click('#menu [data-act="about"]'); }],
+      ['About', async () => { await b.click('#menuBtn'); await b.click('#menu [data-sub="help"]'); await b.click('#menu [data-act="about"]'); }],
       ['Settings', async () => { await b.click('#menuBtn'); await b.click('#menu [data-act="settings"]'); }],
       ['Help', async () => { await b.key('?'); }],
     ];
@@ -2692,7 +2927,7 @@ async function searchFlow() {
     await b.waitFor(`document.querySelector('#popover').hidden`, 3000).catch(() => { throw new Error('Esc did not close the card'); });
     const t = await barText();
     expect(/Search: japan/.test(t) && /\d+ memor(y matches|ies match) · the rest are faded/.test(t) && /Show them all/.test(t), `with a search on, the bar says: "${t}"`);
-    expect(!/Play these/.test(t), 'the search bar offers "Play these"');
+    expect(/Play these \d+/.test(t), `the search bar has no way to play what was found: "${t}"`);
     expect((await faded()) > 3, 'the search did not fade the other memories');
     // "Show them all" fits the timeline to the memories the search found.
     await b.click('#filterBar [data-fb="fit"]');
@@ -2726,7 +2961,7 @@ async function searchFlow() {
     // It does what typing "age 32" does: the search becomes that age, so those memories are not faded.
     const ageBar = await barText();
     expect((await b.ev(`document.querySelector('#search').value`)) === 'age 32', '"Go to age 32" did not turn the search into "age 32"');
-    expect(/Search: age 32/.test(ageBar) && !/No memories match/.test(ageBar), `after "Go to age 32" the bar says: "${ageBar}"`);
+    expect(/Search: age 32/.test(ageBar) && !/Nothing found/.test(ageBar), `after "Go to age 32" the bar says: "${ageBar}"`);
     expect((await b.ev(`document.querySelectorAll('#lanes [data-ev]:not([opacity])').length`)) > 0, 'after "Go to age 32" every memory is still faded');
     // A long search with no spaces is shortened, so the bar's way out stays on screen.
     await b.ev(`(() => { const s = document.querySelector('#search'); s.value = 'https://example.com/' + 'x'.repeat(300); s.dispatchEvent(new Event('input')); return 1; })()`);
@@ -2736,7 +2971,7 @@ async function searchFlow() {
     await b.ev(`(document.querySelector('#search').value = '', document.querySelector('#search').focus(), 1)`);
     await b.type('zzqq 45');
     const none = await b.ev(`document.querySelector('#searchResults').innerText`);
-    expect(/No memories match/.test(none) && /For an age, type “age 45”/.test(none), `a search with an age in it says: "${none}"`);
+    expect(/Nothing found/.test(none) && /For an age, type “age 45”/.test(none), `a search with an age in it says: "${none}"`);
     await b.key('Escape');
   });
 }
@@ -2778,7 +3013,7 @@ function otdSeed(d) {
   d.events.push(ev('o_onlynow', 'l_hobby', 'Only this year', '2026-03-03')); // 3 March: nothing in earlier years
   d.events.push(ev('o_anniv', 'l_work', 'Two years at the paper', '2020-06-05', '2022-06-05')); // began and ended on 5 June: one memory
   d.chapters.push({ id: 'ch_only', name: 'Summer in Porto', start: '2011-07-09', end: '2011-09-30', ongoing: false, color: '#5a8f6a', notes: '' }); // 9 July: a chapter alone
-  // The real today's month-day last year, so the lens-bar button and the midnight move always have something.
+  // The real today's month-day last year, so Explore and the midnight move always have something.
   const now = new Date();
   const md = `${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   d.events.push(ev('o_realtoday', 'l_hobby', 'A year ago today', `${now.getFullYear() - 1}-${md === '02-29' ? '02-28' : md}`));
@@ -2863,26 +3098,26 @@ async function onThisDayCheck() {
     await b.key('Escape');
     await b.waitFor('!__allmylifeOnThisDay.state().open', 3000).catch(() => { throw new Error('Esc did not close On this day'); });
     expect(await b.ev(`document.querySelector('#otdPanel').hidden && !document.querySelector('#otdPanel').contains(document.activeElement)`), 'the panel stayed, or kept the keyboard, after Esc');
-    // The lens-bar button shows only when today has memories, with the count.
+    // Explore says how many memories today has.
     const nToday = (await find(realToday.slice(5), realToday)).count;
-    const btnNow = () => b.ev(`({ hidden: document.querySelector('#otdBtn').hidden, n: document.querySelector('#otdCount').textContent })`);
+    const btnNow = () => b.ev(`(() => { document.querySelector('#exploreBtn').click(); const m = document.querySelector('#ctxMenu'); const n = (m.querySelector('[data-ctx="otd"] small') || {}).textContent || ''; m.hidden = true; return { n }; })()`);
     const btn = await btnNow();
-    expect(nToday > 0 && !btn.hidden && btn.n === String(nToday), `the lens-bar button shows ${JSON.stringify(btn)} for ${nToday} memories today`);
+    expect(nToday > 0 && btn.n === String(nToday), `Explore shows ${JSON.stringify(btn)} for ${nToday} memories today`);
     // An edit with the panel closed counts again at once (these do add Undo steps: counted back below).
     const md0 = realToday.slice(5) === '02-29' ? '02-28' : realToday.slice(5);
     await b.ev(`__allmylifeUndo.change((d) => { d.events.push({ id: 'o_today2', layerId: 'l_hobby', title: 'Two years ago today', start: '${+realToday.slice(0, 4) - 2}-${md0}', end: '', photos: [], links: [], notes: '' }); }, 'Add'); 1`);
     await b.ev('new Promise((r) => requestAnimationFrame(() => r(1)))');
-    expect((await btnNow()).n === String(nToday + 1), `after adding a memory on today's date, the lens-bar button says ${(await btnNow()).n}, not ${nToday + 1}`);
+    expect((await btnNow()).n === String(nToday + 1), `after adding a memory on today's date, Explore says ${(await btnNow()).n}, not ${nToday + 1}`);
     await b.ev('__allmylifeUndo.undo(); 1');
     await b.ev('new Promise((r) => requestAnimationFrame(() => r(1)))');
-    expect((await btnNow()).n === String(nToday), 'after undoing that memory, the lens-bar button did not count back');
+    expect((await btnNow()).n === String(nToday), 'after undoing that memory, Explore did not count back');
     await b.ev('__allmylifeUndo.save()');
     const steps1 = await b.ev('__allmylifeUndo.steps().past');
     const stamp1 = await b.ev('__allmylifeUndo.data().updatedAt');
     const mtime1 = fs.statSync(path.join(dir, 'allmylife.json')).mtimeMs;
     // ⋯ → On this day.
-    await b.click('#menuBtn');
-    await b.click('#menu [data-act="otd"]');
+    await b.click('#exploreBtn');
+    await b.click('#ctxMenu [data-ctx="otd"]');
     await b.waitFor('__allmylifeOnThisDay.state().shown', 3000).catch(() => { throw new Error('⋯ → On this day did not open it'); });
     await b.click('[data-otd-close]');
     await b.waitFor('!__allmylifeOnThisDay.state().open', 3000).catch(() => { throw new Error('✕ did not close On this day'); });
@@ -3024,7 +3259,7 @@ async function onThisDayCheck() {
     expect(empty, 'the test life has no empty day to try');
     await b.ev(`__allmylifeOnThisDay.open('${empty.slice(5)}', '${empty}'); 1`);
     const e = await b.ev(`(() => { const p = document.querySelector('#otdPanel'); return { h: (p.querySelector('.otd-empty-h') || {}).textContent || '', why: (p.querySelector('.otd-empty-p') || {}).textContent || '', near: p.querySelectorAll('[data-otd-go]').length, add: (p.querySelector('[data-otd-add]') || {}).textContent || '', play: !!p.querySelector('[data-otd-play]') }; })()`);
-    expect(/^Nothing from earlier years on \d+ [A-Z][a-z]+$/.test(e.h) && /year or month/.test(e.why), `the empty state reads "${e.h}" / "${e.why}"`);
+    expect(e.h === 'Nothing from earlier years on this day.' && /year or month/.test(e.why), `the empty state reads "${e.h}" / "${e.why}"`);
     expect(e.near > 0 && e.add === 'Add a memory for today' && !e.play, `the empty state: ${JSON.stringify(e)}`);
     await pclick('[data-otd-go]');
     expect((await st()).count > 0, 'a nearest day had nothing on it');
@@ -3088,7 +3323,7 @@ async function onThisDayCheck() {
     const s10u = await st();
     expect(s10u.filterIds.includes('o_keys') && same(s10u.filterIds, s10u.ids), `behind the day sheet, undo did not light the memory again: ${JSON.stringify(s10u.filterIds)}`);
     const search = (q) => b.ev(`(() => { const i = document.querySelector('#search'); i.value = ${JSON.stringify(q)}; i.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
-    const matches = async () => { const t = await b.ev(`(() => { const f = document.querySelector('#filterBar'); return f.hidden ? '' : f.innerText; })()`); const m = /(\d+) memor(?:y matches|ies match)/.exec(t); return m ? +m[1] : /No memories match/.test(t) ? 0 : -1; };
+    const matches = async () => { const t = await b.ev(`(() => { const f = document.querySelector('#filterBar'); return f.hidden ? '' : f.innerText; })()`); const m = /(\d+) memor(?:y matches|ies match)/.exec(t); return m ? +m[1] : / found$/.test(t.trim()) ? 0 : -1; };
     await search('Peckham');
     const n10 = await matches();
     await b.ev(`__allmylifeUndo.change((d) => { d.events.find((e) => e.id === 'o_keys').start = '2019-12-20'; }, 'Move'); 1`);
@@ -3114,13 +3349,14 @@ async function onThisDayCheck() {
     await b.ev(`document.querySelector('[data-otd-close]').click(); 1`);
     expect((await st()).filter === '', `closing On this day gave back a highlight you had turned off: "${(await st()).filter}"`);
     await b.click('#peopleBtn'); // People, then a profile: lights up that person's memories
-    await b.click('#pplPanel [data-pp-open]');
+    await b.click('#peopleWin [data-pp-open]');
+    await b.click('#pplPanel [data-pp-showtl]');
     expect(/^person:/.test((await st()).filter), `opening a profile gave the highlight "${(await st()).filter}"`);
     const pid = (await st()).filter.slice(7);
     await b.ev(`__allmylifeOnThisDay.open('12-13', '${T0}'); 1`);
     await b.ev(`__allmylifeUndo.change((d) => { d.people = d.people.filter((p) => p.id !== '${pid}'); }, 'Delete'); 1`);
     await b.ev(`document.querySelector('[data-otd-close]').click(); 1`);
-    expect((await st()).filter === '' && !(await b.ev(`document.querySelector('#peopleBtn').classList.contains('on')`)), 'after deleting the highlighted person, the People button stays lit');
+    expect((await st()).filter === '' && !(await b.ev(`document.querySelector('#peopleBtn').classList.contains('on')`)), 'after deleting the highlighted person, their highlight stays');
     await b.ev('__allmylifeUndo.undo(); 1');
 
     // 12. Esc with a search open clears the search first; the panel stays. The search bar shows over it.
@@ -3161,11 +3397,11 @@ async function onThisDayCheck() {
     // 14. A day whose only memory is this year's says so, and offers no "Add" (it would add another).
     await b.ev(`__allmylifeOnThisDay.open('03-03', '${T0}'); 1`);
     const e14 = await b.ev(`(() => { const p = document.querySelector('#otdPanel'); return { h: p.querySelector('.otd-empty-h').textContent, why: p.querySelector('.otd-empty-p').textContent, add: !!p.querySelector('[data-otd-add]'), count: p.querySelector('.otd-count').textContent }; })()`);
-    if (realToday.slice(5) !== '03-03') expect(e14.h === 'Nothing from earlier years on 3 March' && /^One memory is dated 3 March this year\. It will show here from next year\.$/.test(e14.why) && !e14.add && e14.count === 'Nothing from earlier years', `3 March (only this year's memory): ${JSON.stringify(e14)}`);
+    if (realToday.slice(5) !== '03-03') expect(e14.h === 'Nothing from earlier years on this day.' && /^One memory is dated 3 March this year\. It will show here from next year\.$/.test(e14.why) && !e14.add && !e14.count, `3 March (only this year's memory): ${JSON.stringify(e14)}`);
     await b.ev(`document.querySelector('[data-otd-close]').click(); 1`);
 
     // 15. Midnight with the panel open and Play these playing: the panel moves to the new day, the
-    // lens-bar count follows, and the player's "On this day" scope still plays the old day's memories.
+    // count in Explore follows, and the player's "On this day" scope still plays the old day's memories.
     await b.ev('__allmylifeOnThisDay.open(); 1');
     await b.click('[data-otd-play]');
     await b.waitFor(`!document.querySelector('#player').hidden`, 3000);
@@ -3175,7 +3411,7 @@ async function onThisDayCheck() {
     const s15 = await st();
     expect(s15.date === tomorrow && s15.today === tomorrow, `at midnight the panel stayed on ${s15.date} (today ${s15.today}), not ${tomorrow}`);
     const nTom = (await find(tomorrow.slice(5), tomorrow)).count;
-    expect((await btnNow()).n === (nTom ? String(nTom) : ''), `after midnight the lens-bar button says "${(await btnNow()).n}", not ${nTom}`);
+    expect((await btnNow()).n === (nTom ? String(nTom) : ''), `after midnight Explore says "${(await btnNow()).n}", not ${nTom}`);
     const pick = (re) => b.ev(`(() => { const s = document.querySelector('#player .pl-scope'); s.value = [...s.options].find((o) => ${re}.test(o.textContent)).value; s.dispatchEvent(new Event('change', { bubbles: true })); return document.querySelector('#player .pl-count').textContent; })()`);
     const t15 = Date.now();
     await pick('/^Your whole life$/');
@@ -3340,6 +3576,21 @@ async function onThisDayCheck() {
   });
 }
 
+// One small file out of a backup, as text.
+function zipText(buf, name) {
+  let p = buf.readUInt32LE(buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06])) + 16);
+  while (buf.readUInt32LE(p) === 0x02014b50) {
+    const n = buf.readUInt16LE(p + 28);
+    if (buf.subarray(p + 46, p + 46 + n).toString('utf8') === name) {
+      const at = buf.readUInt32LE(p + 42);
+      const start = at + 30 + buf.readUInt16LE(at + 26) + buf.readUInt16LE(at + 28);
+      const raw = buf.subarray(start, start + buf.readUInt32LE(p + 20));
+      return (buf.readUInt16LE(p + 10) === 8 ? require('zlib').inflateRawSync(raw) : raw).toString('utf8');
+    }
+    p += 46 + n + buf.readUInt16LE(p + 30) + buf.readUInt16LE(p + 32);
+  }
+  return '';
+}
 function zipEntries(buf) {
   const eocd = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
   expect(eocd >= 0, 'not a .zip file');
@@ -3386,16 +3637,23 @@ async function backupCheck() {
     const fromExe = zipEntries(fs.readFileSync(out));
     // The same folder through Settings → Back up now (GET /api/backup.zip).
     const port = 4793;
-    server = spawn(process.execPath, [path.join(ROOT, 'server.js')], { env: { ...process.env, ALLMYLIFE_PORT: String(port), ALLMYLIFE_DATA_DIR: data }, stdio: 'pipe', windowsHide: true });
-    await new Promise((resolve, reject) => {
-      server.stdout.on('data', (d) => String(d).includes('AllMyLife is running') && resolve());
-      server.on('exit', () => reject(new Error('server stopped')));
-      setTimeout(() => reject(new Error('server did not start')), 8000);
-    });
+    const serve = () => {
+      server = spawn(process.execPath, [path.join(ROOT, 'server.js')], { env: { ...process.env, ALLMYLIFE_PORT: String(port), ALLMYLIFE_DATA_DIR: data }, stdio: 'pipe', windowsHide: true });
+      return new Promise((resolve, reject) => {
+        server.stdout.on('data', (d) => String(d).includes('AllMyLife is running') && resolve());
+        server.on('exit', () => reject(new Error('server stopped')));
+        setTimeout(() => reject(new Error('server did not start')), 8000);
+      });
+    };
+    await serve();
     const r = await request(port, 'GET', '/api/backup.zip');
     expect(r.status === 200, `Back up now answered ${r.status}`);
     const fromMenu = zipEntries(r.buf);
-    expect(fromExe.join('\n') === fromMenu.join('\n'), `--backup-to and Back up now differ:\n    exe:  ${fromExe.join(' | ')}\n    menu: ${fromMenu.join(' | ')}`);
+    // The library database is a live file (each opening logs its own start), so it is
+    // compared by name only; library-db.cjs checks that a backup's copy matches its timeline.
+    const sameish = (list) => list.map((e) => (e.startsWith('library.db ') ? 'library.db' : e)).join('\n');
+    expect(fromExe.some((e) => e.startsWith('library.db ')), `--backup-to left out the library database: ${fromExe.join(' | ')}`);
+    expect(sameish(fromExe) === sameish(fromMenu), `--backup-to and Back up now differ:\n    exe:  ${fromExe.join(' | ')}\n    menu: ${fromMenu.join(' | ')}`);
     expect(fromExe.some((e) => e.startsWith('allmylife.json ')) && fromExe.some((e) => e.startsWith('README.txt ')), `the backup lacks the timeline or its README: ${fromExe.join(' | ')}`);
     expect(fromExe.some((e) => e.startsWith('photos/keep01.jpg ')) && fromExe.some((e) => e.startsWith('photos/keep01.thumb.jpg ')), 'a photo in use is missing from the --backup-to file');
     expect(fromExe.some((e) => e.startsWith('photos/face01.jpg ')) && fromExe.some((e) => e.startsWith('photos/face01.thumb.jpg ')), 'a person\'s profile photo is missing from the backup');
@@ -3413,6 +3671,37 @@ async function backupCheck() {
     fs.writeFileSync(path.join(gone, 'userdata', 'folder.json'), JSON.stringify({ dataDir: path.join(gone, 'USB drive', 'AllMyLife') }));
     const code3 = await run(path.join(gone, 'data'), path.join(root, 'gone.zip'), { ALLMYLIFE_TEST_USE_CONFIG: '1' });
     expect(code3 === 3 && !fs.existsSync(path.join(root, 'gone.zip')), `with the memories folder gone, --backup-to ended with ${code3}`);
+    await new Promise((resolve) => (server.once('exit', resolve), server.kill()));
+    // AllMyLife was stopped while files were being put in the folder: that is put right first (storage.settle), so the backup is of a whole folder.
+    const stamp = '2026-12-01T10-00-00-000Z';
+    const incoming = path.join(data, `allmylife-incoming-${stamp}`);
+    const halfway = () => {
+      fs.mkdirSync(incoming);
+      fs.writeFileSync(path.join(incoming, 'allmylife.json'), '{"updatedAt":"other","layers":[],"events":[]}');
+      fs.writeFileSync(path.join(data, 'list-import.json'), 'theirs');
+      const at = (f) => fs.statSync(f).mtimeMs;
+      const print = require('crypto').createHash('sha256').update(fs.readFileSync(path.join(incoming, 'allmylife.json'))).digest('hex');
+      fs.writeFileSync(path.join(data, 'allmylife-placing.json'), JSON.stringify({ version: 1, stamp, back: false, print, folders: [], steps: [{ file: 'list-import.json', comes: true, size: 6, at: at(path.join(data, 'list-import.json')), aside: null }, { file: 'allmylife.json', comes: true, size: 45, at: at(path.join(incoming, 'allmylife.json')), aside: `backups\\replaced-${stamp}.json` }] }));
+    };
+    const whole = () => !fs.existsSync(incoming) && !fs.existsSync(path.join(data, 'list-import.json')) && !fs.existsSync(path.join(data, 'allmylife-placing.json')) && fs.readFileSync(path.join(data, 'allmylife.json'), 'utf8') === JSON.stringify(demo);
+    halfway();
+    const code0 = await run(data, path.join(root, 'half.zip'));
+    expect(code0 === 0 && whole(), `after a stop halfway, --backup-to ended with ${code0} and left ${fs.readdirSync(data)}`);
+    // The browser version puts it right too, before it opens anything.
+    halfway();
+    await serve();
+    const opened = (await request(port, 'GET', '/api/data')).buf.toString('utf8');
+    await new Promise((resolve) => (server.once('exit', resolve), server.kill()));
+    expect(opened === JSON.stringify(demo) && whole(), `after a stop halfway, the browser version left ${fs.readdirSync(data)}`);
+    // A photo in a memory is missing: 5. The timeline is damaged: 6. Both leave a file with what there is.
+    fs.rmSync(path.join(data, 'photos', 'keep01.jpg'));
+    const out5 = path.join(root, 'missing.zip');
+    const code5 = await run(data, out5);
+    expect(code5 === 5 && zipEntries(fs.readFileSync(out5)).some((e) => e.startsWith('photos/face01.jpg ')), `with a photo missing, --backup-to ended with ${code5}`);
+    fs.writeFileSync(path.join(data, 'allmylife.json'), JSON.stringify(demo).slice(0, 5000));
+    const out6 = path.join(root, 'damaged.zip');
+    const code6 = await run(data, out6);
+    expect(code6 === 6 && zipEntries(fs.readFileSync(out6)).some((e) => e.startsWith('photos/face01.jpg ')), `with a damaged timeline, --backup-to ended with ${code6}`);
   } finally {
     if (server) server.kill();
     fg.kill();
@@ -3473,15 +3762,15 @@ async function peopleCheck() {
     // 2. People opens the panel: everyone, grouped (Yan is a Teacher), Zoe with "No memories yet".
     await b.click('#peopleBtn');
     await b.waitFor(`__allmylifePeople.state().open`, 3000).catch(() => { throw new Error('People did not open its panel'); });
-    let list = await b.ev(`(() => { const p = document.querySelector('#pplPanel'); return { heads: [...p.querySelectorAll('.pp-group h3 span')].map((h) => h.textContent), rows: p.querySelectorAll('[data-pp-open]').length, zoe: [...p.querySelectorAll('[data-pp-open]')].find((x) => x.textContent.includes('Zoe')).textContent, count: document.querySelector('#peopleCount').textContent, people: __allmylifeUndo.data().people.length, exp: document.querySelector('#peopleBtn').getAttribute('aria-expanded'), focus: document.activeElement && document.activeElement.matches('[data-pp-q]') }; })()`);
-    expect(list.heads.join('|') === 'Teachers|Not sorted yet' && list.rows === list.people && +list.count === list.people && /No memories yet/.test(list.zoe) && list.exp === 'true' && list.focus, `the People list: ${JSON.stringify(list)}`);
+    let list = await b.ev(`(() => { const p = document.querySelector('#peopleWin'); return { heads: [...p.querySelectorAll('.pp-group h3 span')].map((h) => h.textContent), rows: p.querySelectorAll('[data-pp-open]').length, zoe: [...p.querySelectorAll('[data-pp-open]')].find((x) => x.textContent.includes('Zoe')).textContent, count: document.querySelector('#peopleCount').textContent, people: __allmylifeUndo.data().people.length, exp: document.querySelector('#peopleBtn').getAttribute('aria-expanded'), focus: document.activeElement && document.activeElement.matches('[data-pp-q]') }; })()`);
+    expect(list.heads.join('|') === 'Teachers|Everyone else' && list.rows === list.people && +list.count === list.people && /No memories yet/.test(list.zoe) && list.focus, `the People list: ${JSON.stringify(list)}`);
     // Find: no match offers to add that name.
     await b.type('Nobody Here');
-    expect(await b.ev(`!!document.querySelector('#pplPanel [data-pp-addname="Nobody Here"]') && !document.querySelector('#pplPanel [data-pp-open]')`), 'finding no one did not offer to add them');
+    expect(await b.ev(`!!document.querySelector('#peopleWin [data-pp-addname="Nobody Here"]') && !document.querySelector('#peopleWin [data-pp-open]')`), 'finding no one did not offer to add them');
     await b.key('Escape');
-    expect((await P()).open && (await b.ev(`document.querySelectorAll('#pplPanel [data-pp-open]').length`)) === list.rows, 'Esc in the find box did not just empty it');
+    expect((await P()).open && (await b.ev(`document.querySelectorAll('#peopleWin [data-pp-open]').length`)) === list.rows, 'Esc in the find box did not just empty it');
     // 3. + Add person: a name, then the edit form with the cursor on Relationship.
-    await b.click('#pplPanel [data-pp-add]');
+    await b.click('#peopleWin [data-pp-add]');
     await b.type('Hannah Cole');
     await b.key('Enter');
     await b.waitFor(`__allmylifePeople.state().view === 'edit'`, 3000).catch(() => { throw new Error('+ Add person did not open the new person'); });
@@ -3523,8 +3812,8 @@ async function peopleCheck() {
     let prof = await b.ev(`(() => { const p = document.querySelector('#pplPanel'); return { name: p.querySelector('.pp-hero h2').textContent, facts: p.querySelector('.pp-hero p').textContent, dts: [...p.querySelectorAll('.pp-facts dt')].map((x) => x.textContent), mail: (p.querySelector('.pp-facts a') || {}).href, chips: [...p.querySelectorAll('[data-pp-reveal]')].map((x) => x.dataset.ppReveal), how: (p.querySelector('.pp-how') || {}).textContent, none: !!p.querySelector('.pp-none-yet'), spot: !!p.querySelector('.pp-spot img'), blur: !!p.querySelector('.pp-cover.blur') }; })()`);
     expect(prof.name === 'Hannah Cole' && /^Coworker.*Met Mar 2019/.test(prof.facts) && prof.dts.join() === 'Phone,Email,Notes' && prof.mail === 'mailto:hannah@example.com' && prof.chips.join() === 'photo,country' && prof.spot && prof.blur && /How you met.*A conference in Porto\./.test(prof.how) && prof.none, `Hannah's profile: ${JSON.stringify(prof)}`);
     // Editing someone keeps a field a newer version wrote (Zoe's "future").
-    await b.click('#pplPanel [data-pp-all]');
-    await b.ev(`[...document.querySelectorAll('#pplPanel [data-pp-open]')].find((x) => x.textContent.includes('Zoe')).click(), 1`);
+    await b.click('#pplPanel [data-pp-close]');
+    await b.ev(`[...document.querySelectorAll('#peopleWin [data-pp-open]')].find((x) => x.textContent.includes('Zoe')).click(), 1`);
     await b.click('#pplPanel [data-pp-edit]');
     await b.ev(`(() => { const n = document.querySelector('.pp-form [name="how"]'); n.value = 'Next door, from 1999.'; n.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
     await waitSavedFile(dir, (d) => { const z = d.people.find((p) => p.name === 'Zoe Lane'); return z && z.how === 'Next door, from 1999.'; }, 'Zoe\'s edit');
@@ -3532,14 +3821,17 @@ async function peopleCheck() {
     await b.click('#pplPanel .pp-bar [data-pp-done]');
     await b.waitFor(`__allmylifePeople.state().view === 'profile'`, 3000).catch(() => { throw new Error('Done did not leave Zoe\'s form'); });
     // 6. Someone with memories: lit up, in date order, pointing at one outlines it on the timeline.
-    await b.click('#pplPanel [data-pp-all]');
-    await b.ev(`[...document.querySelectorAll('#pplPanel [data-pp-open]')].find((x) => x.textContent.includes('Chidinma')).click(), 1`);
+    await b.click('#pplPanel [data-pp-close]');
+    await b.ev(`[...document.querySelectorAll('#peopleWin [data-pp-open]')].find((x) => x.textContent.includes('Chidinma')).click(), 1`);
+    expect(!(await filter()), 'looking at someone in the People window lit up the timeline under it');
+    await b.click('#pplPanel [data-pp-showtl]');
     const pid = (await P()).id;
     expect((await filter()) === `person:${pid}`, `a profile did not light up their memories (${await filter()})`);
     const story = await b.ev(`(() => { const d = __allmylifeUndo.data(); const want = d.events.filter((e) => (e.people || []).includes('${pid}') || (e.posts || []).some((p) => (p.people || []).includes('${pid}'))).length; const ids = [...document.querySelectorAll('#pplPanel [data-pp-hover]')].map((x) => x.dataset.ppHover); const starts = ids.map((id) => d.events.find((e) => e.id === id).start || '9999'); return { want, n: ids.length, sorted: starts.every((s, i) => !i || starts[i - 1] <= s), first: ids[0] }; })()`);
     expect(story.n === story.want && story.n > 1 && story.sorted, `the story lists ${JSON.stringify(story)}`);
     const before = await b.ev(`(() => { const el = document.querySelector('#lanes [data-ev="${story.first}"], #lanes [data-evs~="${story.first}"]'); return el ? el.outerHTML : ''; })()`);
-    await b.ev(`document.querySelector('#pplPanel [data-pp-hover="${story.first}"]').dispatchEvent(new PointerEvent('pointerover', { bubbles: true })), 1`);
+    await b.ev(`document.querySelector('#pplPanel [data-pp-hover="${story.first}"]').scrollIntoView({ block: 'nearest' }), 1`);
+    await b.hover(`#pplPanel [data-pp-hover="${story.first}"]`); // the mouse itself: left on Back, a late event there took the outline away again
     await b.waitFor(`__allmylifePeople.state().ring === '${story.first}'`, 2000).catch(() => { throw new Error('pointing at a memory in the story did not outline it'); });
     await browser.sleep(150); // the next frame draws it
     const after = await b.ev(`(() => { const el = document.querySelector('#lanes [data-ev="${story.first}"], #lanes [data-evs~="${story.first}"]'); return el ? el.outerHTML : ''; })()`);
@@ -3552,30 +3844,33 @@ async function peopleCheck() {
     expect(!(await filter()), 'the second Esc did not clear the highlight');
     // 8. Deleting someone takes them off their memories; Undo brings both back.
     await b.click('#peopleBtn');
-    await b.ev(`[...document.querySelectorAll('#pplPanel [data-pp-open]')].find((x) => x.textContent.includes('Chidinma')).click(), 1`);
+    await b.ev(`[...document.querySelectorAll('#peopleWin [data-pp-open]')].find((x) => x.textContent.includes('Chidinma')).click(), 1`);
     await b.click('#pplPanel [data-pp-edit]');
     await b.ev(`document.querySelector('#pplPanel [data-pp-del]').scrollIntoView({ block: 'center' }), 1`);
     await b.click('#pplPanel [data-pp-del]');
+    await b.waitFor(`/Delete Chidinma/.test(document.querySelector('#modalCard').textContent)`, 3000).catch(() => { throw new Error('Delete person asked nothing'); });
+    await b.click('#modal [data-yes]');
     saved = await waitSavedFile(dir, (d) => !d.people.some((p) => p.id === pid) && !d.events.some((e) => (e.people || []).includes(pid)), 'the deleted person');
     expect((await P()).view === 'list' && /Deleted Chidinma/.test(await toastText(b)), `after Delete person: ${JSON.stringify(await P())} / ${await toastText(b)}`);
     await b.ev('__allmylifeUndo.undo(); 1');
     await waitSavedFile(dir, (d) => d.people.some((p) => p.id === pid) && d.events.filter((e) => (e.people || []).includes(pid)).length === story.want, 'the person and their memories back after Undo');
     // Delete typed in a People box never removes the memory selected on the timeline.
     const n0 = await memoryCount(b);
-    if (!(await P()).open) await b.click('#peopleBtn');
-    if ((await P()).view !== 'list') await b.click('#pplPanel [data-pp-all]');
-    await b.click('#lanes [data-ev] .shape'); // a memory open in its card
+    await b.click('#lensBar [data-area="time"]');
+    await b.click('#lanes [data-ev] .shape'); // a memory selected, its card open
     await b.waitFor(`document.querySelector('#popover .ev-card')`, 3000).catch(() => { throw new Error('clicking a memory did not open its card'); });
-    const diag = await b.ev(`(() => { const q = document.querySelector('#pplPanel [data-pp-q]'); q.focus(); q.value = 'ab'; return document.activeElement === q; })()`);
+    await b.ev(`(document.querySelector('#peopleBtn').click(), 1)`); // (the card dims the page: a mouse click would only close it)
+    await b.waitFor(`document.querySelector('#peopleWin [data-pp-q]')`, 3000);
+    const diag = await b.ev(`(() => { const q = document.querySelector('#peopleWin [data-pp-q]'); q.focus(); q.value = 'ab'; return document.activeElement === q; })()`);
     expect(diag, 'the People find box could not take the keyboard with a card open');
     await b.key('Delete');
     await b.key('Backspace');
     expect((await memoryCount(b)) === n0, 'Delete in the People find box removed a memory');
     // Picked memories (Shift + click) and the keyboard on a person in the panel: Delete never removes them there.
-    await b.key('Escape'); // the find box lets go
+    await b.ev(`(() => { const q = document.querySelector('#peopleWin [data-pp-q]'); q.value = ''; q.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
     const picks = await b.ev(`__allmylifeUndo.data().events.slice(0, 2).map((e) => e.id)`);
     await b.ev(`__allmylifeOnThisDay.multi(${JSON.stringify(picks)}); document.querySelector('#popover [data-close]')?.click(); 1`);
-    const onRow = await b.ev(`(() => { const r = document.querySelector('#pplPanel [data-pp-open]'); if (!r) return 'no row'; r.focus(); return document.activeElement === r && document.querySelector('#popover').hidden ? 'ok' : 'focus ' + (document.activeElement && document.activeElement.outerHTML.slice(0, 60)); })()`);
+    const onRow = await b.ev(`(() => { const r = document.querySelector('#peopleWin [data-pp-open]'); if (!r) return 'no row'; r.focus(); return document.activeElement === r && document.querySelector('#popover').hidden ? 'ok' : 'focus ' + (document.activeElement && document.activeElement.outerHTML.slice(0, 60)); })()`);
     expect(onRow === 'ok', `the keyboard could not rest on a person in People: ${onRow}`);
     await b.key('Delete');
     await b.key('Backspace');
@@ -3694,7 +3989,7 @@ async function scrubCheck() {
     const today = await b.ev(`(() => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })()`);
     expect(s.date === today, `scrubbing into the future stopped on ${s.date}, not today (${today})`);
 
-    // 3. Keyboard: the knob is a slider (← → a month, Shift a year), Esc closes, ⋯ → Scrub through your life opens it.
+    // 3. Keyboard: the knob is a slider (← → a month, Shift a year), Esc and × close it.
     await open('2013-03-02');
     await b.ev(`document.querySelector('#scrubKnob').focus(); 1`);
     await b.key('ArrowRight');
@@ -3713,9 +4008,7 @@ async function scrubCheck() {
     }
     await b.key('Escape');
     expect(!(await st()).open && (await b.ev(`document.querySelector('#scrub').hidden`)), 'Esc did not close the scrubber');
-    await b.click('#menuBtn');
-    await b.click('#menu [data-act="scrub"]');
-    expect((await st()).open && (await b.ev(`document.activeElement.id`)) === 'scrubKnob', '⋯ → Scrub through your life did not open it with the keyboard on the knob');
+    await open('2013-03-20');
     await b.click('#scrubCard [data-scrub-close]');
     expect(!(await st()).open, '× did not close the scrubber');
     // A press anywhere outside the card closes it too, and only closes it (no new memory form there).
@@ -3785,24 +4078,25 @@ async function mapCheck() {
     fs.mkdirSync(path.join(dir, 'photos'), { recursive: true });
     for (const n of NAMES) for (const f of [`${n}.png`, `${n}.thumb.png`]) fs.writeFileSync(path.join(dir, 'photos', f), PNG);
     const openMapNow = async () => {
-      await b.ev(`document.querySelector('#modal [data-close]')?.click(); document.querySelector('#menu [data-act="map"]').click(); 1`);
-      await b.waitFor(`document.querySelector('.map-drawer .md-head')`, 8000).catch(() => { throw new Error('Your map did not open with its drawer'); });
+      await b.ev(`document.querySelector('#mapWin [data-close]')?.click(); document.querySelector('#mapBtn').click(); 1`);
+      await b.waitFor(`document.querySelector('.map-drawer .md-place')`, 8000).catch(() => { throw new Error('Your map did not open with its drawer'); });
       await browser.sleep(300);
     };
     await openMapNow();
-    // 1. The places: one chip per pin, biggest first, short names (the flag says the country), no side list.
-    const places = await b.ev(`(() => { const d = document.querySelector('.map-drawer'); return { cls: d.className, h: d.querySelector('h3').textContent, chips: [...d.querySelectorAll('.md-place')].map((c) => c.querySelector('span').textContent + '|' + c.querySelector('small').textContent), pins: document.querySelectorAll('.m-pin').length, side: !!document.querySelector('.map-side'), callout: document.querySelector('.map-callout').hidden }; })()`);
-    expect(places.cls.includes('is-places') && /^\d+ places$/.test(places.h) && places.chips.length === places.pins && !places.side && places.callout, `the map should open on the places: ${JSON.stringify(places)}`);
-    expect(places.chips[0] === 'Lisbon|20', `the first place chip should be "Lisbon 20" (a short name, biggest first), not ${places.chips[0]}`);
+    // 1. The places: one chip per pin (a town, Hackney is in London), biggest first, short names (the flag says the country), nothing at the side.
+    const places = await b.ev(`(() => { const d = document.querySelector('.map-drawer'); return { total: document.querySelector('[data-map-total]').textContent, chips: [...d.querySelectorAll('.md-place')].map((c) => c.querySelector('span').textContent + '|' + c.querySelector('small').textContent), pins: document.querySelectorAll('.m-pin').length, side: !document.querySelector('.map-place').hidden, callout: document.querySelector('.map-callout').hidden }; })()`);
+    expect(/^\d+ places$/.test(places.total) && places.chips.length === places.pins && !places.side && places.callout, `the map should open on the places: ${JSON.stringify(places)}`);
+    expect(places.chips[0] === 'London|22' && places.chips[1] === 'Lisbon|20', `the first place chips should be "London 22" and "Lisbon 20" (short names, biggest first), not ${places.chips.slice(0, 2)}`);
+    const LISBON = `.md-place[data-key="${await b.ev(`document.querySelectorAll('.md-place[data-key]')[1].dataset.key`)}"]`;
     // A real mouse click on a pin picks its place (the map holds the pointer while it's down).
-    const london = await b.ev(`document.querySelectorAll('.md-place[data-key]')[1].dataset.key`);
+    const london = await b.ev(`document.querySelector('.md-place[data-key]').dataset.key`);
     await b.click(`.m-pin[data-pin="${london}"] .m-dot`);
     await browser.sleep(300);
-    const byPin = await b.ev(`({ cls: document.querySelector('.map-drawer').className, h: document.querySelector('.md-head h3').textContent.trim() })`);
-    expect(/is-place\b/.test(byPin.cls) && byPin.h === 'London', `clicking the London pin did not show its memories: ${JSON.stringify(byPin)}`);
+    const byPin = await b.ev(`({ open: !document.querySelector('.map-place').hidden, h: document.querySelector('.md-head h3').textContent.trim() })`);
+    expect(byPin.open && byPin.h === 'London', `clicking the London pin did not show its memories: ${JSON.stringify(byPin)}`);
     await b.click('[data-back]');
     // 2. Pick Lisbon: its memories as cards in date order, a mark per dated memory, the callout on the pin.
-    await b.click('.md-place[data-key]');
+    await b.click(LISBON);
     await browser.sleep(400);
     const st = await b.ev(`(() => {
       const d = __allmylifeUndo.data();
@@ -3823,27 +4117,34 @@ async function mapCheck() {
     expect(st.imgs === 5 && st.icons === 15, `cards with a photo show it and the rest their layer's icon: ${st.imgs} photos, ${st.icons} icons`);
     expect(st.label === 'Lisbon · 20' && st.photos === 3 && st.above && st.inside, `the pin's callout: ${JSON.stringify(st)}`);
     expect(!/md-card/.test(st.focus || ''), 'a mouse click on a place moved the keyboard into its cards');
-    // 3. Hovering a card lights its mark; the arrows and the axis move the row, and the band follows.
+    // 3. Hovering a card lights its mark; the wheel and the axis move the cards, and the band follows.
     await b.hover('.md-card:nth-child(3)');
     const hot = await b.ev(`(() => { const c = document.querySelector('.md-card:nth-child(3)'); const m = document.querySelector('.md-axis .hot'); return m && m.dataset.mark === c.dataset.ev; })()`);
     expect(hot, "hovering a card did not light up its mark on the axis");
-    const band = () => b.ev(`({ left: parseFloat(document.querySelector('.md-band').style.left), scroll: document.querySelector('.md-strip').scrollLeft, prev: document.querySelector('[data-strip="-1"]').disabled, next: document.querySelector('[data-strip="1"]').disabled })`);
+    const band = () => b.ev(`(() => { const s = document.querySelector('.md-strip'); return { left: parseFloat(document.querySelector('.md-band').style.left), scroll: s.scrollTop, end: s.scrollTop + s.clientHeight >= s.scrollHeight - 1 }; })()`);
     const b0 = await band();
-    expect(b0.prev && !b0.next && b0.scroll === 0, `at the start only the right arrow should work: ${JSON.stringify(b0)}`);
-    await b.click('[data-strip="1"]');
-    await browser.sleep(900);
+    await b.ev(`(document.querySelector('.md-strip').scrollTop = 500, 1)`);
+    await browser.sleep(400);
     const b1 = await band();
-    expect(b1.scroll > 100 && b1.left > b0.left && !b1.prev, `the right arrow should move the row and the band: ${JSON.stringify([b0, b1])}`);
+    expect(b0.scroll === 0 && b1.scroll > 100 && b1.left > b0.left, `scrolling the cards should move the band: ${JSON.stringify([b0, b1])}`);
     const ax = await b.ev(`(() => { const r = document.querySelector('.md-axis').getBoundingClientRect(); return { x: r.right - 3, y: r.top + 6 }; })()`);
     await b.click(ax);
     await browser.sleep(900);
     const b2 = await band();
-    expect(b2.scroll > b1.scroll && b2.next, `a click at the end of the axis should bring the latest memories into view: ${JSON.stringify([b1, b2])}`);
-    // 4. Keys: ← → between cards.
+    expect(b2.scroll > b1.scroll && b2.end, `a click at the end of the axis should bring the latest memories into view: ${JSON.stringify([b1, b2])}`);
+    // In the middle of the years: what starts around then, though two memories from before are still going on.
+    const mid = await b.ev(`(() => { const r = document.querySelector('.md-axis').getBoundingClientRect(); const y = new Date().getFullYear(); const t0 = Date.UTC(2018, 0, 1); return { x: r.left + ((Date.UTC(2022, 2, 10) - t0) / (Date.UTC(y + 1, 0, 1) - t0)) * r.width, y: r.top + 6 }; })()`);
+    await b.click(mid);
+    await browser.sleep(900);
+    const essay = await b.ev(`(() => { const s = document.querySelector('.md-strip').getBoundingClientRect(); const c = [...document.querySelectorAll('.md-card')].find((x) => /essay collection/.test(x.innerText)).getBoundingClientRect(); return c.top >= s.top - 1 && c.bottom <= s.bottom + 1; })()`);
+    expect(essay, 'a click on March 2022 did not bring the memory of that month into view');
+    // 4. Keys: → to the next card, ↓ to the one under it.
     await b.ev(`document.querySelector('.md-card:nth-child(2)').focus(); 1`);
+    const at = () => b.ev(`[...document.querySelectorAll('.md-card')].indexOf(document.activeElement)`);
     await b.key('ArrowRight');
-    const k = await b.ev(`[...document.querySelectorAll('.md-card')].indexOf(document.activeElement)`);
-    expect(k === 2, `→ on the second card should go to the third, went to ${k}`);
+    const k = await at();
+    await b.key('ArrowDown');
+    expect(k === 2 && (await at()) === 4, `→ then ↓ on the second card should go to the third and the fifth, went to ${k} and ${await at()}`);
     // 5. The callout stays on its pin while the map zooms.
     const z = await b.ev(`(() => { const s = document.querySelector('.map-svg').getBoundingClientRect(); return { x: s.left + s.width / 2, y: s.top + s.height / 2 }; })()`);
     await b.ev(`document.querySelector('.map-svg').dispatchEvent(new WheelEvent('wheel', { deltaY: 200, clientX: ${z.x}, clientY: ${z.y}, bubbles: true, cancelable: true })); 1`);
@@ -3851,20 +4152,20 @@ async function mapCheck() {
     const still = await b.ev(`(() => { const co = document.querySelector('.map-callout'); const r = co.getBoundingClientRect(); const pin = document.querySelector('.m-pin.on .m-dot').getBoundingClientRect(); const tail = parseFloat(co.style.getPropertyValue('--tail')); return co.style.visibility === 'hidden' || Math.abs(r.left + tail - (pin.left + pin.width / 2)) < 3; })()`);
     expect(still, 'the callout did not follow its pin when the map zoomed');
     // 6. The scope: Lisbon stays picked under "Layer: Work" (3 memories there); a chapter without it goes back to the places.
-    const scopeTo = (label) => b.ev(`(() => { const s = document.querySelector('.map-scope'); const o = [...s.options].find((x) => x.textContent === ${JSON.stringify(label)}); if (!o) return 'missing'; s.value = o.value; s.dispatchEvent(new Event('change')); return document.querySelector('.map-drawer').className + '|' + (document.querySelector('.md-sub') || {}).textContent; })()`);
+    const scopeTo = (label) => b.ev(`(() => { const s = document.querySelector('.map-scope'); const o = [...s.options].find((x) => x.textContent === ${JSON.stringify(label)}); if (!o) return 'missing'; s.value = o.value; s.dispatchEvent(new Event('change')); return (document.querySelector('.map-place').hidden ? 'places' : 'place') + '|' + (document.querySelector('.md-sub') || {}).textContent; })()`);
     const work = await scopeTo('Layer: Work');
-    expect(/is-place\b/.test(work) && work.includes('3 memories'), `Lisbon should stay picked under Layer: Work with 3 memories: ${work}`);
+    expect(/^place\|/.test(work) && work.includes('3 memories'), `Lisbon should stay picked under Layer: Work with 3 memories: ${work}`);
     const back = await scopeTo('Your whole life');
-    expect(/is-place\b/.test(back) && back.includes('20 memories'), `back to the whole life, Lisbon should show 20 again: ${back}`);
+    expect(/^place\|/.test(back) && back.includes('20 memories'), `back to the whole life, Lisbon should show 20 again: ${back}`);
     // 7. Show on the timeline: the map closes and the timeline highlights Lisbon's memories.
     await b.click('[data-show-tl]');
     await browser.sleep(500);
-    const fb = await b.ev(`({ modal: document.querySelector('#modal').hidden, bar: document.querySelector('#filterBar').hidden ? '' : document.querySelector('#filterBar').textContent })`);
+    const fb = await b.ev(`({ modal: document.querySelector('#mapWin').hidden, bar: document.querySelector('#filterBar').hidden ? '' : document.querySelector('#filterBar').textContent })`);
     expect(fb.modal && fb.bar.includes('Lisbon') && fb.bar.includes('20 memories here'), `Show on the timeline: ${JSON.stringify(fb)}`);
     await b.click('#filterBar [data-fb="clear"]');
     // 7b. Under "Layer: Work", Show on the timeline lights up only Lisbon's Work memories.
     await openMapNow();
-    await b.click('.md-place[data-key]');
+    await b.click(LISBON);
     await browser.sleep(300);
     await scopeTo('Layer: Work');
     await b.click('[data-show-tl]');
@@ -3873,7 +4174,7 @@ async function mapCheck() {
     expect(fbWork.bar.includes('Lisbon · Layer: Work') && fbWork.bar.includes('3 memories here'), `Show on the timeline under Layer: Work: ${JSON.stringify(fbWork)}`);
     // 7c. The same place again under the whole life replaces the scoped highlight (it doesn't stay, or turn off).
     await openMapNow();
-    await b.click('.md-place[data-key]');
+    await b.click(LISBON);
     await browser.sleep(300);
     await scopeTo('Your whole life');
     await b.click('[data-show-tl]');
@@ -3887,7 +4188,7 @@ async function mapCheck() {
     await b.ev(`document.querySelector('#popover [data-place]').click(); 1`); // the card's dim layer is still fading in
     await b.waitFor(`document.querySelector('.md-card.on')`, 8000).catch(() => { throw new Error('See on map did not mark the memory in the drawer'); });
     await browser.sleep(300);
-    const seen = await b.ev(`(() => { const c = document.querySelector('.md-card.on'); const s = document.querySelector('.md-strip').getBoundingClientRect(); const r = c.getBoundingClientRect(); return { id: c.dataset.ev, h: document.querySelector('.md-head h3').textContent.trim(), inView: r.left >= s.left - 1 && r.right <= s.right + 1 }; })()`);
+    const seen = await b.ev(`(() => { const c = document.querySelector('.md-card.on'); const s = document.querySelector('.md-strip').getBoundingClientRect(); const r = c.getBoundingClientRect(); return { id: c.dataset.ev, h: document.querySelector('.md-head h3').textContent.trim(), inView: r.top >= s.top - 1 && r.bottom <= s.bottom + 1 }; })()`);
     expect(seen.id === 'e46' && seen.h === 'Lisbon' && seen.inView, `See on map: ${JSON.stringify(seen)}`);
     // 9. All places goes back, with the keyboard on Lisbon's chip.
     await b.click('[data-back]');
@@ -3897,9 +4198,34 @@ async function mapCheck() {
 }
 
 (async () => {
-  const checks = { syntax, server, tidy: tidyCheck, storage: storageCheck, missing, safety, undo: undoCheck, tour, flags, add: addFlow, memform: memFormCheck, dates: datesCheck, degree: degreeCheck, lanenames: laneNamesCheck, layermove: layerMoveCheck, card: cardCheck, drag: dragFlow, undokeys: undoKeys, unsaved: unsavedFlow, keyboard: keyboardFlow, view: viewCheck, focus: focusFlow, settings: settingsFlow, search: searchFlow, startover: startOverFlow, backup: backupCheck,
-    // A 5 GB, 70,000-file backup (ZIP64): saved both ways, restored byte for byte, old backups still restore. Needs ~17 GB free.
+  const checks = { syntax, server, tidy: tidyCheck, storage: storageCheck, missing, safety, undo: undoCheck, tour, flags, add: addFlow, memform: memFormCheck, askfirst: () => require('./safekeeping.cjs').askFirst({ withDemo, shots: SHOTS }), menufresh: () => require('./safekeeping.cjs').menuFresh({ withDemo, shots: SHOTS }), welcomeback: () => require('./safekeeping.cjs').welcomeBack({ shots: SHOTS }), unopened: () => require('./safekeeping.cjs').unopened({ shots: SHOTS }), postback: () => require('./safekeeping.cjs').postBack({ shots: SHOTS }), everything: () => require('./safekeeping.cjs').everything({ shots: SHOTS }), everyfault: () => require('./safekeeping.cjs').everyFault({ shots: SHOTS }), restorelate: () => require('./safekeeping.cjs').restoreLate({ shots: SHOTS }), formenter: () => require('./memory-form.cjs').enter({ withDemo, shots: SHOTS }), formleft: () => require('./memory-form.cjs').left({ withDemo, shots: SHOTS }), formdays: () => require('./memory-form.cjs').days({ withDemo, shots: SHOTS }), formname: () => require('./memory-form.cjs').named({ withDemo, shots: SHOTS }), formlook: () => require('./memory-form.cjs').look({ withDemo, shots: SHOTS }), meaning: () => require('./memory-form.cjs').meaning({ withDemo, shots: SHOTS }), itemdate: () => require('./memory-form.cjs').itemDate({ withDemo, shots: SHOTS }), birthday: () => require('./memory-form.cjs').birthday({ withDemo, shots: SHOTS }), cardpeople: () => require('./memory-form.cjs').card({ withDemo, shots: SHOTS }), formfaults: () => require('./memory-form.cjs').faults({ withDemo, shots: SHOTS }), formagain: () => require('./memory-form.cjs').again({ withDemo, shots: SHOTS }), dates: datesCheck, degree: degreeCheck, lanenames: laneNamesCheck, layermove: layerMoveCheck, card: cardCheck, drag: dragFlow, undokeys: undoKeys, unsaved: unsavedFlow, keyboard: keyboardFlow, view: viewCheck, focus: focusFlow, settings: settingsFlow, search: searchFlow, startover: startOverFlow, backup: backupCheck,
+    // A 5 GB, 70,000-file backup (ZIP64): saved both ways, restored byte for byte, old backups still restore.
+    // Nearly all zeros in a compressed folder: about 2 GB of SSD writes per run, not 23.
     bigbackup: () => require('./big-backup.cjs').check(),
+    // Getting around: Add memory, Explore, the bar in every area, People and the map as windows, On this day on an empty day.
+    ...Object.fromEntries(Object.entries({ addsplit: 'addSplit', explore: 'explore', areas: 'areas', barwords: 'barWords', peoplewin: 'peopleWin', mapwin: 'mapWin', otdalways: 'otdAlways', aroundfaults: 'aroundFaults', mapfresh: 'mapFresh' }).map(([k, f]) => [k, () => require('./getting-around.cjs')[f]({ withDemo, shots: SHOTS })])),
+    // What can I do?: the features, their buttons and the way back, the keys, small windows, and that it opens only when asked.
+    ...Object.fromEntries(['stay', 'stayfaults', 'words', 'groups', 'hidden', 'both', 'chapter', 'many', 'late', 'faults'].map((f) => [`search${f}`, () => require('./search.cjs')[f]({ withDemo, shots: SHOTS })])),
+    // Photos and people: the photos on the timeline.
+    ...Object.fromEntries(Object.entries({ photosrow: 'row', libbar: 'bar', libside: 'side', libpeople: 'folk', viewmem: 'viewer', daymem: 'day', samename: 'same', personwhen: 'since', dayfaults: 'dayFaults', stackfaults: 'stackFaults', peoplefaults: 'peopleFaults', datefaults: 'dateFaults', datetick: 'tick' }).map(([k, f]) => [k, () => require('./photos-people.cjs')[f]({ withDemo, shots: SHOTS })])),
+    // The timeline, its layers and the map.
+    ...Object.fromEntries(Object.entries({ tlnames: 'names', tlkeys: 'keys', layerwin: 'win', layermenu: 'menus', chaptint: 'tint', tlday: 'day', tledges: 'edges', maptowns: 'towns', mappins: 'pins', mapplaces: 'places', mapempty: 'empty', townfaults: 'townFaults', mapfaults: 'mapFaults', listfaults: 'listFaults', mapdays: 'dayFaults', linefaults: 'lineFaults', seenfaults: 'seenFaults', mapagain: 'mapAgain', maplast: 'mapLast', lineagain: 'lineAgain' }).map(([k, f]) => [k, () => require('./timeline-map.cjs')[f]({ withDemo, shots: SHOTS })])),
+    // Lists, words and numbers.
+    // Looking back: a year, month or day of your life, a chapter's page, photo days as a memory, On this day looking around.
+    example: () => require('./first-steps.cjs').example({ shots: SHOTS }),
+    questions: () => require('./first-steps.cjs').questions({ withDemo, shots: SHOTS }),
+    keepsake: () => require('./first-steps.cjs').keepsake({ shots: SHOTS }),
+    ...Object.fromEntries(Object.entries({ lifepage: 'life', lifehard: 'hard', chapterpage: 'chapter', otdaround: 'around', tripmem: 'trip', lookfaults: 'faults' }).map(([k, f]) => [k, () => require('./looking-back.cjs')[f]({ withDemo, shots: SHOTS })])),
+    playwords: () => require('./lists-words.cjs').play({ withDemo, shots: SHOTS }),
+    listsmall: () => require('./lists-words.cjs').list({ withDemo, shots: SHOTS }),
+    byhand: () => require('./lists-words.cjs').byhand({ withDemo, shots: SHOTS }),
+    lookupset: () => require('./lists-words.cjs').lookupset({ withDemo, shots: SHOTS }),
+    numbers: () => require('./lists-words.cjs').numbers({ withDemo, shots: SHOTS }),
+    helptabs: () => require('./lists-words.cjs').helptabs({ withDemo, shots: SHOTS }),
+    ...Object.fromEntries(['handfaults', 'numfaults', 'listlate'].map((f) => [f, () => require('./lists-words.cjs')[f]({ withDemo, shots: SHOTS })])),
+    whatcan: () => require('./whatcan.cjs').check({ withDemo, shots: SHOTS }),
+    // The same in the desktop app: from Welcome through the tour to it, its import button, and the next start.
+    whatcanapp: () => require('./whatcan.cjs').app({ appPath: BUILT ? path.join(ROOT, 'release', 'win-unpacked', 'resources', 'app.asar') : ROOT, shots: SHOTS }),
     // The Facebook import: reader, video serving and the engine. Each module also runs alone.
     reader: () => require('./import-reader.cjs').check(), media: () => require('./server-media.cjs').check(), import: () => require('./import-flow.cjs').check(),
     // The day sheet for imported days, and the platform logos (Twitter → X on 24 July 2023).
@@ -3912,18 +4238,80 @@ async function mapCheck() {
     instagram: () => require('./import-instagram.cjs').check(),
     // The X (Twitter) import: its reader, its layer, the screen in its X mode and the day sheet.
     x: () => require('./import-x.cjs').check(),
+    tumblr: () => require('./import-tumblr.cjs').check(),
+    // A save Windows refuses, a disk that fills up during a restore, photos cut short on disk.
+    faults: () => require('./faults.cjs').check(),
+    lostapp: () => require('./faults.cjs').lostApp({ appPath: BUILT ? path.join(ROOT, 'release', 'win-unpacked', 'resources', 'app.asar') : ROOT, shots: SHOTS }),
+    lost: () => require('./faults.cjs').lost(), // no timeline file, or a damaged one: never a first start, never over a daily copy
+    carried: () => require('./faults.cjs').carried(), // a save that lacks its library changes, or goes over another program's, isn't saved
+    salvage: () => require('./faults.cjs').salvage(), // a backup or a restore that lacks something says so
+    leftovers: () => require('./faults.cjs').leftovers(),
+    // The memories folder moved, replaced and brought over from LifeLine, also when it fails halfway; who may ask the
+    // desktop app's server; a late Undo history; what --backup-to says isn't in the file.
+    foldermove: () => require('./folders.cjs').moving(),
+    folderkill: () => require('./folders.cjs').killed(),
+    foldermeddled: () => require('./folders.cjs').meddled(),
+    folderbusy: () => require('./folders.cjs').busy(),
+    folderlost: () => require('./folders.cjs').lost(),
+    folderdialog: () => require('./folders.cjs').dialog(),
+    lifelinestart: () => require('./folders.cjs').lifelineStart(),
+    folderlinks: () => require('./folders.cjs').links(),
+    folderother: () => require('./folders.cjs').others(),
+    foldermany: () => require('./folders.cjs').many(),
+    lifelinesafe: () => require('./folders.cjs').lifeline(),
+    appsecret: () => require('./folders.cjs').secret(),
+    latehistory: () => require('./folders.cjs').lateHistory(),
+    backupcodes: () => require('./folders.cjs').backupCodes(),
     desktop, health: healthCheck,
     // Coming from LifeLine: its folder found, copied under AllMyLife's names, and the first start's dialogs.
     lifeline: lifelineCheck, dblclick: dblclickFlow, photoimport: photoImportFlow,
     // A timeline near the limit: what saving it costs the server, and the start-up clean-up with many leftover photos.
     bigsave: bigSaveCheck,
+    // The photo library's foundations (docs/plans/photo-library-foundations.md, tests 1 to 9, and emptying Recently deleted).
+    libundo: () => require('./library-db.cjs').undoBoth(),
+    libcrash: () => require('./library-db.cjs').crashSteps(),
+    libwindows: () => require('./library-db.cjs').twoWindows(),
+    libbeacon: () => require('./library-db.cjs').beacon(),
+    libimport: () => require('./library-db.cjs').importRefuses(),
+    libconvert: () => require('./library-db.cjs').convert(),
+    libforeign: () => require('./library-db.cjs').missingForeign(),
+    librestore: () => require('./library-db.cjs').restoreRoundTrip(),
+    libstall: () => require('./library-db.cjs').stalls(),
+    libempty: () => require('./library-db.cjs').emptyRule(),
+    libyear: () => require('./library-db.cjs').yearOnly(),
+    // Going back to this version after a newer one changed the library.
+    libnewer: () => require('./library-newer.cjs').check({ shots: SHOTS }),
+    // Importing photos and videos (tests/library-import.cjs, design test 10).
+    impfolder: () => require('./library-import.cjs').folderRules(),
+    impflow: () => require('./library-import.cjs').flow(),
+    implist: () => require('./library-import.cjs').sourceList().then(() => require('./library-import.cjs').listEngine()),
+    impcrash: () => require('./library-import.cjs').crashes(),
+    imppause: () => require('./library-import.cjs').pauses(),
+    impbackup: () => require('./library-import.cjs').backups(),
+    impremove: () => require('./library-import.cjs').removing(),
+    impempty: () => require('./library-import.cjs').emptied({ shots: SHOTS }),
+    impaudit: () => require('./library-import.cjs').audited(),
+    impguard: () => require('./library-import.cjs').guards(),
+    implooks: () => require('./library-import.cjs').desktopLooks(),
+    // …and its drawer: end to end, what can go wrong on the way, and in the desktop app (--built: the packed one).
+    drawer: () => require('./import-drawer.cjs').drawer({ shots: SHOTS }),
+    drawerlist: () => require('./import-drawer.cjs').folders({ shots: SHOTS }),
+    drawerstops: () => require('./import-drawer.cjs').stops({ shots: SHOTS }),
+    drawercounts: () => require('./import-drawer.cjs').counts({ shots: SHOTS }),
+    drawerdocs: () => require('./import-drawer.cjs').docs({ shots: SHOTS }),
+    drawerways: () => require('./import-drawer.cjs').ways({ shots: SHOTS }),
+    drawerdocslate: () => require('./import-drawer.cjs').docsLate(),
+    drawerapp: () => require('./import-drawer.cjs').drawerApp({ appPath: BUILT ? path.join(ROOT, 'release', 'win-unpacked', 'resources', 'app.asar') : ROOT, shots: SHOTS }),
     // Songs in memories: the search through the server (limits, stub), the form, Undo, the ISRC lookup, Your library.
     songs: () => require('./songs.cjs').check({ shots: SHOTS }),
     // Movies, series and games: the keys, the search through the server (stub), the form, Undo, the card, Your library.
     titles: () => require('./titles.cjs').check({ shots: SHOTS }),
     items: () => require('./items.cjs').check({ shots: SHOTS }),
+    // The statuses of games and series: the form, the marks, the card, the library's rows.
+    progress: () => require('./progress.cjs').check({ shots: SHOTS }),
     // Your library: ticking rows and deleting them together.
     library: () => require('./library.cjs').check({ shots: SHOTS }),
+    libdates: () => require('./library-dates.cjs').check({ shots: SHOTS }),
     // A list of titles from a text file: reading it, matching (stub), the wall, the questions, adding, carrying on.
     list: () => require('./list-import.cjs').check({ shots: SHOTS }),
     // On this day: what matches a day, the panel, its keys and ways in, and that it never saves.
@@ -3938,12 +4326,177 @@ async function mapCheck() {
     map: mapCheck,
     // What the audit of 20 Dec 2026 found, fixed in 2.13.0.
     audit: () => require('./audit.cjs').check({ withDemo }),
+    // …and of 27 December: dates that can't be right, drags, the import's timeline, damaged photo days, the map, speed.
+    auditforms: () => require('./audit.cjs').forms({ withDemo }),
+    auditdrag: () => require('./audit.cjs').dragging({ withDemo }),
+    auditimport: () => require('./audit.cjs').importing(),
+    auditload: () => require('./audit.cjs').loading({ withDemo }),
+    auditmap: () => require('./audit.cjs').mapped({ withDemo }),
+    auditspeed: () => require('./audit.cjs').speed({ withDemo }),
     // What the design audit of 20 Dec 2026 found, fixed in 2.13.1.
     design: () => require('./design.cjs').check({ withDemo, shots: SHOTS }),
-    // Your photos: the panel, its filters, the outline and month line, the viewer, picking and what picked photos can do.
-    photos: () => require('./photos.cjs').check({ withDemo, PHOTO_DROP, waitSavedFile, shots: SHOTS }) };
+    // Your photos: the window, its views, finding, the viewer, picking and what picks do in memories.
+    photos: () => require('./photos.cjs').check({ withDemo, PHOTO_DROP, waitSavedFile, shots: SHOTS }),
+    // …every change to the library with Undo and Redo; the days of the Photos layer; Check library and emptying; 20,000 pictures.
+    photobulk: () => require('./photos.cjs').bulk({ withDemo }),
+    photodays: () => require('./photos.cjs').days({ withDemo }),
+    photoempty: () => require('./photos.cjs').emptying({ withDemo, shots: SHOTS }),
+    memadd: () => require('./memories-library.cjs').adding({ withDemo, shots: SHOTS }),
+    // Upload or choose from the Personal Media Library, wherever a photo can be added.
+    photosource: () => require('./photo-source.cjs').check({ withDemo, shots: SHOTS }),
+    memimport: () => require('./memories-library.cjs').whileImporting({ withDemo }),
+    memdelete: () => require('./memories-library.cjs').deleting({ withDemo, shots: SHOTS }),
+    memstartover: () => require('./memories-library.cjs').startingOver({ withDemo, shots: SHOTS }),
+    memalbums: () => require('./memories-library.cjs').platformAlbums({ withDemo, shots: SHOTS }),
+    memunused: () => require('./memories-library.cjs').unused({ withDemo, shots: SHOTS }),
+    memrestore: () => require('./memories-library.cjs').whileRestoring(),
+    // Looking after the library (tests/library-keep.cjs): the folder moved, its mirror backup, the full check, two backups restored at once.
+    restoreroom: () => require('./library-restore.cjs').check('restoreroom'),
+    restorestops: () => require('./library-restore.cjs').check('restorestops'),
+    restorewindow: () => require('./library-restore.cjs').check('restorewindow'),
+    restorefaults: () => require('./library-restore.cjs').check('restorefaults'),
+    restoremends: () => require('./restore-mends.cjs').check(),
+    restoreapp: () => require('./library-restore.cjs').app({ appPath: BUILT ? path.join(ROOT, 'release', 'win-unpacked', 'resources', 'app.asar') : ROOT, shots: SHOTS }),
+    // What the page keeps of documents, when a backup takes the library's place: here, from another window, answers late or failed.
+    docrestore: () => require('./documents-window.cjs').restored(),
+    restoretwo: () => require('./library-keep.cjs').restoreTwo(),
+    // Backing up by itself (electron/autobackup.cjs, public/autobackup.js).
+    // Text size, the timeline's rows, and what AllMyLife opens with (tests/look.cjs).
+    textsize: () => require('./look.cjs').textSize({ shots: SHOTS }),
+    look: () => require('./look.cjs').look({ shots: SHOTS }),
+    autokeep: () => require('./autobackup.cjs').autoKeep(),
+    autobackup: () => require('./autobackup.cjs').autoBackup({ shots: SHOTS }),
+    autokill: () => require('./autobackup.cjs').autoKill(),
+    autofirst: () => require('./autobackup.cjs').autoFirst({ shots: SHOTS }),
+    pvmove: () => require('./library-keep.cjs').move(),
+    pvkill: () => require('./library-keep.cjs').kills(),
+    pvmirror: () => require('./library-keep.cjs').mirror(),
+    pvbring: () => require('./library-keep.cjs').bring(),
+    pvcheck: () => require('./library-keep.cjs').check(),
+    pvprogress: () => require('./library-keep.cjs').large({ withDemo, shots: SHOTS }),
+    pvsettings: () => require('./library-keep.cjs').settings({ shots: SHOTS }),
+    pvtruth: () => require('./library-keep.cjs').truth({ shots: SHOTS }),
+    pvways: () => require('./library-keep.cjs').wayIn({ shots: SHOTS }),
+    pvsmall: () => require('./library-keep.cjs').small({ withDemo, shots: SHOTS }),
+    restorepages: () => require('./library-keep.cjs').restorePages({ shots: SHOTS }),
+    memshows: () => require('./memories-library.cjs').unshowable({ withDemo, shots: SHOTS }),
+    photoimported: () => require('./photos.cjs').imported({ withDemo, shots: SHOTS }),
+    photodates: () => require('./photos.cjs').dates({ withDemo, shots: SHOTS }),
+    photofixes: () => require('./photos.cjs').fixes({ withDemo, shots: SHOTS }),
+    photospeed: () => require('./photos.cjs').speed({ withDemo }),
+    photocopies: () => require('./photos.cjs').copies(),
+    // Documents: what a file really is and the first look inside it (lib/docs.cjs).
+    docsreader: () => require('./docs-reader.cjs').docsReader(),
+    // …and how they are kept (tests/documents-keep.cjs).
+    docpages: () => require('./doc-pages.cjs').check({ shots: SHOTS }),
+    // Word and PowerPoint, close to how they look: the reader, its process, the pages, the charts (tests/office-pages.cjs).
+    officeread: () => require('./office-pages.cjs').read({ shots: SHOTS }),
+    officesafe: () => require('./office-pages.cjs').safe({ shots: SHOTS }),
+    officedamaged: () => require('./office-pages.cjs').damaged({ shots: SHOTS }),
+    officebombs: () => require('./office-pages.cjs').bombs({ shots: SHOTS }),
+    officestops: () => require('./office-pages.cjs').stops({ shots: SHOTS }),
+    officepages: () => require('./office-pages.cjs').pages({ shots: SHOTS }),
+    officelong: () => require('./office-pages.cjs').long({ shots: SHOTS }),
+    officecharts: () => require('./office-pages.cjs').charts({ shots: SHOTS }),
+    officekept: () => require('./office-pages.cjs').kept({ shots: SHOTS }),
+    officearea: () => require('./office-pages.cjs').area({ shots: SHOTS }),
+    officeold: () => require('./office-old.cjs').read(),
+    officeoldbad: () => require('./office-old.cjs').bad(),
+    officeoldshow: () => require('./office-old.cjs').show({ shots: SHOTS }),
+    docschema: () => require('./documents-keep.cjs').schema(),
+    docrules: () => require('./documents-keep.cjs').rules(),
+    // People, and a place, on photos and documents (tests/people-tags.cjs).
+    tagkeep: () => require('./people-tags.cjs').kept(),
+    tagundo: () => require('./people-tags.cjs').undone(),
+    tagpanel: () => require('./people-tags.cjs').panel({ withDemo, shots: SHOTS }),
+    tagdocs: () => require('./people-tags.cjs').documents({ shots: SHOTS }),
+    docimport: () => require('./documents-keep.cjs').imported(),
+    docadd: () => require('./documents-keep.cjs').added(),
+    docshrink: () => require('./documents-keep.cjs').shrink(),
+    doctwin: () => require('./documents-keep.cjs').twins(),
+    docedit: () => require('./documents-keep.cjs').edited(),
+    docmirror: () => require('./documents-keep.cjs').mirrored(),
+    docdamage: () => require('./documents-keep.cjs').damaged(),
+    docempty: () => require('./documents-keep.cjs').emptied(),
+    // …and how they come in with an import (tests/documents-import.cjs).
+    dilist: () => require('./documents-import.cjs').list(),
+    disame: () => require('./documents-import.cjs').same(),
+    diold: () => require('./documents-import.cjs').olds(),
+    dicrash: () => require('./documents-import.cjs').crashes(),
+    distops: () => require('./documents-import.cjs').stops(),
+    dilooks: () => require('./documents-import.cjs').looks(),
+    dilate: () => require('./documents-import.cjs').lateLook(),
+    diroutes: () => require('./documents-import.cjs').routes(),
+    difaults: () => require('./documents-import.cjs').faults(),
+    dislow: () => require('./documents-import.cjs').slow(),
+    diapp: () => require('./documents-import.cjs').desktopApp({ appPath: BUILT ? path.join(ROOT, 'release', 'win-unpacked', 'resources', 'app.asar') : ROOT, shots: SHOTS }),
+    // …and what the page does with them (tests/documents-page.cjs).
+    docdata: () => require('./documents-page.cjs').data(),
+    docmove: () => require('./documents-page.cjs').move(),
+    docfolder: () => require('./documents-page.cjs').folders(),
+    docdelete: () => require('./documents-page.cjs').deleting(),
+    docstart: () => require('./documents-page.cjs').starting(),
+    docattach: () => require('./documents-page.cjs').attaching(),
+    docrace: () => require('./documents-page.cjs').racing(),
+    docsides: () => require('./documents-page.cjs').sides(),
+    docfocus: () => require('./documents-page.cjs').looking(),
+    docaround: () => require('./documents-page.cjs').around(),
+    // …on memories and in what the timeline says about them (tests/documents-memories.cjs)…
+    docform: () => require('./documents-memories.cjs').TESTS.form(),
+    docformlate: () => require('./documents-memories.cjs').TESTS.late(),
+    docfaults: () => require('./documents-memories.cjs').TESTS.faults(),
+    doccross: () => require('./documents-memories.cjs').TESTS.crossings(),
+    docsheet: () => require('./documents-memories.cjs').TESTS.cards(),
+    docsearch: () => require('./documents-memories.cjs').TESTS.search(),
+    docwords: () => require('./documents-memories.cjs').TESTS.words(),
+    docnocopy: () => require('./documents-memories.cjs').TESTS.noCopy(),
+    docmemapp: () => require('./documents-memories.cjs').TESTS.inTheApp({ shots: SHOTS }),
+    // …and the Documents side of the library's window (tests/documents-window.cjs).
+    docwindow: () => require('./documents-window.cjs').windowed(),
+    doclist: () => require('./documents-window.cjs').listed(),
+    docspeed: () => require('./documents-window.cjs').speed(),
+    docpagearea: () => require('./documents-window.cjs').pageArea(),
+    docdetails: () => require('./documents-window.cjs').detailed(),
+    docbar: () => require('./documents-window.cjs').bar({ shots: SHOTS }),
+    docnotes: () => require('./documents-window.cjs').words(),
+    doclate: () => require('./documents-window.cjs').late(),
+    docapp: () => require('./documents-window.cjs').desktopApp({ appPath: BUILT ? path.join(ROOT, 'release', 'win-unpacked', 'resources', 'app.asar') : ROOT, shots: SHOTS }),
+    // Find duplicates (public/dupes.js, dupes-worker.js, lookalike.js).
+    dupmatch: () => require('./duplicates.cjs').matching({ withDemo }),
+    dupmerge: () => require('./duplicates.cjs').merging({ withDemo }),
+    duprules: () => require('./duplicates.cjs').rules({ withDemo }),
+    dupjoin: () => require('./duplicates.cjs').joining({ withDemo }),
+    dupsure: () => require('./duplicates.cjs').surer({ withDemo, shots: SHOTS }),
+    dupagreed: () => require('./duplicates.cjs').agreed({ withDemo }),
+    dupcheck: () => require('./duplicates.cjs').checking({ withDemo }),
+    dupfaults: () => require('./duplicates.cjs').faults({ withDemo }),
+    dupview: () => require('./duplicates.cjs').viewing({ withDemo, shots: SHOTS }),
+    dupspeed: () => require('./duplicates.cjs').speed({ withDemo }),
+    dupfilms: () => require('./duplicates.cjs').filming({ withDemo, shots: SHOTS }),
+    dupapp: () => require('./duplicates.cjs').desktopApp({ appPath: BUILT ? path.join(ROOT, 'release', 'win-unpacked', 'resources', 'app.asar') : ROOT, shots: SHOTS }),
+    // The photo optimizer (lib/optimizer.cjs, vendor/avif).
+    optimizer: () => require('./optimizer.cjs').check(),
+    optimport: () => require('./optimize.cjs').importing(),
+    optdrawer: () => require('./optimize.cjs').drawer({ shots: SHOTS }),
+    optcrash: () => require('./optimize.cjs').crashes(),
+    optlibrary: () => require('./optimize-library.cjs').library(),
+    optscans: () => require('./optimize-library.cjs').scans(),
+    optkill: () => require('./optimize-library.cjs').kills(),
+    optbacked: () => require('./optimize-library.cjs').backed({ shots: SHOTS }),
+    optlast: () => require('./optimize-library.cjs').lastLooks(),
+    optrestore: () => require('./optimize-library.cjs').restores(),
+    optolder: () => require('./optimize-library.cjs').older(),
+    opttrim: () => require('./optimize-library.cjs').trims({ shots: SHOTS }),
+    optsettings: () => require('./optimize-library.cjs').settings({ shots: SHOTS }),
+    // The photo library's foundations: the metadata reader, the date rules, the scan (a made-up archive), and "Add photos" under the new rules.
+    meta: () => require('./meta.cjs').check({ withDemo }) };
+  const unknown = only ? only.split(',').filter((n) => !Object.hasOwn(checks, n)) : [];
+  if (unknown.length) {
+    console.error(`  No check is called ${unknown.join(', ')}. The names are at the top of tests/run.cjs.`);
+    process.exit(1);
+  }
   for (const [name, fn] of Object.entries(checks)) {
-    if (only && only !== name) continue;
+    if (only && !only.split(',').includes(name)) continue;
     const t = Date.now();
     // A check that stops answering (a page waiting on a question no one can answer, say) fails after
     // 8 minutes instead of holding up the whole run.

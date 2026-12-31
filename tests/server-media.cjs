@@ -154,8 +154,18 @@ async function uploads(a, photos) {
   expect(sha(fs.readFileSync(path.join(photos, 'abc123.mp4'))) === sha(small), 'the stored MP4 differs from the one sent');
   r = await put('web001.webm', fakeWebm(2000), 'video/webm');
   expect(r.status === 200, `a WebM upload answered ${r.status}`);
-  // The same name again replaces the file (names are content hashes).
+  // The same video again is fine; another one under its name is refused, and the first stays.
   expect((await put('abc123.mp4', small)).status === 200, 'uploading the same video twice was refused');
+  for (const other of [fakeMp4(3000), fakeMp4(2000)]) expect((await put('abc123.mp4', other)).status === 409, 'another video under a name in use was not refused with 409');
+  expect(sha(fs.readFileSync(path.join(photos, 'abc123.mp4'))) === sha(small), 'another video took the place of the one stored under its name');
+  // Several at the same moment (two windows importing): one gets the name, and what is stored is that one.
+  for (let i = 0; i < 5; i++) {
+    const both = [fakeMp4(400000), fakeMp4(400000)];
+    const got = await Promise.all([both[0], both[1], both[0], both[1]].map((x) => put('two001.mp4', x)));
+    const won = both.findIndex((x) => sha(x) === sha(fs.readFileSync(path.join(photos, 'two001.mp4'))));
+    expect(won >= 0 && got.every((x, k) => x.status === (k % 2 === won ? 200 : 409)), `two videos sent at once under one name answered ${got.map((x) => x.status).join()}, and the stored one is ${won}`);
+    fs.rmSync(path.join(photos, 'two001.mp4'));
+  }
 
   // Each refusal, in the order the server checks them.
   expect((await put('abc123.mp4', small, 'video/mp4', { Host: 'evil.example' })).status === 403, 'a foreign host could upload a video');
@@ -353,7 +363,7 @@ async function backup(a) {
   expect(r.status === 200 && r.headers['content-type'] === 'application/zip', `the backup answered ${r.status}`);
   const zip = readZip(r.buf);
   const names = [...zip.keys()].join(', ');
-  expect(names === 'allmylife.json, README.txt, photos/keep01.jpg, photos/keep01.thumb.jpg, photos/used01.mp4, photos/used01.thumb.jpg', `the backup holds: ${names}`);
+  expect(names === 'allmylife.json, README.txt, library.db, photos/keep01.jpg, photos/keep01.thumb.jpg, photos/used01.mp4, photos/used01.thumb.jpg', `the backup holds: ${names}`);
   const v = zip.get('photos/used01.mp4');
   expect(v.method === 0 && v.data.equals(used), 'the 9 MB video in the backup is compressed or changed');
   expect(zip.get('README.txt').data.toString('utf8').includes('photos and videos'), 'the README does not mention videos');

@@ -228,7 +228,7 @@ async function part1(browser) {
     const linked = await b.ev(`__allmylifeImport.run(__t.src, { records: { ...__t.records, posts: __t.records.posts.map((p, i) => ({ ...p, url: i === 0 ? 'https://www.facebook.com/dyi/l/?l=t1&s=518' : i === 1 ? 'javascript:alert(1)' : '' })) }, videos: false, categories: 'all' })`);
     const urls = await b.ev(`__allmylifeUndo.data().events.flatMap((e) => (e.posts || []).map((p) => p.url || ''))`);
     expect(linked.ok && linked.posts.added === 0 && urls.filter(Boolean).join() === 'https://www.facebook.com/dyi/l/?l=t1&s=518' && (await b.ev('__allmylifeUndo.steps().past')) === steps1 + 1, `a later run did not add the post's link once: ${JSON.stringify({ urls, posts: linked.posts })}`);
-    await b.ev('__allmylifeUndo.undo(); 1');
+    await b.ev('Promise.resolve(__allmylifeUndo.undo()).then(() => 1)');
     expect(!(await b.ev(`__allmylifeUndo.data().events.some((e) => (e.posts || []).some((p) => p.url))`)), 'Undo did not take the link away again');
 
     // A post you deleted in the day sheet, or a picture you took off a post, isn't brought back by a
@@ -250,18 +250,18 @@ async function part1(browser) {
     expect(after.m2 === 1 && after.m10.join() === '1,1,true' && after.media === 2 && (await b.ev('__allmylifeUndo.steps().past')) === steps2, `a deleted post or removed picture came back: ${JSON.stringify(after)}`);
     const pure2 = await b.ev(`LLImport.plan(LLImport.filter(__t.records, { videos: false, categories: 'all' }), LLImport.index(__allmylifeUndo.data().events, { posts: [], media: ['fbm-1000000003'] }))`);
     expect(pure2.removed === 0 && pure2.mediaAlready === 2 && pure2.mediaRemoved === 0, `a picture still on the photos layer should count as already in, not removed: ${JSON.stringify({ removed: pure2.removed, mediaAlready: pure2.mediaAlready, mediaRemoved: pure2.mediaRemoved })}`);
-    await b.ev('__allmylifeUndo.undo(); 1');
+    await b.ev('Promise.resolve(__allmylifeUndo.undo()).then(() => 1)');
     expect(!(await b.ev('__allmylifeUndo.data().removedImports')), 'Undo did not forget the deleted post');
 
     // Undo removes everything; Redo brings it back.
-    await b.ev('__allmylifeUndo.undo(); 1');
+    await b.ev('Promise.resolve(__allmylifeUndo.undo()).then(() => 1)');
     expect((await imported(b)) === 0 && !(await b.ev(`__allmylifeUndo.data().layers.some((l) => /^Facebook/.test(l.name))`)), 'Undo left part of the import');
-    await b.ev('__allmylifeUndo.redo(); 1');
+    await b.ev('Promise.resolve(__allmylifeUndo.redo()).then(() => 1)');
     expect((await imported(b)) === 3, 'Redo did not bring the import back');
 
     // Reopening keeps the posts and the source, and the file says version 3.
     await b.ev('__allmylifeUndo.save()');
-    const saved = JSON.parse(fs.readFileSync(path.join(dir, 'allmylife.json'), 'utf8'));
+    const saved = require('./pics-view.cjs').oldShape(JSON.parse(fs.readFileSync(path.join(dir, 'allmylife.json'), 'utf8')), dir);
     expect(saved.version === 3 && saved.events.filter((e) => e.source).length === 3, 'the saved file lacks the import or version 3');
     expect(!('posts' in saved.events.find((e) => e.id === 'e1')) && !('source' in saved.events.find((e) => e.id === 'e1')) && !('videos' in saved.events.find((e) => e.id === 'e1')), 'an ordinary memory gained empty import fields');
     await b.reload();
@@ -362,7 +362,7 @@ async function failures(browser) {
     expect(again.ok && again.extended.days === 0 && again.plan.memories === 0 && (await b.ev('__allmylifeUndo.steps().past')) === steps, `a second run of the twin pictures changed something: ${JSON.stringify({ plan: again.plan, extended: again.extended })}`);
     // The keys survive reopening the file.
     await b.ev('__allmylifeUndo.save()');
-    const saved = JSON.parse(fs.readFileSync(path.join(dir, 'allmylife.json'), 'utf8'));
+    const saved = require('./pics-view.cjs').oldShape(JSON.parse(fs.readFileSync(path.join(dir, 'allmylife.json'), 'utf8')), dir);
     expect(saved.events.some((e) => e.photos && e.photos.some((p) => (p.keys || []).join() === 'fbm-2000000002')), 'the second number of a picture was not saved');
 
     // A second run while one is going is 'busy', and cancel still stops the first.
@@ -386,10 +386,16 @@ async function failures(browser) {
       const data = { layers: [], events: [] };
       let k = 0;
       const made = LLImport.build(data, { posts: [], media: vids, byKey: new Map(vids.map((v) => [v.key, v])) }, stored, { categories: 'all' }, { uid: () => 'id' + ++k, now: () => '2026-01-01T00:00:00.000Z' });
-      return { est, videos: data.events[0].videos.length, dayFull: made.dayFull, max: LLImport.MAX_DAY_VIDEOS };
+      // What is counted as added is what was put on a memory: not what a full day left out.
+      const posts = Array.from({ length: LLImport.MAX_DAY_POSTS + 3 }, (_, i) => ({ key: 'fbp-many-' + i, time: '2019-02-03T10:00:00', day: '2019-02-03', cat: 'photos', title: '', text: '', links: [], media: ['fbm-' + (4000000000 + i)] }));
+      const pics = posts.map((p) => ({ key: p.media[0], type: 'photo', path: 'p', size: 1, time: p.time, day: p.day, postKey: p.key }));
+      const had = new Map(pics.map((m, i) => [m.key, { kind: 'photo', rec: { id: 'p' + i, file: 'f' + i + '.jpg', thumb: '', w: 1, h: 1 } }]));
+      const full = LLImport.build({ layers: [], events: [] }, { posts, media: [], byKey: new Map(pics.map((m) => [m.key, m])) }, had, {}, { uid: () => 'id' + ++k, now: () => '2026-01-01T00:00:00.000Z' });
+      return { est, videos: data.events[0].videos.length, dayFull: made.dayFull, max: LLImport.MAX_DAY_VIDEOS, put: [made.made.videos, made.made.photos, full.made.photos, full.dayFull, LLImport.MAX_DAY_POSTS] };
     })()`);
     expect(pure.est >= 4000, `the size estimate of 1,000 Arabic letters is ${pure.est} bytes (they take 4,000 in the file)`);
     expect(pure.videos === pure.max && pure.dayFull === 5, `a day with too many videos: ${JSON.stringify(pure)}`);
+    expect(pure.put[0] === pure.max && pure.put[1] === 0 && pure.put[2] === pure.put[4] && pure.put[3] === 3, `the pictures and videos counted as added: ${JSON.stringify(pure.put)}`);
 
     // A newer download writes the same posts differently (a headline where there was none, a word
     // edited, a link post's picture added): the posts are matched as already in, not added again.
@@ -446,6 +452,74 @@ async function failures(browser) {
       return [await status(LLImport.putVideo('NOT-A-NAME.mp4', big)), await status(LLImport.putVideo('fb0123456789abcdef0123.mp4', big))];
     })()`);
     expect(refused[0] === 400 && refused[1] === 415, `refused video uploads answered ${refused.join(' and ')} (expected 400 and 415)`);
+
+    // Two videos of one size with the same first and last megabyte (a damaged copy and its good original) are two
+    // files: the second isn't taken for the first, and each is found again as itself. The damaged one comes first.
+    const clip = fs.readFileSync(path.join(__dirname, 'fixtures', 'plays.mp4')).toString('base64');
+    const twoVideos = await b.ev(`(async () => {
+      const MB = 1024 * 1024;
+      const base = Uint8Array.from(atob('${clip}'), (c) => c.charCodeAt(0));
+      // The clip and an empty ("free") box, 6 MB in all; the damaged one differs by a byte at 4.5 MB.
+      const make = (damaged) => { const box = new Uint8Array(6 * MB - base.length); new DataView(box.buffer).setUint32(0, box.length); box.set([0x66, 0x72, 0x65, 0x65], 4); if (damaged) box[4.5 * MB - base.length] = 1; return new Blob([base, box], { type: 'video/mp4' }); };
+      const bad = make(true);
+      const good = make(false);
+      const src = LLImport.memorySource('v', { 'v/bad.mp4': bad, 'v/good.mp4': good });
+      const media = (n, path) => ({ key: 'fbm-500000000' + n, type: 'video', path, size: 6 * MB, time: '2019-08-0' + n + 'T10:00:00', day: '2019-08-0' + n, taken: null, album: { key: '', name: '', kind: 'none' }, caption: '', story: false });
+      const records = (...m) => ({ ok: true, problem: '', format: 'html', albums: [], posts: [], media: m, report: { pages: [], zone: '', merged: 0, missingFiles: 0, notInBackup: 0, undated: 0, warnings: [] } });
+      const run = (...m) => __allmylifeImport.run(src, { records: records(...m), categories: 'all' });
+      const first = await run(media(1, 'v/bad.mp4'));
+      const second = await run(media(1, 'v/bad.mp4'), media(2, 'v/good.mp4'));
+      const third = await run(media(1, 'v/bad.mp4'), media(2, 'v/good.mp4'));
+      const files = __allmylifeUndo.data().events.filter((e) => e.source && /^2019-08/.test(e.source.day)).sort((x, y) => x.source.day.localeCompare(y.source.day)).map((e) => (e.videos || []).map((v) => v.file).join());
+      const rows = Array.from(await Promise.all(files.map(async (f) => new Uint8Array(await (await fetch('photos/' + f, { cache: 'no-store' })).arrayBuffer())[4.5 * MB])));
+      // Copied again (nothing on the timeline to skip them): both are reused, and nothing new is stored.
+      const planned = { files: new Map([media(1, 'v/bad.mp4'), media(2, 'v/good.mp4')].map((m) => [m.key, m])) };
+      const host = { head: async (n) => (await fetch('photos/' + n, { method: 'HEAD' })).ok, putPhoto: (n, blob, type) => fetch('api/photos/' + n, { method: 'PUT', headers: { 'Content-Type': type }, body: blob }) };
+      const again = await LLImport.copy(src, planned, {}, host);
+      // A video added by hand is named the same way (app.js asks mediaId), and Cancel stops a comparison.
+      const byHand = [await LLImport.mediaId(bad, 'video'), await LLImport.mediaId(good, 'video')];
+      const ctl = new AbortController();
+      const stop = LLImport.mediaId(good, 'video', { signal: ctl.signal }).then(() => 'not stopped', (e) => (e.aborted ? 'stopped' : e.message));
+      ctl.abort();
+      return { runs: [first.videos.copied, second.videos.copied, second.videos.reused, third.plan.memories, third.videos.copied], files, rows, again: [again.videos.reused, again.videos.copied, [...again.stored.values()].map((s) => s.rec.file)], byHand, stop: await stop };
+    })()`);
+    const [badFile, goodFile] = twoVideos.files;
+    expect(twoVideos.runs.join() === '1,1,0,0,0' && /^fb[0-9a-f]{22}\.mp4$/.test(badFile) && /^fbv[0-9a-f]{22}\.mp4$/.test(goodFile) && twoVideos.rows.join() === '1,0', `two videos that differ only in the middle: ${JSON.stringify(twoVideos)}`);
+    expect(twoVideos.again[0] === 2 && twoVideos.again[1] === 0 && twoVideos.again[2].join() === [badFile, goodFile].join(), `the two videos copied again: ${JSON.stringify(twoVideos.again)}`);
+    expect(twoVideos.byHand.join('.mp4,') + '.mp4' === [badFile, goodFile].join() && twoVideos.stop === 'stopped', `naming a video added by hand, and Cancel: ${JSON.stringify([twoVideos.byHand, twoVideos.stop])}`);
+    // Two imports at the same moment (two windows) that both find the short name free: each keeps its own video, and
+    // copied again both are found. Then the file with the whole-file name is damaged on the disk: the good original is
+    // stored beside it, once, and the damaged one stays.
+    const race = `(async () => {
+      const MB = 1024 * 1024;
+      const base = Uint8Array.from(atob('${clip}'), (c) => c.charCodeAt(0));
+      const make = (mark) => { const box = new Uint8Array(3 * MB - base.length); new DataView(box.buffer).setUint32(0, box.length); box.set([0x66, 0x72, 0x65, 0x65], 4); box[1.5 * MB - base.length] = mark; return new Blob([base, box], { type: 'video/mp4' }); };
+      const src = LLImport.memorySource('v', { 'v/1.mp4': make(1), 'v/2.mp4': make(2) });
+      const head = async (n) => (await fetch('photos/' + n, { method: 'HEAD' })).ok;
+      const host = { head, putPhoto: (n, blob, type) => fetch('api/photos/' + n, { method: 'PUT', headers: { 'Content-Type': type }, body: blob }) };
+      const one = async (n) => { const m = { key: 'v' + n, type: 'video', path: 'v/' + n + '.mp4', size: 3 * MB }; const r = await LLImport.copy(src, { files: new Map([[m.key, m]]) }, {}, host); const { rec } = r.stored.get(m.key); return { n, did: [r.videos.copied, r.videos.reused, r.videos.failed].join(), file: rec.file, still: await head(rec.poster) && rec.poster.split('.')[0] === rec.id, mark: new Uint8Array(await (await fetch('photos/' + rec.file, { cache: 'no-store' })).arrayBuffer())[1.5 * MB] }; };
+      const real = window.fetch;
+      let asked = 0;
+      let go;
+      const both = new Promise((r) => (go = r));
+      if (window.__hold) window.fetch = async (u, o) => { const r = await real(u, o); if (o && o.method === 'HEAD' && /^photos\\/fb[0-9a-f]{22}\\.mp4$/.test(u)) { if (++asked >= 2) go(); await both; } return r; };
+      try { return await Promise.all([one(1), one(2)]); } finally { window.fetch = real; }
+    })()`;
+    await b.ev('window.__hold = true');
+    const atOnce = await b.ev(race);
+    await b.ev('window.__hold = false');
+    const names = atOnce.map((x) => x.file);
+    expect(atOnce.every((x) => x.did === '1,0,0' && x.still && x.mark === x.n) && names.filter((n) => /^fb[0-9a-f]{22}\.mp4$/.test(n)).length === 1 && names.filter((n) => /^fbv[0-9a-f]{22}\.mp4$/.test(n)).length === 1, `two imports at once: ${JSON.stringify(atOnce)}`);
+    const later = await b.ev(race);
+    expect(later.every((x, i) => x.did === '0,1,0' && x.file === names[i]), `the same two copied again: ${JSON.stringify(later)}`);
+    const wholeName = names.find((n) => n.startsWith('fbv'));
+    const onDisk = path.join(dir, 'photos', wholeName);
+    const spoilt = fs.readFileSync(onDisk);
+    spoilt[1.5 * 1024 * 1024 + 9] ^= 0xff;
+    fs.writeFileSync(onDisk, spoilt);
+    const mended = [await b.ev(race), await b.ev(race)];
+    const which = names.indexOf(wholeName);
+    expect(mended.map((r) => r[which]).every((x, i) => x.did === (i ? '0,1,0' : '1,0,0') && x.file === wholeName.replace('.', 'x2.') && x.still) && mended.every((r) => r[1 - which].did === '0,1,0') && fs.readFileSync(onDisk).equals(spoilt), `a good video over a damaged one with its whole-file name: ${JSON.stringify(mended)}`);
     expect(!b.errors.length, `the page reported errors: ${b.errors.join(' | ')}`);
 
     // With AllMyLife's server gone: the copy stops ('server-gone') before any memory is made, and an
@@ -652,7 +726,7 @@ async function photoPosts(browser) {
     expect(st.pics.join('|') === '2020-01-05 lm fbp-old-2|2020-01-06 lm fbp-old-3' && st.p5.length === 1 && st.gone.join() === 'm5,p6', `the start-up move did not put the photo posts on the photos layer: ${JSON.stringify(st)}`);
     expect(/Posts with photos or videos now sit on the photos layers: 2 posts moved/.test(st.toast) && st.steps === 1, `the start-up move should toast and be one Undo step: ${JSON.stringify({ toast: st.toast, steps: st.steps })}`);
     await b.ev('__allmylifeUndo.save()');
-    const saved = JSON.parse(fs.readFileSync(path.join(dir, 'allmylife.json'), 'utf8'));
+    const saved = require('./pics-view.cjs').oldShape(JSON.parse(fs.readFileSync(path.join(dir, 'allmylife.json'), 'utf8')), dir);
     expect(saved.settings.photoPosts === true && saved.events.filter((e) => e.source && e.source.pics === true).length === 2, 'the saved file lacks settings.photoPosts or source.pics');
     // Reopening runs no second move (no toast, no Undo step, the same days).
     await b.reload();
@@ -662,7 +736,7 @@ async function photoPosts(browser) {
 
     // Undoing the move keeps settings.photoPosts: reopening doesn't move the posts again.
     const undoSteps = await b.ev('__allmylifeUndo.steps().past');
-    await b.ev('__allmylifeUndo.undo(); 1');
+    await b.ev('Promise.resolve(__allmylifeUndo.undo()).then(() => 1)');
     const undone = await b.ev(`({ flag: __allmylifeUndo.data().settings.photoPosts, pics: __allmylifeUndo.data().events.filter((e) => e.source && e.source.pics).length })`);
     expect(undoSteps === 1 && undone.flag === true && undone.pics === 0, `undoing the start-up move: ${JSON.stringify({ undoSteps, ...undone })}`);
     await b.ev('__allmylifeUndo.save()');
@@ -738,8 +812,9 @@ async function part2(browser) {
     delete process.env.ALLMYLIFE_IMPORT_DIR;
   }
   const run = (opts) => b.ev(`__allmylifeImport.run(null, ${JSON.stringify(opts)})`);
+  // Undo of a restore waits for the server to swap the library back (2.14), so each Undo is awaited.
   const undoAll = async () => {
-    for (let i = 0; i < 10 && (await imported(b)); i++) await b.ev('__allmylifeUndo.undo(); 1');
+    for (let i = 0; i < 10 && (await imported(b)); i++) await b.ev('Promise.resolve(__allmylifeUndo.undo()).then(() => 1)');
     expect((await imported(b)) === 0, 'Undo did not take the import away');
   };
   try {
@@ -822,14 +897,42 @@ async function part2(browser) {
     const check = await b.ev(`fetch('api/backup.zip?check=1').then((r) => r.json())`);
     expect(check.videos === 2, `the backup check counts ${check.videos} videos, not 2`);
 
-    // Restoring that backup puts deleted videos back.
-    for (const n of stored) fs.rmSync(path.join(dir, 'photos', n));
+    // Restoring that backup puts a deleted video back, and mends a video and a picture cut short on disk.
+    const cutPic = files.find((n) => /^fb[0-9a-f]{22}\.(?:jpg|png)$/.test(n));
+    const whole = new Map([...stored, cutPic].map((n) => [n, fs.readFileSync(path.join(dir, 'photos', n))]));
+    const isWhole = (n) => fs.existsSync(path.join(dir, 'photos', n)) && fs.readFileSync(path.join(dir, 'photos', n)).equals(whole.get(n));
+    fs.rmSync(path.join(dir, 'photos', stored[0]));
+    for (const n of [stored[1], cutPic]) fs.writeFileSync(path.join(dir, 'photos', n), whole.get(n).subarray(0, 20));
+    const seenSize = (mode) => b.ev(`fetch('photos/${cutPic}', { cache: '${mode}' }).then((r) => r.arrayBuffer()).then((a) => a.byteLength)`);
+    expect((await seenSize('reload')) === 20, 'the picture cut short was not loaded'); // the browser now keeps the damaged one
     await b.ev(`(() => { const i = document.querySelector('#importFile'); const t = new DataTransfer(); t.items.add(window.__zip); i.files = t.files; i.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
     await b.waitFor(`document.querySelector('#modal [data-yes]')`, 5000).catch(() => { throw new Error('restoring the backup did not ask to replace the timeline'); });
+    await b.ev(`(document.querySelector('#toast').hidden = true, 1)`);
     await b.click('#modal [data-yes]');
-    await b.waitFor(`document.querySelector('#modal').hidden && !document.querySelector('[data-prog]')`, 15000);
-    for (let i = 0; i < 40 && !stored.every((n) => fs.existsSync(path.join(dir, 'photos', n))); i++) await new Promise((res) => setTimeout(res, 100));
-    expect(stored.every((n) => fs.existsSync(path.join(dir, 'photos', n))), 'restoring the backup did not put the videos back');
+    // (Until it is said: before that it isn't finished, and its message would be taken for the next one's.)
+    await b.waitFor(`!document.querySelector('#toast').hidden && /Backup restored/.test(document.querySelector('#toast').innerText)`, 15000);
+    for (let i = 0; i < 40 && ![...whole.keys()].every(isWhole); i++) await new Promise((res) => setTimeout(res, 100));
+    expect(stored.every(isWhole), 'restoring the backup did not put the videos back whole');
+    expect(isWhole(cutPic), 'restoring the backup did not mend a picture cut short');
+    expect((await seenSize('default')) === whole.get(cutPic).length, 'the page still shows the damaged picture it had kept');
+
+    // A picture damaged inside the backup never replaces what is on disk, even a shorter file.
+    fs.writeFileSync(path.join(dir, 'photos', cutPic), whole.get(cutPic).subarray(0, 20));
+    const restoreBytes = async (buf) => {
+      await b.ev(`(() => { document.querySelector('#toast').hidden = true; const a = Uint8Array.from(atob('${buf.toString('base64')}'), (c) => c.charCodeAt(0)); const i = document.querySelector('#importFile'); const t = new DataTransfer(); t.items.add(new File([a], 'AllMyLife backup.zip', { type: 'application/zip' })); i.files = t.files; i.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
+      await b.waitFor(`document.querySelector('#modal [data-yes]')`, 5000);
+      await b.click('#modal [data-yes]');
+      await b.waitFor(`!document.querySelector('#toast').hidden && /Backup restored/.test(document.querySelector('#toast').innerText)`, 15000);
+      return b.ev(`document.querySelector('#toast').innerText`);
+    };
+    const nowData = Buffer.from(JSON.stringify(await b.ev('__allmylifeUndo.data()')));
+    const goodZip = storedZip([{ name: 'allmylife.json', data: nowData }, { name: `photos/${cutPic}`, data: whole.get(cutPic) }]);
+    const badZip = Buffer.from(goodZip);
+    badZip[badZip.indexOf(whole.get(cutPic)) + 30] ^= 1;
+    const saidBad = await restoreBytes(badZip);
+    const onDisk = () => fs.readFileSync(path.join(dir, 'photos', cutPic)).length;
+    expect(/1 file couldn’t be put back/.test(saidBad) && onDisk() === 20, `a picture damaged in the backup: "${saidBad}", ${onDisk()} bytes on disk`);
+    expect(!/couldn’t/.test(await restoreBytes(goodZip)) && isWhole(cutPic), 'the good backup did not mend the picture afterwards');
 
     // A backup saved by LifeLine (the app's old name, up to 1.15.0) restores too: lifeline.json inside,
     // "LifeLine backup <date>.zip" outside. The two people who used LifeLine move over this way.
@@ -863,9 +966,9 @@ async function part2(browser) {
     // …and that is saved, as one Undo step that puts the post back on the posts layer without its video.
     expect(withVideos.ok && withVideos.histStep, `the import with videos made no Undo step: ${JSON.stringify({ ok: withVideos.ok, reason: withVideos.reason })}`);
     await b.ev('__allmylifeUndo.save()');
-    const savedV = JSON.parse(fs.readFileSync(path.join(dir, 'allmylife.json'), 'utf8')).events.filter((e) => e.source && e.source.day === '2019-04-14' && e.source.part === 'posts');
+    const savedV = require('./pics-view.cjs').oldShape(JSON.parse(fs.readFileSync(path.join(dir, 'allmylife.json'), 'utf8')), dir).events.filter((e) => e.source && e.source.day === '2019-04-14' && e.source.part === 'posts');
     expect(savedV.length === 1 && savedV[0].source.pics === true && (savedV[0].videos || []).length === 1, `the moved video post was not saved: ${JSON.stringify(savedV.map((e) => e.source))}`);
-    await b.ev('__allmylifeUndo.undo(); 1');
+    await b.ev('Promise.resolve(__allmylifeUndo.undo()).then(() => 1)');
     const a14c = await b.ev(`__allmylifeUndo.data().events.filter((e) => e.source && e.source.part === 'posts' && e.source.day === '2019-04-14').map((e) => ({ pics: !!e.source.pics, videos: (e.videos || []).length }))`);
     expect(a14c.length === 1 && !a14c[0].pics && !a14c[0].videos, `Undo did not put the 14 April post back without its video: ${JSON.stringify(a14c)}`);
     await undoAll();
@@ -883,9 +986,9 @@ async function part2(browser) {
 
     // Undo and Redo.
     const n = await imported(b);
-    await b.ev('__allmylifeUndo.undo(); 1');
+    await b.ev('Promise.resolve(__allmylifeUndo.undo()).then(() => 1)');
     expect((await imported(b)) === 0, 'Undo left part of the import');
-    await b.ev('__allmylifeUndo.redo(); 1');
+    await b.ev('Promise.resolve(__allmylifeUndo.redo()).then(() => 1)');
     expect((await imported(b)) === n, 'Redo did not bring the import back');
     await undoAll();
 

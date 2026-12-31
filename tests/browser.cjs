@@ -49,7 +49,9 @@ function freePort() {
     });
   });
 }
-async function open({ port, dataDir, width = 1400, height = 900, dark = false, debugPort, env = {} }) {
+// attach: use the server already running on `port` (a second window on the same memories); root: run
+// another copy of AllMyLife's server (an older version, unpacked elsewhere).
+async function open({ port, dataDir, width = 1400, height = 900, dark = false, debugPort, env = {}, attach = false, root = ROOT }) {
   // Free ports by default, so a server left running elsewhere never breaks a test.
   port = port || (await freePort());
   debugPort = debugPort || (await freePort());
@@ -65,13 +67,14 @@ async function open({ port, dataDir, width = 1400, height = 900, dark = false, d
     stop(edge);   // Edge and all its helper processes
     try { server && server.kill(); } catch {}
     await sleep(500);
-    const dirs = [profile, ...(ownData ? [dataDir] : [])];
+    const dirs = [profile, ...(ownData && !attach ? [dataDir] : [])];
     for (const d of dirs) { try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch {} }
   };
 
   // The test server; the save-warning check stops it and starts it again on the same port.
   async function startServer() {
-    server = guard(spawn(process.execPath, [path.join(ROOT, 'server.js')], {
+    if (attach) return;
+    server = guard(spawn(process.execPath, [path.join(root, 'server.js')], {
       env: { ...process.env, ...env, ALLMYLIFE_PORT: String(port), ALLMYLIFE_DATA_DIR: dataDir },
       stdio: 'pipe',
       windowsHide: true,
@@ -95,7 +98,8 @@ async function open({ port, dataDir, width = 1400, height = 900, dark = false, d
 
     edge = launch(['--headless=new', '--disable-gpu', '--hide-scrollbars', '--mute-audio', '--no-first-run', '--no-default-browser-check', `--user-data-dir=${profile}`, `--remote-debugging-port=${debugPort}`, `--window-size=${width},${height}`, 'about:blank']);
     let target;
-    for (let i = 0; i < 40 && !target; i++) {
+    // (Up to 45 s: with other projects' tests running, a fresh Edge often needs more than 10.)
+    for (const end = Date.now() + 45000; Date.now() < end && !target; ) {
       try {
         target = (await (await fetch(`http://127.0.0.1:${debugPort}/json`)).json()).find((t) => t.type === 'page');
       } catch {}
@@ -211,4 +215,4 @@ async function open({ port, dataDir, width = 1400, height = 900, dark = false, d
   }
 }
 
-module.exports = { open, sleep };
+module.exports = { open, connect, sleep };

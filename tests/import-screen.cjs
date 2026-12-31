@@ -56,6 +56,7 @@ async function check({ shots = null } = {}) {
   // ⋯ → Import from social media…, then Facebook picked (pick: false leaves the platform unpicked).
   const open = async (pick = true) => {
     await b.click('#menuBtn');
+    await b.click('#menu [data-sub="import"]');
     await b.click('#menu [data-act="social"]');
     await b.waitFor(`!document.querySelector('#fbDrawer').hidden && document.querySelector('#fbDrawer [data-fbi="choose"]')`, 3000).catch(() => { throw new Error('⋯ → Import from social media… did not open the drawer on its first step'); });
     if (pick) await b.click('#fbDrawer [data-fbi="plat"][data-kind="facebook"]');
@@ -79,9 +80,9 @@ async function check({ shots = null } = {}) {
     // One menu item; the window asks which platform first, and shows its how-to once picked.
     expect(await b.ev(`!document.querySelector('#menu [data-act="facebook"]') && !document.querySelector('#menu [data-act="instagram"]')`), 'the ⋯ menu still has a Facebook or Instagram item of its own');
     await open(false);
-    expect((await text('#menu [data-act="social"]')) === 'Import from social media…', 'the menu item is not called “Import from social media…”');
+    expect((await text('#menu [data-act="social"]')) === 'From social media…', 'the menu item is not called “From social media…”');
     const plats = await b.ev(`[...document.querySelectorAll('#fbDrawer [role="radiogroup"] [data-fbi="plat"]')].map((x) => x.textContent.trim() + ':' + x.getAttribute('aria-checked') + ':' + !!x.querySelector('svg.plat-logo'))`);
-    expect(JSON.stringify(plats) === JSON.stringify(['Facebook:false:true', 'Instagram:false:true', 'X:false:true']), `the platform choice: ${JSON.stringify(plats)}`);
+    expect(JSON.stringify(plats) === JSON.stringify(['Facebook:false:true', 'Instagram:false:true', 'X:false:true', 'Tumblr:false:true']), `the platform choice: ${JSON.stringify(plats)}`);
     expect((await text('#fbiTitle')) === 'Bring in your social media posts' && !(await b.ev(`!!document.querySelector('#fbDrawer .fbi-how')`)), `before a platform is picked: ${await text('#fbDrawer .fbi-head')} / ${await text('#fbDrawer .fbi-pane')}`);
     await b.click('#fbDrawer [data-fbi="plat"][data-kind="facebook"]');
     expect((await st()).kind === 'facebook' && (await text('#fbiTitle')) === 'Bring in your Facebook posts' && (await b.ev(`document.activeElement.dataset.kind`)) === 'facebook', 'picking Facebook did not show its how-to (or lost the focus)');
@@ -90,9 +91,9 @@ async function check({ shots = null } = {}) {
     await b.key('ArrowLeft');
     expect((await st()).kind === 'facebook', 'the arrow key did not move the platform choice back to Facebook');
     await b.key('ArrowLeft');
-    expect((await st()).kind === 'x' && /Download an archive of your data/.test(await text('#fbDrawer .fbi-how')), 'the arrow key did not go round from Facebook to X');
+    expect((await st()).kind === 'tumblr' && /Download backup/.test(await text('#fbDrawer .fbi-how')), 'the arrow key did not go round from Facebook to Tumblr');
     await b.key('ArrowRight');
-    expect((await st()).kind === 'facebook', 'the arrow key did not go round from X to Facebook');
+    expect((await st()).kind === 'facebook', 'the arrow key did not go round from Tumblr to Facebook');
     const steps = await text('#fbDrawer .fbi-steps');
     expect(/Backup.*Choose.*Import.*Done/.test(steps), `the step line reads “${steps}”`);
     expect(/Download your information/.test(await text('#fbDrawer .fbi-how')), 'step 1 does not say how to get the backup');
@@ -248,16 +249,17 @@ async function check({ shots = null } = {}) {
     const segs = await b.ev(`[...document.querySelectorAll('[data-social-seg] [data-v]')].map((x) => x.dataset.v + ':' + x.textContent + ':' + x.getAttribute('aria-checked')).join('|')`);
     expect(segs === 'own:Own layers:true|shared:Shared layers:false|one:One layer:false', `Settings' Social media layers choices: ${segs}`);
     const steps8 = await b.ev('__allmylifeUndo.steps().past');
+    await b.ev(`(document.querySelector('[data-social-seg]').scrollIntoView({ block: 'center' }), 1)`);
     await b.click('[data-social-seg] [data-v="one"]');
     const one8 = await fbLay();
     expect(one8.set === 'one' && one8.on === 'Social media' && one8.layers === 'Events|Social media' && one8.n === own8.n && (await b.ev('__allmylifeUndo.steps().past')) === steps8 + 1, `One layer in Settings: ${JSON.stringify(one8)}`);
     const note8 = await text('[data-social-note]');
-    expect(/^Facebook, Instagram and X share one layer: Social media\. Posts and photos from the same day are one mark\.$/.test(note8) && (await b.ev(`document.querySelector('[data-social-seg] [data-v="one"]').getAttribute('aria-checked')`)) === 'true', `Settings after One layer: “${note8}”`);
+    expect(/^Facebook, Instagram, X and Tumblr share one layer: Social media\. Posts and photos from the same day are one mark\.$/.test(note8) && (await b.ev(`document.querySelector('[data-social-seg] [data-v="one"]').getAttribute('aria-checked')`)) === 'true', `Settings after One layer: “${note8}”`);
     await b.key('Escape');
     // The one layer stays marked as such ('shared:all') once saved and opened again.
     await b.ev('__allmylifeUndo.save()');
     await b.reload();
-    await b.waitFor(`window.__allmylifeUndo && __allmylifeUndo.data() && document.querySelector('#lanes [data-ev]')`, 8000);
+    await b.waitFor(`window.__allmylifeUndo && __allmylifeUndo.data() && document.querySelector('#lanes [data-ev], #lanes [data-dl]')`, 8000);
     const re8 = await b.ev(`(() => { const D = __allmylifeUndo.data(); return { set: D.settings.socialLayers, froms: D.layers.map((l) => l.name + ':' + (l.from || '-')).join('|') }; })()`);
     expect(re8.set === 'one' && re8.froms === 'Events:-|Social media:shared:all' && JSON.stringify(await fbLay()) === JSON.stringify(one8), `the one layer after reopening: ${JSON.stringify(re8)}`);
     await b.ev('__allmylifeUndo.undo(), 1');

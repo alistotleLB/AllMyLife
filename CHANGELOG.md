@@ -2,6 +2,15 @@
 
 Version numbers follow MAJOR.MINOR.PATCH. A fix-only release raises the last number, new features raise the middle one, and a big change, such as a new saved-file layout that older versions can't open, raises the first. 1.0.0 is the first Windows app published on GitHub.
 
+## 3.0.0 (31 December 2026)
+
+- Personal Media Library: your photos, videos and documents together, in the order you lived them. Bring in whole folders, or your posts from Tumblr, and turn a photo or a day of photos into a memory.
+- Find duplicates: AllMyLife finds the same photo or video in several versions, and keeps the best one everywhere you used it.
+- Look back: open any year, month or day of your life, or a page for each chapter, and save a picture of a chapter or a person to share.
+- Find your way: Timeline, People, your libraries and the Map are always one click away, search results stay open beside what you open, and What can I do? shows the big things to try.
+- Safer memories: back up everything, photos and videos included, in one go, or let AllMyLife do it every day, week or month. If your timeline is ever missing or damaged, AllMyLife tells you and helps you get it back.
+- General performance and stability improvements.
+
 ## 2.13.1 (20 December 2026)
 
 - General performance and stability improvements.

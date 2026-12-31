@@ -5,12 +5,18 @@
  * then shows it in a window. Memories live in %APPDATA%\AllMyLife\data, or in the folder
  * the user chose in Settings (electron/storage.cjs).
  */
-const { app, BrowserWindow, Menu, shell, ipcMain, screen, dialog, nativeTheme, net } = require('electron');
+const { app, BrowserWindow, Menu, shell, ipcMain, screen, dialog, nativeTheme, net, session, utilityProcess, powerSaveBlocker } = require('electron');
+const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
 const quiet = require('./quiet.cjs');
 const storage = require('./storage.cjs');
+const { createAutoBackup, nameFor: autoName, EVERY } = require('./autobackup.cjs');
 const health = require('./health.cjs');
+const { reallyOverlap, within: pvWithin, linkOnTheWay: pvLink, volumeOf } = require('../lib/pvfolder.cjs');
+const { theOptimizer, EXT: OPTIMIZED } = require('../lib/optimizer.cjs');
+const docs = require('../lib/docs.cjs');
+const webmark = require('../lib/webmark.cjs');
 
 const TEST_REPORT = !app.isPackaged ? process.env.ALLMYLIFE_TEST_REPORT : null;
 const DESKTOP_PORT = 4767; // the browser version uses 4747, so both can run at once
@@ -37,6 +43,7 @@ process.env.ALLMYLIFE_DATA_DIR = folder.dataDir;
 // The movie and game search keys stay with this computer's AllMyLife, never in the memories folder.
 process.env.ALLMYLIFE_KEYS_FILE = path.join(USER_DATA, 'search-keys.json');
 const server = require('../server.js');
+const { createLooks } = require('./looks.cjs');
 
 let win = null;
 let closeChecked = false; // the page confirmed its last change is saved
@@ -44,11 +51,14 @@ let closeRefusedAt = 0; // when the page last said it isn't ready to close
 let readyToQuit = false;
 let installUpdate = null; // set when the user chose "Restart now"
 let appUrl = null;
+let booted; // called once appUrl is known (or that there is none)
+const isUp = new Promise((done) => (booted = done));
 const opened = []; // links the page asked to open (recorded for tests)
 
 // `AllMyLife.exe --backup-to <file.zip>`: saves the same backup as Settings → Back up now, from
 // wherever the memories are kept, then quits without showing anything. The uninstaller uses it.
-// Exit codes: 0 saved, 2 nothing saved yet, 3 the memories folder can't be found, 1 anything else.
+// Exit codes: 0 saved, 2 nothing saved yet, 3 the memories folder can't be found, 5 saved, but something isn't in it
+// (photos or videos that are missing, or the library), 6 saved, but the timeline in it can't be read, 1 anything else.
 // (Up to 2.0.0, 4 meant too big for one file; backups now use ZIP64 past 4 GB.)
 const backupArg = process.argv.indexOf('--backup-to');
 const backupTo = backupArg > 0 ? process.argv[backupArg + 1] : null;
@@ -59,7 +69,8 @@ if (backupTo) {
     if (folderMissing) code = 3;
     else {
       try {
-        await server.saveBackup(path.resolve(backupTo));
+        await storage.settle(folder.dataDir);
+        code = storage.backupCode(await server.saveBackup(path.resolve(backupTo)));
       } catch (err) {
         code = err.code === 'ENOENT' ? 2 : 1;
       }
@@ -73,6 +84,45 @@ if (backupTo) {
     if (win) quiet.focusWindow(win);
   });
   app.whenReady().then(boot);
+}
+
+// ---- text size (Settings, Appearance) ----
+// The whole window is drawn larger, as a page's zoom does. It belongs to this computer's screen, not to a life: <userData>/look.json.
+// The smallest window grows with it, so everything keeps the room it was made for.
+const LOOK_FILE = path.join(app.getPath('userData'), 'look.json');
+const TEXT_SIZES = { normal: 1, large: 1.15, larger: 1.3 };
+let textSize = (() => {
+  try {
+    const v = JSON.parse(fs.readFileSync(LOOK_FILE, 'utf8')).textSize;
+    return Object.hasOwn(TEXT_SIZES, v) ? v : 'normal';
+  } catch {
+    return 'normal';
+  }
+})();
+const leastSize = () => {
+  const { width, height } = screen.getDisplayMatching(win ? win.getBounds() : { x: 0, y: 0, ...loadBounds() }).workArea;
+  const f = TEXT_SIZES[textSize];
+  return [Math.max(640, Math.min(Math.round(640 * f), width)), Math.max(480, Math.min(Math.round(480 * f), height))];
+};
+function setUpTextSize() {
+  const fromSender = (e) => win && e.sender === win.webContents;
+  // (Again for every page that loads: Chromium remembers a zoom by address, and would bring back an earlier one.)
+  win.webContents.on('dom-ready', () => win && win.webContents.setZoomFactor(TEXT_SIZES[textSize]));
+  ipcMain.handle('text-size', (e) => (fromSender(e) ? textSize : null));
+  // → the size it has now
+  ipcMain.handle('text-size-set', (e, v) => {
+    if (!fromSender(e) || !Object.hasOwn(TEXT_SIZES, v)) return textSize;
+    fs.mkdirSync(USER_DATA, { recursive: true });
+    fs.writeFileSync(`${LOOK_FILE}.tmp`, JSON.stringify({ textSize: v })); // (can't be kept: it stays as it was, and the page says so)
+    fs.renameSync(`${LOOK_FILE}.tmp`, LOOK_FILE);
+    textSize = v;
+    win.webContents.setZoomFactor(TEXT_SIZES[v]);
+    const [w, h] = leastSize();
+    win.setMinimumSize(w, h);
+    const b = win.getBounds();
+    if (!win.isMaximized() && !win.isFullScreen() && (b.width < w || b.height < h)) win.setBounds({ ...b, width: Math.max(b.width, w), height: Math.max(b.height, h) });
+    return textSize;
+  });
 }
 
 // ---- window size and place, remembered between runs ----
@@ -94,31 +144,46 @@ function saveBounds() {
   } catch {}
 }
 
+// The server answers only who carries this (hasSecret in server.js): new at every start, and kept nowhere but in the memory
+// of the app's own windows (a cookie no script can read, gone when AllMyLife closes).
+const SECRET = crypto.randomBytes(32).toString('base64url');
+const giveSecret = (ses, url) => ses.cookies.set({ url, name: server.SECRET_COOKIE, value: SECRET, path: '/', httpOnly: true, sameSite: 'strict' });
+
 async function boot() {
   Menu.setApplicationMenu(null);
 
   let port = null;
+  let why = 'Another program is using the ports AllMyLife needs (4767 to 4776). Close it, or restart your computer, then open AllMyLife again.'; // it couldn't start
   // Song search uses the Apple store of the computer's own region (Windows' "Country or region").
   try {
     server.setSongCountry(app.getLocaleCountryCode());
   } catch {}
   if (!folderMissing) {
+    server.imports.setHost(importHost);
     try {
-      port = await server.start(DESKTOP_PORT);
+      // Stopped while files were being put in this folder: all of them are in, or out again, before anything in it is opened.
+      await storage.settle(folder.dataDir).catch((err) => {
+        why = `${err.message}. Close other programs, or restart your computer, then open AllMyLife again. Nothing is lost.`;
+        throw err;
+      });
+      const at = await server.start(DESKTOP_PORT, 10, SECRET);
+      await giveSecret(session.defaultSession, `http://127.0.0.1:${at}/`);
+      port = at;
     } catch (err) {
       console.error(err);
     }
   }
 
   const b = loadBounds();
+  const [minWidth, minHeight] = leastSize();
   win = new BrowserWindow(
     quiet.windowOptions({
       x: b.x,
       y: b.y,
-      width: b.width,
-      height: b.height,
-      minWidth: 640,
-      minHeight: 480,
+      width: Math.max(b.width, minWidth),
+      height: Math.max(b.height, minHeight),
+      minWidth,
+      minHeight,
       show: false,
       title: 'AllMyLife',
       icon: path.join(__dirname, '..', 'build', 'icon.png'),
@@ -130,6 +195,7 @@ async function boot() {
         sandbox: true,
         nodeIntegration: false,
         spellcheck: true,
+        zoomFactor: TEXT_SIZES[textSize],
       },
     }),
   );
@@ -141,6 +207,7 @@ async function boot() {
     return { action: 'deny' };
   });
   appUrl = port ? `http://127.0.0.1:${port}/` : null;
+  booted();
   const guard = (e, url) => {
     if (!appUrl || !url.startsWith(appUrl)) {
       e.preventDefault();
@@ -172,13 +239,18 @@ async function boot() {
       } else closeRefusedAt = Date.now();
     });
   });
-  win.on('closed', () => (win = null));
+  win.on('closed', () => {
+    win = null;
+    looks.close(); // the hidden window never keeps AllMyLife open
+  });
 
+  setUpTextSize();
   setUpStorage();
   setUpBackups();
   setUpFromLifeLine();
   setUpSnapshots();
   setUpPhotoCopies();
+  setUpImports();
   setUpHealth();
   if (folderMissing) {
     win.loadFile(path.join(__dirname, 'missing-folder.html'), { query: { path: folder.broken ? '' : folder.dataDir } });
@@ -189,7 +261,7 @@ async function boot() {
       'data:text/html;charset=utf-8,' +
         encodeURIComponent(
           '<body style="font:15px system-ui;padding:40px;color:#222"><h2>AllMyLife couldn’t start</h2>' +
-            '<p>Another program is using the ports AllMyLife needs (4767 to 4776). Close it, or restart your computer, then open AllMyLife again.</p></body>',
+            `<p>${why.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</p></body>`,
         ),
     );
   }
@@ -368,18 +440,28 @@ app.on('child-process-gone', (_e, d) => {
 
 // ---- the memories folder (Settings → Move to another folder…) ----
 let storageBusy = false;
+let moving = Promise.resolve(); // closing waits for it (it stops at the next file); the copy from LifeLine too
+// Files are being put in a memories folder until what this gives back is called.
+function movingNow() {
+  let over;
+  moving = new Promise((r) => (over = r));
+  return over;
+}
 function setUpStorage() {
   const fromSender = (e) => win && e.sender === win.webContents;
   const appDirs = app.isPackaged ? [path.dirname(process.execPath), process.resourcesPath] : [];
   // Only a folder the user actually picked (or the standard one) can be applied, so nothing
   // running in the page can make AllMyLife copy the memories somewhere else.
   const offered = new Set();
-  const describe = (target) => {
+  const describe = async (target) => {
     offered.add(path.resolve(target));
+    const half = await storage.settle(target).then(() => null, (err) => `${err.message}. Close other programs, then choose this folder again.`); // (first: what it says goes by the files in it)
+    const pv = folderMissing ? null : (await server.imports.folder()).dir;
     return {
       target,
       existing: storage.timelineInfo(target),
-      problem: storage.problemWith(target, { current: folderMissing ? null : folder.dataDir, appDirs }),
+      lost: folderMissing && !storage.timelineInfo(target) && storage.hadTimeline(target), // only its timeline file is gone: it opens, and the page helps
+      problem: half || storage.problemWith(target, { current: folderMissing ? null : folder.dataDir, appDirs }) || (pv && reallyOverlap(target, pv) ? 'That folder and your Photos and Videos folder are one inside the other. Pick a folder somewhere else.' : null),
     };
   };
   ipcMain.handle('storage-get', (e) =>
@@ -395,6 +477,7 @@ function setUpStorage() {
       if (r.canceled || !r.filePaths[0]) return { canceled: true };
       picked = r.filePaths[0];
     }
+    await storage.settle(picked).catch(() => {}); // (describe says it)
     return describe(folderMissing ? picked : storage.resolveTarget(picked));
   });
   ipcMain.handle('storage-describe-default', (e) => (fromSender(e) ? describe(storage.defaultDir(USER_DATA)) : null));
@@ -402,33 +485,42 @@ function setUpStorage() {
   ipcMain.handle('storage-apply', async (e, { target, mode }) => {
     if (!fromSender(e) || storageBusy || typeof target !== 'string' || !['move', 'replace', 'use'].includes(mode)) return { error: 'Not now.' };
     if (!offered.has(path.resolve(target))) return { error: 'Choose the folder again.' };
-    const d = describe(target);
+    const d = await describe(target);
     if (d.problem) return { error: d.problem };
     if (folderMissing && mode !== 'use') return { error: 'Not now.' };
     storageBusy = true;
+    const moved = movingNow();
     try {
       if (!folderMissing) {
+        // Another AllMyLife with this folder open would go on saving there, and one with the other would lose its own.
+        if (mode !== 'use' && (server.library.state === 'busy' || (await storage.openElsewhere([folder.dataDir, target])))) throw new Error('one of the two folders is open in another AllMyLife (its browser version, say). Close that one first');
         const saved = await askPageToSave();
         if (!saved) throw new Error('your last change isn’t saved yet');
         server.freeze(true); // no saves or photo uploads while moving
         await server.whenIdle(30000);
+        if (!server.imports.idle()) throw new Error('an import is still stopping. Try again in a moment');
       }
       const result = await storage.switchTo({
         from: folder.dataDir,
         to: target,
         mode,
         allowEmpty: storage.samePath(target, storage.defaultDir(USER_DATA)),
+        lost: folderMissing,
         onProgress: (pct) => win && !win.isDestroyed() && win.webContents.send('storage-progress', pct),
+        commit: () => storage.writeConfig(USER_DATA, target),
+        stopped: () => shuttingDown,
       });
-      storage.writeConfig(USER_DATA, target);
+      if (mode !== 'use') writeBackups(backupsMade.filter((x) => storage.samePath(x.dir, folder.dataDir) || !storage.samePath(x.dir, target)).map((x) => (storage.samePath(x.dir, folder.dataDir) ? { ...x, dir: target } : x))); // (the same life, somewhere else; the one that was there is gone)
+      if (mode !== 'use') autoBackup.moved(folder.dataDir, target);
       if (TEST_REPORT) storageTestResult = { target, mode, ...result };
-      else restart();
+      else if (!shuttingDown) restart();
       return { ok: true, ...result };
     } catch (err) {
       server.freeze(false);
-      return { error: `AllMyLife couldn’t use that folder: ${err.message}. Nothing was changed.` };
+      return { error: `AllMyLife couldn’t use that folder: ${err.message}. ${err.after || 'Nothing was changed.'}` };
     } finally {
       storageBusy = false;
+      moved();
     }
   });
   ipcMain.handle('storage-retry', (e) => {
@@ -442,24 +534,48 @@ let storageTestResult = null;
 // its memories folder (build/installer.nsh). On AllMyLife's first start, while it has no timeline
 // of its own (an empty one counts as none), the page asks here to copy LifeLine's timeline, photos and videos across (storage.cjs,
 // copyFromLifeLine); LifeLine's folder is left as it was, as the backup. <userData>/from-lifeline.json
-// remembers the copy, so it happens once and the page says so once.
+// remembers the copy, so it happens once and the page says so once. An AllMyLife that had a timeline, and lost it, is never
+// given LifeLine's older one instead: the page helps to get its own back (sayLost), and from-lifeline.json remembers that too.
 // Only the installed app looks in the real %APPDATA%\LifeLine; a dev or test run only in the folder
 // ALLMYLIFE_TEST_LIFELINE_DIR names, so a test never copies someone's real LifeLine timeline.
 const LIFELINE_USER_DATA = app.isPackaged ? path.join(app.getPath('appData'), 'LifeLine') : process.env.ALLMYLIFE_TEST_LIFELINE_DIR || null;
 const FROM_LIFELINE = path.join(USER_DATA, 'from-lifeline.json');
 let lifelineBusy = false;
-// { step: 'copy', dir, memories, photos, videos } | { step: 'missing', dir } | { step: 'welcome', memories, photos, videos } | null
-function lifelineState() {
-  let done = null;
+let lifelineDone = null; // what from-lifeline.json says; kept here too, for when it can't be written
+function lifelineIs(record) {
+  lifelineDone = record;
   try {
-    done = JSON.parse(fs.readFileSync(FROM_LIFELINE, 'utf8'));
+    fs.writeFileSync(FROM_LIFELINE, JSON.stringify(record, null, 2));
+    return true;
+  } catch (err) {
+    hlog.write(`Couldn't write from-lifeline.json (${err.code || 'error'}).`);
+    return false;
+  }
+}
+// Did the folder in use have a timeline that is gone or damaged now? As the server sees it (handleLost); null: not known.
+async function lostOwn() {
+  try {
+    const r = await fetch(`${appUrl}api/lost`, { headers: { Cookie: `${server.SECRET_COOKIE}=${SECRET}` } });
+    return r.ok ? !!(await r.json()).why : null;
+  } catch {
+    return null;
+  }
+}
+// { step: 'copy', dir, memories, photos, videos } | { step: 'missing', dir } | { step: 'welcome', memories, photos, videos } | null
+async function lifelineState() {
+  let done = lifelineDone;
+  try {
+    done = done || JSON.parse(fs.readFileSync(FROM_LIFELINE, 'utf8'));
   } catch {}
   if (done) return done.welcomed ? null : { step: 'welcome', memories: done.memories || 0, photos: done.photos || 0, videos: done.videos || 0 };
   if (folderMissing) return null;
   const mine = storage.timelineInfo(folder.dataDir);
-  if (mine && (mine.memories > 0 || mine.people > 0 || !mine.readable)) return null; // AllMyLife has a timeline of its own (people count since 2.3.0)
+  if (mine && (mine.memories > 0 || mine.people > 0)) return null; // AllMyLife has a timeline of its own (people count since 2.3.0)
   const src = LIFELINE_USER_DATA && storage.lifelineFolder(LIFELINE_USER_DATA);
   if (!src) return null;
+  const lost = mine && !mine.readable ? true : await lostOwn();
+  if (lost) lifelineIs({ ownTimeline: true, welcomed: true });
+  if (lost !== false) return null;
   if (src.missing) return { step: 'missing', dir: src.dir };
   return { step: 'copy', dir: src.dir, memories: src.memories, photos: src.photos, videos: src.videos };
 }
@@ -468,11 +584,15 @@ function setUpFromLifeLine() {
   ipcMain.handle('lifeline-state', (e) => (fromSender(e) ? lifelineState() : null));
   ipcMain.handle('lifeline-copy', async (e) => {
     if (!fromSender(e) || lifelineBusy) return { error: 'Not now.' };
-    const st = lifelineState();
-    if (!st || st.step !== 'copy') return { error: 'There is nothing to copy.' };
     lifelineBusy = true;
+    const copied = movingNow();
     try {
+      const st = await lifelineState();
+      if (!st || st.step !== 'copy') return { error: 'There is nothing to copy.' };
+      if (server.library.state === 'busy') return { error: 'AllMyLife’s folder is open in another AllMyLife (its browser version, say). Close that one first' };
       await storage.copyFromLifeLine(st.dir, folder.dataDir, {
+        own: true,
+        stopped: () => shuttingDown,
         onProgress: (pct) => win && !win.isDestroyed() && win.webContents.send('lifeline-progress', pct),
         ...(TEST_REPORT && process.env.ALLMYLIFE_TEST_LIFELINE_FREE ? { free: () => Number(process.env.ALLMYLIFE_TEST_LIFELINE_FREE) } : {}),
       });
@@ -482,24 +602,22 @@ function setUpFromLifeLine() {
         const mine = path.join(USER_DATA, 'search-keys.json');
         if (fs.existsSync(keys) && !fs.existsSync(mine)) fs.copyFileSync(keys, mine);
       } catch {}
-      const record = { copiedAt: new Date().toISOString(), from: st.dir, memories: st.memories, photos: st.photos, videos: st.videos, welcomed: false };
-      fs.writeFileSync(FROM_LIFELINE, JSON.stringify(record, null, 2));
+      lifelineIs({ copiedAt: new Date().toISOString(), from: st.dir, memories: st.memories, photos: st.photos, videos: st.videos, welcomed: false });
       hlog.write(`Copied the LifeLine timeline across (${st.memories} memories, ${st.photos} photos, ${st.videos} videos).`);
       return { ok: true };
     } catch (err) {
       hlog.write(`Couldn't copy the LifeLine timeline across (${err.code || 'error'}).`); // never a path or a name
-      const why = err.code === 'SPACE' ? err.message : err instanceof SyntaxError ? 'LifeLine’s timeline file can’t be read' : err.code ? 'a file in LifeLine’s folder couldn’t be copied' : err.message;
-      return { error: why, space: err.code === 'SPACE' };
+      const why = err.code === 'SPACE' ? err.message : err.code ? 'a file in LifeLine’s folder couldn’t be copied' : err.message;
+      return { error: err.after ? `${why}. ${err.after.replace(/\.$/, '')}` : why, space: err.code === 'SPACE' };
     } finally {
       lifelineBusy = false;
+      copied();
     }
   });
   ipcMain.handle('lifeline-welcomed', (e) => {
     if (!fromSender(e)) return false;
     try {
-      const done = JSON.parse(fs.readFileSync(FROM_LIFELINE, 'utf8'));
-      fs.writeFileSync(FROM_LIFELINE, JSON.stringify({ ...done, welcomed: true }, null, 2));
-      return true;
+      return lifelineIs({ ...(lifelineDone || JSON.parse(fs.readFileSync(FROM_LIFELINE, 'utf8'))), welcomed: true });
     } catch {
       return false;
     }
@@ -512,44 +630,139 @@ function restart() {
   app.quit();
 }
 
-// ---- backups (Settings → Back up now) ----
+// ---- backups (Settings → Back up everything) ----
 // A backup is a download of "AllMyLife backup <day>.zip". Windows' Save window asks where it goes,
 // starting in the folder used last time. AllMyLife remembers when and where the last one was saved
 // (<userData>/backup.json), and says when one couldn't be saved (this session only).
 const BACKUP_FILE = path.join(USER_DATA, 'backup.json');
 const CLOUD_DIR = /[\\/](OneDrive|Dropbox|Google Drive|My Drive|iCloud ?Drive)/i;
-let backupLast = (() => {
+// The newest first, one per memories folder (dir): another folder's life isn't backed up by this one's. (One written before
+// 3.0.0 has no dir: it is this folder's.)
+let undated = false;
+let backupsMade = (() => {
   try {
     const b = JSON.parse(fs.readFileSync(BACKUP_FILE, 'utf8'));
-    return b && typeof b.at === 'number' && typeof b.path === 'string' ? { at: b.at, path: b.path } : null;
+    const ok = (x) => x && typeof x.at === 'number' && typeof x.path === 'string';
+    const list = [b, ...(b && Array.isArray(b.others) ? b.others : [])].filter(ok);
+    undated = list.some((x) => typeof x.dir !== 'string');
+    return list.map((x) => ({ at: x.at, path: x.path, dir: typeof x.dir === 'string' ? x.dir : folder.dataDir }));
   } catch {
-    return null;
+    return [];
   }
 })();
+const backupOf = (dir) => backupsMade.find((x) => storage.samePath(x.dir, dir)) || null;
+function writeBackups(list) {
+  backupsMade = list.slice(0, 20);
+  const [last, ...others] = backupsMade;
+  try {
+    fs.mkdirSync(USER_DATA, { recursive: true });
+    fs.writeFileSync(`${BACKUP_FILE}.tmp`, JSON.stringify({ ...last, others }, null, 2));
+    fs.renameSync(`${BACKUP_FILE}.tmp`, BACKUP_FILE);
+  } catch {}
+}
+// (Written down at once whose an earlier version's is: this computer may use another folder by the next start.)
+if (undated) writeBackups(backupsMade);
+// How often a backup is made by itself, and the files that were (electron/autobackup.cjs, which also deletes the old ones).
+const autoBackup = createAutoBackup({ file: path.join(USER_DATA, 'autobackup.json'), samePath: storage.samePath });
+// { every, place: { dir, id, there, mirror } | null (none chosen) | undefined (not known now: the library can't be used) }
+async function autoNow() {
+  const mine = autoBackup.of(folder.dataDir);
+  return { every: mine.every, place: folderMissing ? undefined : await server.imports.backupPlace(mine.to) };
+}
+// A backup folder as the files in it are remembered: its mark and the volume it is on (a copy of a drive has the same mark).
+// '' when either can't be read: then nothing in it is deleted.
+const folderId = (dir, mark) => {
+  const vol = mark && volumeOf(dir);
+  return vol ? `${mark} ${vol}` : '';
+};
+// What the file with that ?t= really holds, as the server made it: { life, lack, memories }, for what may be deleted after it.
+async function heldBy(t) {
+  try {
+    const r = await fetch(`${appUrl}api/backup.zip?made=${encodeURIComponent(t)}&end=1`, { headers: { Cookie: `${server.SECRET_COOKIE}=${SECRET}` } });
+    const m = r.ok ? await r.json() : null;
+    if (m && m.whole && m.missing && !m.noTimeline) return { life: m.life || '', lack: m.noLibrary ? null : m.lack, memories: m.memories || 0 };
+  } catch {}
+  return { life: '', lack: null };
+}
+const backupPaths = new Set(); // files saved since AllMyLife opened, for "Show" on their messages
 let backupFailed = null; // { at, folder }
 const driveOf = (p) => path.parse(path.resolve(p)).root.toUpperCase();
 function backupForPage() {
-  const last = backupLast && {
-    ...backupLast,
-    folder: path.dirname(backupLast.path),
+  const mine = backupOf(folder.dataDir);
+  const last = mine && {
+    at: mine.at,
+    path: mine.path,
+    folder: path.dirname(mine.path),
+    gone: !fs.existsSync(mine.path) && fs.existsSync(path.parse(mine.path).root), // (with its drive away nobody knows)
+    away: !fs.existsSync(path.parse(mine.path).root),
     // Same drive as the memories (and not a folder that syncs to the cloud): it isn't much of a backup.
-    sameDrive: !folderMissing && driveOf(backupLast.path) === driveOf(folder.dataDir) && !CLOUD_DIR.test(backupLast.path),
+    sameDrive: !folderMissing && driveOf(mine.path) === driveOf(folder.dataDir) && !CLOUD_DIR.test(mine.path),
   };
   return { last, failed: backupFailed };
 }
 // done: how the backup download that just ended went, so Start over can wait for its own:
-//   { outcome: 'completed' | 'cancelled' | 'failed', folder, url (the download's address) }
+//   { outcome: 'completed' | 'cancelled' | 'failed', folder, path, url (the download's address), photosOnly (see below) }
 function sendBackupState(done) {
   if (win && !win.isDestroyed()) win.webContents.send('backup-state', { ...backupForPage(), done: done || null });
 }
+// A test run never opens a Save window (one opened on Ali's screen, and Save there left a test's backup on the
+// desktop): without a folder of its own for them, files go beside its report.
+const testFolder = (name) => (app.isPackaged ? '' : process.env[name] || (TEST_REPORT ? path.dirname(TEST_REPORT) : ''));
+// "Back up everything" saves the file beside the copy of the photos, without a Save window: the page says for which
+// backup (its ?t=), and where that is only the server's own record says (backup-beside).
+const besides = new Map(); // ?t= -> { dir, mark: what its mark said (another drive can have its letter by the time the file is ready), auto: made by itself }
+const markIn = (dir) => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(dir, '.allmylife', 'mirror.json'), 'utf8')).id || '';
+  } catch {
+    return '';
+  }
+};
+const backupsGoing = new Map(); // ?t= -> its download, for Stop
+const backupsStopped = new Set(); // ?t= of those stopped before their download began
+const tOf = (url) => {
+  try {
+    return new URL(url).searchParams.get('t') || '';
+  } catch {
+    return '';
+  }
+};
+// Never over a file that is there (two backups within a minute have the same name).
+function freeName(dir, name) {
+  const { name: base, ext } = path.parse(name);
+  for (let i = 1; ; i++) {
+    const at = path.join(dir, i === 1 ? name : `${base} (${i})${ext}`);
+    if (!fs.existsSync(at)) return at;
+  }
+}
 function watchBackupDownload(_e, item) {
-  if (!/^AllMyLife backup .*\.(zip|json)$/i.test(item.getFilename())) return; // a snapshot picture, say
-  const testTo = !app.isPackaged && process.env.ALLMYLIFE_TEST_BACKUP_TO; // tests: no Save window
+  if (!/^AllMyLife (backup|photos only) .*\.(zip|json)$/i.test(item.getFilename())) return; // a snapshot picture, say
+  const photosOnly = /^AllMyLife photos only /i.test(item.getFilename()); // made while the timeline is damaged (exportData, app.js): never your last backup
+  const testTo = testFolder('ALLMYLIFE_TEST_BACKUP_TO');
   const testCancel = !app.isPackaged && process.env.ALLMYLIFE_TEST_BACKUP_CANCEL; // tests: as if the Save window were cancelled
-  if (testTo) item.setSavePath(path.join(testTo, item.getFilename()));
-  else if (backupLast && fs.existsSync(path.dirname(backupLast.path))) {
-    item.setSaveDialogOptions({ title: 'Save a backup of AllMyLife', defaultPath: path.join(path.dirname(backupLast.path), item.getFilename()) });
+  const t = tOf(item.getURL());
+  const { dir: beside, mark, auto } = besides.get(t) || {};
+  besides.delete(t);
+  if (backupsStopped.delete(t)) {
+    _e.preventDefault();
+    return sendBackupState({ outcome: 'cancelled', folder: '', url: item.getURL() });
+  }
+  if (beside && (!mark || markIn(beside) !== mark)) {
+    _e.preventDefault();
+    backupFailed = { at: Date.now(), folder: beside };
+    return sendBackupState({ outcome: 'failed', folder: beside, url: item.getURL() });
+  }
+  if (t) {
+    backupsGoing.set(t, item);
+    item.once('done', () => backupsGoing.delete(t));
+  }
+  const alone = auto && !photosOnly; // (one that is made while the timeline is damaged is no backup of it)
+  if (beside) item.setSavePath(freeName(beside, alone ? autoName() : item.getFilename()));
+  else if (testTo) item.setSavePath(path.join(testTo, item.getFilename()));
+  else if (backupsMade[0] && fs.existsSync(path.dirname(backupsMade[0].path))) {
+    item.setSaveDialogOptions({ title: 'Save a backup of AllMyLife', defaultPath: path.join(path.dirname(backupsMade[0].path), item.getFilename()) });
   } else item.setSaveDialogOptions({ title: 'Save a backup of AllMyLife' });
+  if (alone) autoBackup.begin(folder.dataDir, { name: path.basename(item.getSavePath()), id: folderId(beside, mark) });
   const folderOf = (p) => (p ? path.dirname(p) : '');
   // A save that can't be written (an unplugged drive, a full disk) stops as "interrupted" and would
   // wait to be resumed: stop it, and say so.
@@ -561,18 +774,20 @@ function watchBackupDownload(_e, item) {
     sendBackupState({ outcome: 'failed', folder: backupFailed.folder, url: item.getURL() });
     item.cancel();
   });
-  item.once('done', (_ev, state) => {
+  item.once('done', async (_ev, state) => {
     const saved = item.getSavePath();
+    if (alone && state === 'completed' && saved) {
+      const id = folderId(beside, mark);
+      const s = autoBackup.statOf(saved);
+      if (autoBackup.made(folder.dataDir, { file: saved, id, s, ...(await heldBy(t)) })) autoBackup.prune(folder.dataDir, { dir: beside, id }, () => folderId(beside, markIn(beside)) === id);
+    } else if (alone) autoBackup.ended(folder.dataDir);
     if (failed) return; // already said
-    if (state === 'completed' && saved) {
-      backupLast = { at: Date.now(), path: saved };
+    if (state === 'completed' && saved && photosOnly) sendBackupState({ outcome: 'completed', folder: folderOf(saved), url: item.getURL(), photosOnly });
+    else if (state === 'completed' && saved) {
+      writeBackups([{ at: Date.now(), path: saved, dir: folder.dataDir }, ...backupsMade.filter((x) => !storage.samePath(x.dir, folder.dataDir))]);
+      backupPaths.add(saved);
       backupFailed = null;
-      try {
-        fs.mkdirSync(USER_DATA, { recursive: true });
-        fs.writeFileSync(`${BACKUP_FILE}.tmp`, JSON.stringify(backupLast, null, 2));
-        fs.renameSync(`${BACKUP_FILE}.tmp`, BACKUP_FILE);
-      } catch {}
-      sendBackupState({ outcome: 'completed', folder: folderOf(saved), url: item.getURL() });
+      sendBackupState({ outcome: 'completed', folder: folderOf(saved), path: saved, url: item.getURL() });
     } else if (state === 'interrupted') {
       backupFailed = { at: Date.now(), folder: folderOf(saved) };
       sendBackupState({ outcome: 'failed', folder: backupFailed.folder, url: item.getURL() });
@@ -583,11 +798,63 @@ function watchBackupDownload(_e, item) {
 function setUpBackups() {
   const fromSender = (e) => win && e.sender === win.webContents;
   ipcMain.handle('backup-get', (e) => (fromSender(e) ? backupForPage() : null));
+  // auto: made by itself, bytes: how big it gets. → true, false (its drive isn't there) or 'full'
+  ipcMain.handle('backup-beside', async (e, t, { auto = false, bytes = 0 } = {}) => {
+    if (!fromSender(e) || !/^\d{1,20}$/.test(String(t))) return false;
+    const { place } = auto ? await autoNow() : {};
+    const to = auto ? place && place.there && place : await server.imports.mirrorDir();
+    if (!to) return false;
+    if (auto) {
+      if (!backupsGoing.size) autoBackup.sweep(folder.dataDir, { dir: to.dir, id: folderId(to.dir, to.id) });
+      const said = !app.isPackaged && process.env.ALLMYLIFE_TEST_BACKUP_FREE; // tests: a drive with this much room, while that file is there
+      const free = said && fs.existsSync(said) ? Number(fs.readFileSync(said, 'utf8')) : storage.freeSpace(to.dir);
+      if (free != null && free < Number(bytes) * 1.01 + 1e6) {
+        backupFailed = { at: Date.now(), folder: to.dir, full: true };
+        sendBackupState();
+        return 'full';
+      }
+    }
+    besides.clear();
+    besides.set(String(t), { dir: to.dir, mark: to.id, auto: !!auto });
+    return true;
+  });
+  // Backing up by itself: how often, and where. pick: a folder for it while there are no photos yet (lib/keep.cjs, makePlace);
+  // here: a token for the folder it has, so the photos can join it.
+  ipcMain.handle('backup-auto', (e) => (fromSender(e) ? autoNow() : null));
+  ipcMain.handle('backup-auto-every', async (e, every) => {
+    if (!fromSender(e) || !EVERY.includes(every)) return null;
+    if (!autoBackup.put(folder.dataDir, { every })) throw new Error('AllMyLife couldn’t save that.');
+    return autoNow();
+  });
+  ipcMain.handle('backup-auto-place', async (e, token) => {
+    if (!fromSender(e)) return null;
+    try {
+      const to = await server.imports.makePlace({ folder: String(token) });
+      if (!autoBackup.put(folder.dataDir, { to })) return { error: 'AllMyLife couldn’t save that.' };
+      return autoNow();
+    } catch (err) {
+      if (!err.status) console.error(err);
+      return { error: err.status ? err.message : 'AllMyLife can’t use that folder.' };
+    }
+  });
+  ipcMain.handle('backup-auto-here', async (e) => {
+    const { place } = fromSender(e) ? await autoNow() : {};
+    return place && place.there && !place.mirror ? server.imports.offerFolder(place.dir) : null;
+  });
+  ipcMain.handle('backup-stop', (e, t) => {
+    const item = fromSender(e) && backupsGoing.get(String(t));
+    if (item) item.cancel();
+    else if (fromSender(e) && /^\d{1,20}$/.test(String(t))) backupsStopped.add(String(t));
+    return !!item;
+  });
   // Show the last backup file in File Explorer (or its folder, if the file has gone).
-  ipcMain.handle('backup-show', (e) => {
-    if (!fromSender(e) || !backupLast) return false;
-    if (fs.existsSync(backupLast.path)) shell.showItemInFolder(backupLast.path);
-    else if (fs.existsSync(path.dirname(backupLast.path))) shell.openPath(path.dirname(backupLast.path));
+  // at: the one a message is about, when that isn't the last one any more.
+  ipcMain.handle('backup-show', (e, at) => {
+    const last = backupOf(folder.dataDir);
+    const file = backupPaths.has(at) ? at : last && last.path;
+    if (!fromSender(e) || !file) return false;
+    if (fs.existsSync(file)) shell.showItemInFolder(file);
+    else if (fs.existsSync(path.dirname(file))) shell.openPath(path.dirname(file));
     else return false;
     return true;
   });
@@ -597,7 +864,7 @@ function setUpBackups() {
   // copied through this message channel. Only the file picked in this window is offered.
   ipcMain.handle('backup-pick-restore', async (e) => {
     if (!fromSender(e)) return null;
-    const lastDir = backupLast && path.dirname(backupLast.path);
+    const lastDir = backupsMade[0] && path.dirname(backupsMade[0].path);
     const defaultPath = lastDir && fs.existsSync(lastDir) ? lastDir : app.getPath('documents');
     let picked;
     const testFrom = !app.isPackaged && process.env.ALLMYLIFE_TEST_RESTORE_FROM; // tests: no Open window
@@ -629,15 +896,15 @@ function sendSnapshotState(state) {
   if (win && !win.isDestroyed()) win.webContents.send('snapshot-state', state);
 }
 function watchSnapshotDownload(_e, item) {
-  if (!/^AllMyLife snapshot .*\.png$/i.test(item.getFilename())) return; // a backup, say
-  const testTo = !app.isPackaged && process.env.ALLMYLIFE_TEST_SNAPSHOT_TO; // tests: no Save window
+  if (!/^AllMyLife (snapshot|keepsake) .*\.png$/i.test(item.getFilename())) return; // a backup, say
+  const testTo = testFolder('ALLMYLIFE_TEST_SNAPSHOT_TO');
   if (testTo) item.setSavePath(path.join(testTo, item.getFilename()));
   else {
     let pictures = '';
     try {
       pictures = app.getPath('pictures');
     } catch {}
-    item.setSaveDialogOptions(pictures ? { title: 'Save a picture of your timeline', defaultPath: path.join(pictures, item.getFilename()) } : { title: 'Save a picture of your timeline' });
+    item.setSaveDialogOptions({ title: 'Save picture', ...(pictures ? { defaultPath: path.join(pictures, item.getFilename()) } : {}) });
   }
   // A save that can't be written stops as "interrupted": stop it, and say so once.
   let failed = false;
@@ -674,16 +941,34 @@ function setUpSnapshots() {
   });
 }
 
-// "Save copies…" in Your photos: the picked photos and videos, copied from the memories folder into a
+// "Save copies…" in the Personal Media Library: the picked photos and videos, copied from the memories folder into a
 // folder you choose, under names the page made ("2023-10-14 Sintra with Chidinma.jpg"). Only files of
-// the photos folder, by their own names, and only into the folder just chosen; nothing is overwritten.
+// the photos folder, by their own names, or of the Photos and Videos folder ("pv/…", lib/imports.cjs says
+// what is really inside it), and only into the folder just chosen; nothing is overwritten.
 const PHOTO_FILE = /^[a-z0-9]{6,40}(?:\.thumb)?\.(?:jpe?g|png|webp|gif|avif|bmp|mp4|m4v|webm|mov)$/;
+const PV_FILE = /^pv\/(?!\.allmylife\/)(?:[^/]+\/)*[^/]+\.[a-z0-9]{2,5}$/i;
+// The real file behind a name of the page's, or an error: never a link, which could point anywhere.
+async function photoSource(file) {
+  if (!file.startsWith('pv/')) {
+    const at = path.join(folder.dataDir, 'photos', file);
+    if (!(await fs.promises.lstat(at)).isFile()) throw new Error('not a file');
+    return at;
+  }
+  const pv = await server.imports.folder();
+  const at = pv.state === 'ok' ? pvWithin(pv.dir, file.slice(3)) : null;
+  if (!at || (await pvLink(pv.dir, file.slice(3)))) throw new Error('not a file');
+  const st = await fs.promises.lstat(at).catch(() => null);
+  // Optimized since the page read the library: it has another name now.
+  if (!st) return (await server.imports.pvFile(file.slice(3).split('/').map(encodeURIComponent).join('/'))).file;
+  if (!st.isFile()) throw new Error('not a file');
+  return at;
+}
 let photoCopiesLast = null; // the folder the last copies went to (Show folder opens only this one)
 function setUpPhotoCopies() {
   const fromSender = (e) => win && e.sender === win.webContents;
   ipcMain.handle('photos-save-copies', async (e, files) => {
-    if (!fromSender(e) || !Array.isArray(files) || !files.length || files.length > 20000) return { error: 'nothing to save' };
-    const list = files.filter((f) => f && PHOTO_FILE.test(String(f.file)) && typeof f.name === 'string');
+    if (!fromSender(e) || !Array.isArray(files) || !files.length) return { error: 'nothing to save' };
+    const list = files.filter((f) => f && typeof f.file === 'string' && (PHOTO_FILE.test(f.file) || PV_FILE.test(f.file)) && typeof f.name === 'string');
     if (!list.length) return { error: 'nothing to save' };
     let dir = !app.isPackaged && process.env.ALLMYLIFE_TEST_PICK; // tests: no picker window
     if (!dir) {
@@ -691,21 +976,37 @@ function setUpPhotoCopies() {
       if (r.canceled || !r.filePaths[0]) return { canceled: true };
       dir = r.filePaths[0];
     }
-    const src = path.join(folder.dataDir, 'photos');
     let saved = 0;
     let failed = 0;
     for (const f of list) {
       // The page's name, made safe again here: no folders, no characters Windows refuses.
-      const ext = path.extname(f.file).toLowerCase();
       let base = path.basename(String(f.name)).replace(/\.[^.]*$/, '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').trim().slice(0, 100).replace(/[. ]+$/, "") || "Photo";
       if (/^(con|prn|aux|nul|com\d|lpt\d)$/i.test(base)) base = `${base} photo`;
-      let out = path.join(dir, `${base}${ext}`);
-      for (let n = 2; fs.existsSync(out); n++) out = path.join(dir, `${base} (${n})${ext}`);
       try {
-        // Only a real file of the photos folder: a link there could point anywhere.
-        const st = await fs.promises.lstat(path.join(src, f.file));
-        if (!st.isFile()) throw new Error('not a file');
-        await fs.promises.copyFile(path.join(src, f.file), out, fs.constants.COPYFILE_EXCL);
+        // (Asked for by the name it had before it was optimized: the file it is now.)
+        const now = f.file.startsWith('pv/') ? await server.imports.nowOf(f.file).catch(() => null) : null;
+        const from = await photoSource(now ? now.file : f.file);
+        // An optimized photo is saved as a JPEG: not every program opens AVIF. (One of the person's own stays one.)
+        const own = path.extname(from).toLowerCase();
+        const convert = own === OPTIMIZED && !!now && now.ours;
+        const ext = convert ? '.jpg' : own;
+        let out = path.join(dir, `${base}${ext}`);
+        for (let n = 2; fs.existsSync(out); n++) out = path.join(dir, `${base} (${n})${ext}`);
+        if (convert) {
+          const jpeg = await theOptimizer().toJpeg(await fs.promises.readFile(from));
+          if (!jpeg) throw new Error('it could not be read');
+          const st = await fs.promises.stat(from);
+          const fh = await fs.promises.open(out, 'wx');
+          try {
+            await fh.writeFile(jpeg);
+            await fh.utimes(st.atime, st.mtime);
+          } catch (err) {
+            await fh.close();
+            await fs.promises.rm(out, { force: true }); // (a full drive: not half a photo)
+            throw err;
+          }
+          await fh.close();
+        } else await fs.promises.copyFile(from, out, fs.constants.COPYFILE_EXCL);
         saved++;
       } catch {
         failed++;
@@ -718,6 +1019,92 @@ function setUpPhotoCopies() {
     if (!fromSender(e) || !photoCopiesLast) return false;
     shell.openPath(photoCopiesLast);
     return true;
+  });
+}
+
+// ---- importing photos and videos (lib/imports.cjs, public/libimport.js) ----
+// The import runs in a process of its own (electron/library-worker.cjs), small pictures and the playback check in a
+// hidden window (electron/looks.cjs). Folders and files are only the ones picked here or dropped on the window.
+let stayAwake = null;
+const looks = createLooks({ origin: () => (appUrl || '').replace(/\/$/, ''), imports: server.imports, giveSecret });
+const importHost = {
+  spawn(file, env) {
+    const p = utilityProcess.fork(file, [], { env: Object.fromEntries(Object.entries(env).filter(([, v]) => v !== undefined)), serviceName: 'AllMyLife import', stdio: 'inherit' });
+    return { post: (m) => p.postMessage(m), onMessage: (fn) => p.on('message', fn), onExit: (fn) => p.on('exit', fn), kill: () => p.kill() };
+  },
+  // (The library is open before the page's address is known. No answer then would be taken for a file that can't be looked at.)
+  look: (job) => isUp.then(() => (appUrl ? looks.look(job) : null)),
+  looksDir: __dirname,
+  // The computer doesn't go to sleep in the middle of an import (the screen still may).
+  onBusy(on) {
+    if (on && stayAwake === null) stayAwake = powerSaveBlocker.start('prevent-app-suspension');
+    else if (!on && stayAwake !== null) {
+      powerSaveBlocker.stop(stayAwake);
+      stayAwake = null;
+    }
+  },
+  // (A test run is never offered the real Pictures folder: one that brought photos back wrote its made-up ones there, 29 Dec 2026.)
+  pictures: () => (TEST_DIR ? process.env.ALLMYLIFE_TEST_PICTURES || path.join(path.dirname(TEST_DIR), 'Pictures') : app.getPath('pictures')),
+  appDirs: app.isPackaged ? [path.dirname(process.execPath), process.resourcesPath] : [],
+};
+function setUpImports() {
+  const fromSender = (e) => win && e.sender === win.webContents;
+  const offer = (paths) => ({ token: server.imports.offerSource(paths), names: paths.slice(0, 20).map((p) => path.basename(p) || p), count: paths.length });
+  const PICTURES = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif', 'bmp'];
+  const DIALOGS = {
+    // An import begun in Documents.
+    docfolder: { title: 'Choose a folder of documents', buttonLabel: 'Choose', properties: ['openDirectory', 'multiSelections'], in: 'documents' },
+    docfiles: { title: 'Choose documents', buttonLabel: 'Choose', properties: ['openFile', 'multiSelections'], in: 'documents', filters: [{ name: 'Documents and pictures', extensions: [...new Set([...Object.values(docs.ENDINGS).flat().map((e) => e.slice(1)), ...PICTURES])] }, { name: 'All files', extensions: ['*'] }] },
+    folder: { title: 'Choose a folder of photos and videos', buttonLabel: 'Choose', properties: ['openDirectory', 'multiSelections'] },
+    files: { title: 'Choose photos and videos', buttonLabel: 'Choose', properties: ['openFile', 'multiSelections'] },
+    target: { title: 'Choose where AllMyLife keeps your photos, videos and documents', buttonLabel: 'Choose', properties: ['openDirectory', 'createDirectory'] },
+    // Looking after Photos and Videos (lib/keep.cjs, public/keep.js).
+    move: { title: 'Choose where to move your photos, videos and documents', buttonLabel: 'Choose', properties: ['openDirectory', 'createDirectory'] },
+    mirror: { title: 'Choose a folder for your backup, best on another drive', buttonLabel: 'Choose', properties: ['openDirectory', 'createDirectory'] },
+    backup: { title: 'Choose the folder with the backup of your photos, videos and documents', buttonLabel: 'Choose', properties: ['openDirectory'] },
+    find: { title: 'Choose the folder your photos, videos and documents are in', buttonLabel: 'Choose', properties: ['openDirectory'] },
+  };
+  ipcMain.handle('import-pick', async (e, kind) => {
+    if (!fromSender(e) || !Object.hasOwn(DIALOGS, kind)) return null;
+    const source = ['folder', 'files', 'docfolder', 'docfiles'].includes(kind); // what to import; the others are a place of ours
+    let paths;
+    const test = !app.isPackaged && process.env[source ? 'ALLMYLIFE_TEST_IMPORT' : 'ALLMYLIFE_TEST_IMPORT_TO']; // tests: no Open window
+    if (test) paths = [test];
+    else {
+      const { in: at = 'pictures', ...box } = DIALOGS[kind];
+      const r = await dialog.showOpenDialog(win, { ...box, defaultPath: app.getPath(at) });
+      if (r.canceled || !r.filePaths.length) return { canceled: true };
+      paths = r.filePaths;
+    }
+    return source ? offer(paths) : { token: server.imports.offerFolder(paths[0]) };
+  });
+  // Settings: the Photos and Videos folder, in File Explorer. → false when it isn't there.
+  ipcMain.handle('import-show-folder', async (e) => {
+    if (!fromSender(e)) return false;
+    const f = await server.imports.folder();
+    if (!f || f.state !== 'ok') return false;
+    if (!app.isPackaged && process.env.ALLMYLIFE_TEST_IMPORT_TO) return f.dir; // tests: no window of its own
+    return !(await shell.openPath(f.dir));
+  });
+  // A document in its own program. Which file that is, and that it is a document or a picture, the server says (docToOpen,
+  // lib/imports.cjs); the page only names the item. → { ok } or { error, why }
+  ipcMain.handle('document-open', async (e, id) => {
+    if (!fromSender(e) || typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) return { error: 'AllMyLife can’t open that.', why: 'missing' };
+    try {
+      const file = await server.imports.docToOpen(id);
+      if (!app.isPackaged && process.env.ALLMYLIFE_TEST_IMPORT_TO) return { ok: true, file }; // tests: no other program starts
+      const no = await shell.openPath(file);
+      return no ? { error: 'Windows couldn’t open this file. There may be no program for it on this computer.', why: 'no-program' } : { ok: true };
+    } catch (err) {
+      if (!err.status) console.error(err);
+      return { error: err.status ? err.message : 'AllMyLife can’t open that.', why: err.why || 'other' };
+    }
+  });
+  // Did a file that is being added to a memory come from the internet? → the number of its mark, or null (lib/webmark.cjs).
+  ipcMain.handle('document-zone', (e, file) => (fromSender(e) && typeof file === 'string' && path.isAbsolute(file) ? webmark.zoneOf(file) : null));
+  ipcMain.handle('import-dropped', (e, paths) => {
+    if (!fromSender(e) || !Array.isArray(paths) || !paths.length || !paths.every((p) => typeof p === 'string' && path.isAbsolute(p))) return { error: 'AllMyLife can’t open what was dropped. Use Import… to choose it.' };
+    return offer(paths);
   });
 }
 
@@ -938,8 +1325,11 @@ app.on('before-quit', (e) => {
       }
       closeChecked = true;
     }
+    await moving; // the memories folder being moved: it ends whole, or as it was
     await new Promise((r) => setTimeout(r, 200)); // a last save sent while closing
+    await server.imports.close().catch(() => {}); // an import pauses, and is offered again at the next start
     await server.whenIdle();
+    await server.closeLibrary().catch(() => {}); // lets go of library.lock
     readyToQuit = true;
     if (installUpdate) installUpdate();
     else app.quit();
@@ -1029,6 +1419,70 @@ async function lifelineSelfTest(js, shot) {
   return out;
 }
 
+// An import from the page's side: what window.LLLibImport answers, and that the app stays quick meanwhile.
+async function importSelfTest(js) {
+  const out = {};
+  let last = Date.now();
+  out.stall = 0;
+  const beat = setInterval(() => {
+    out.stall = Math.max(out.stall, Date.now() - last - 10);
+    last = Date.now();
+  }, 10);
+  const until = (test) => js(`new Promise((resolve) => { const stop = LLLibImport.watch((s) => { if (${test}) { setTimeout(() => stop()); resolve(s); } }); })`);
+  out.available = await js('LLLibImport.available()');
+  out.picked = await js('LLLibImport.pickFolder().then((p) => { window.__picked = p; return { names: p.names, count: p.count }; })');
+  // Dropped files: real ones have a path, one the page made up has none.
+  out.madeUp = await js(`LLLibImport.dropped([new File(['x'], 'x.jpg')]).then(() => 'taken', (e) => e.message)`);
+  win.webContents.debugger.attach('1.3');
+  await js(`document.body.insertAdjacentHTML('beforeend', '<input type="file" id="testDrop" multiple hidden>')`);
+  const { root } = await win.webContents.debugger.sendCommand('DOM.getDocument');
+  const { nodeId } = await win.webContents.debugger.sendCommand('DOM.querySelector', { nodeId: root.nodeId, selector: '#testDrop' });
+  await win.webContents.debugger.sendCommand('DOM.setFileInputFiles', { nodeId, files: [path.join(process.env.ALLMYLIFE_TEST_IMPORT, 'one.jpg')] });
+  win.webContents.debugger.detach();
+  out.dropped = await js(`LLLibImport.dropped(document.querySelector('#testDrop').files).then((p) => p && p.names, (e) => e.message)`);
+  await js('LLLibImport.scan(__picked.token)');
+  await until(`s.job && s.job.phase === 'planned'`);
+  out.plan = await js('LLLibImport.plan().then((p) => ({ status: p.status, need: p.need }))');
+  out.suggested = await js('LLLibImport.folder()');
+  out.target = await js('LLLibImport.pickTarget().then((t) => { window.__target = t; return t; })');
+  out.folder = await js('LLLibImport.useFolder(__target.token)');
+  await js('LLLibImport.start({ timeline: true, optimize: true })');
+  out.awake = stayAwake !== null && powerSaveBlocker.isStarted(stayAwake);
+  out.done = await until(`s.job && s.job.phase === 'done'`);
+  out.awakeAfter = stayAwake !== null;
+  out.waiting = await js(`LLLibImport.files(${JSON.stringify(out.done.job.id)}, 'waiting')`);
+  await until('s.looksLeft === 0');
+  clearInterval(beat);
+  // Every file, small picture and still loads in the page, a video plays there.
+  await js('__allmylifeUndo.lib ? __allmylifeUndo.lib.load(false) : null').catch(() => {});
+  out.shown = await js(`fetch('api/library').then((r) => r.json()).then(async (l) => {
+    const rows = l.items.map((r) => Object.fromEntries(l.cols.map((c, i) => [c, r[i]]))).filter((i) => i.file.startsWith('pv/'));
+    const size = (src) => new Promise((ok) => { const i = new Image(); i.onload = () => ok([i.naturalWidth, i.naturalHeight]); i.onerror = () => ok(null); i.src = src; });
+    const video = (src) => new Promise((ok) => { const v = document.createElement('video'); v.onloadeddata = () => ok([v.videoWidth, v.videoHeight]); v.onerror = () => ok(null); v.src = src; });
+    const out = [];
+    for (const r of rows) out.push({ file: r.file, kind: r.kind, shows: r.shows, w: r.w, h: r.h, secs: r.secs, last_by: r.last_by, small: r.thumb || r.poster ? await size(LLLibImport.url(r.thumb || r.poster)) : null, full: r.kind === 'video' ? await video(LLLibImport.url(r.file)) : await size(LLLibImport.url(r.file)) });
+    return out;
+  })`);
+  // Save copies of an optimized photo: a JPEG, for other programs.
+  if (process.env.ALLMYLIFE_TEST_PICK) out.copies = await js(`allmylifeDesktop.photos.saveCopies([{ file: ${JSON.stringify((out.shown.find((x) => /river/.test(x.file)) || {}).file)}, name: 'River.avif' }, { file: 'pv/Camera/river.jpg', name: 'By its old name.jpg' }])`);
+  // The hidden window can read nothing but the file it is given.
+  const hidden = BrowserWindow.getAllWindows().find((w) => w !== win);
+  out.hidden = hidden ? { visible: hidden.isVisible(), others: await hidden.webContents.executeJavaScript(`Promise.all(['/api/data', '/', '/photos/pa000001.jpg'].map((u) => fetch(u).then((r) => r.status, () => 'refused')))`) } : null;
+  // An ended look's address is no good any more.
+  const g = server.imports.grant(path.join(process.env.ALLMYLIFE_TEST_IMPORT, 'one.jpg'));
+  const get = () => js(`fetch(${JSON.stringify(g.url)}, { headers: { Range: 'bytes=0-1' } }).then((r) => r.status)`);
+  out.grant = [await get(), await get(), (g.end(), await get())];
+  // Closed in the middle of the next one: it is paused, and said so at the next start (tests/library-import.cjs looks).
+  if (process.env.ALLMYLIFE_TEST_IMPORT_AGAIN) {
+    const t = server.imports.offerSource([process.env.ALLMYLIFE_TEST_IMPORT_AGAIN]);
+    await js(`LLLibImport.scan(${JSON.stringify(t)})`);
+    await until(`s.job && s.job.phase === 'planned'`);
+    await js('LLLibImport.start({ optimize: true })');
+    out.closing = await until(`s.job && s.job.phase === 'copying' && s.job.done > 3`);
+  }
+  return out;
+}
+
 // ---- self-test (dev runs only, used by tests/run.cjs) ----
 function runSelfTest(port) {
   const report = { checks: {}, error: null };
@@ -1069,6 +1523,12 @@ function runSelfTest(port) {
         clearTimeout(timer);
         return done();
       }
+      // ALLMYLIFE_TEST_IMPORT: only an import, driven through the page's own calls (npm test -- --only implooks).
+      if (process.env.ALLMYLIFE_TEST_IMPORT) {
+        report.checks.import = await importSelfTest(js);
+        clearTimeout(timer);
+        return done();
+      }
       // ALLMYLIFE_TEST_LIFELINE_DIR: only the first start after LifeLine (npm test -- --only lifeline).
       if (process.env.ALLMYLIFE_TEST_LIFELINE_DIR) {
         report.checks.lifeline = await lifelineSelfTest(js, shotEarly);
@@ -1076,6 +1536,8 @@ function runSelfTest(port) {
         return done();
       }
       report.checks.serverPort = port;
+      // Another program on this computer, which doesn't have the secret of this start.
+      report.checks.withoutSecret = await new Promise((r) => require('http').get(`${appUrl}api/data`, (x) => (x.resume(), r(x.statusCode))).on('error', (err) => r(err.message)));
       const shot = async (name) => {
         if (!process.env.ALLMYLIFE_TEST_SHOTS) return;
         fs.mkdirSync(process.env.ALLMYLIFE_TEST_SHOTS, { recursive: true });
@@ -1172,7 +1634,7 @@ function runSelfTest(port) {
       report.checks.autoDownload.file = fs.existsSync(PREFS_FILE) ? JSON.parse(fs.readFileSync(PREFS_FILE, 'utf8')) : null;
       await js(`(async () => { document.querySelector('#modal [data-update-auto]').click(); await new Promise(r => setTimeout(r, 300)); document.querySelector('#modal [type="submit"]').click(); })()`);
       report.checks.autoDownload.fileBack = fs.existsSync(PREFS_FILE) ? JSON.parse(fs.readFileSync(PREFS_FILE, 'utf8')) : null;
-      // Settings: rows with no ×, the update status with when it was checked, and Back up now
+      // Settings: rows with no ×, the update status with when it was checked, and Back up everything
       // (saved into ALLMYLIFE_TEST_BACKUP_TO instead of asking with the Save window).
       checkedAt = Date.now() - 5 * 60 * 1000;
       setUpdate({ status: 'latest' });
@@ -1184,7 +1646,8 @@ function runSelfTest(port) {
         const row = () => m.querySelector('[data-backup-row]').innerText;
         const out = { hasX: !!m.querySelector('.x'), heads: [...m.querySelectorAll('.set-tab > span:not(.set-flag)')].map(h => h.textContent), shown: m.querySelector('[role=tabpanel]:not([hidden]) h3').textContent, status: m.querySelector('[data-set-status]').textContent, update: m.querySelector('[data-set-update]').innerText, backupBefore: row() };
         m.querySelector('[data-backup]').click();
-        for (let i = 0; i < 100 && !/Last backup/.test(row()); i++) await new Promise(r => setTimeout(r, 100));
+        m.querySelector('[data-backup-more]').open = true;
+        for (let i = 0; i < 100 && !/Timeline\\s*today at/.test(row()); i++) await new Promise(r => setTimeout(r, 100));
         out.backupAfter = row();
         out.pillTitle = document.querySelector('#savePill').title;
         return out;
@@ -1275,7 +1738,8 @@ function runSelfTest(port) {
           if (!m.hidden && m.querySelector('[data-close]')) m.querySelector('[data-close]').click();
           await wait(200);
           document.querySelector('#toast').hidden = true;
-          document.querySelector('#snapBtn').click();
+          document.querySelector('#exploreBtn').click();
+          document.querySelector('#ctxMenu [data-ctx="snap"]').click();
           let dl = null;
           for (let i = 0; i < 100 && !(dl && !dl.disabled); i++) { await wait(100); dl = m.querySelector('[data-dl]'); }
           const label = dl ? dl.textContent : '';
@@ -1337,7 +1801,7 @@ function runSelfTest(port) {
       await js(`window.open('https://github.com/alistotleLB/AllMyLife'); 1`);
       report.checks.linksOpenOutside = opened.slice();
       report.checks.dataDir = server.DATA_DIR;
-      // Your photos → Save copies: only files of the photos folder, under the page's names made safe,
+      // Personal Media Library → Save copies: only files of the photos folder, under the page's names made safe,
       // into the folder picked; nothing overwritten (a second copy gets " (2)").
       if (process.env.ALLMYLIFE_TEST_PICK) {
         const pdir = path.join(folder.dataDir, 'photos');
@@ -1351,6 +1815,21 @@ function runSelfTest(port) {
           const none = await d.saveCopies([{ file: 'nothere99.jpg', name: 'Missing' }]);
           return { first, again, none };
         })()`);
+        // And of the Photos and Videos folder ("pv/…"): only from inside it, never through a link or AllMyLife's own part.
+        const box = path.join(path.dirname(folder.dataDir), 'Self test photos');
+        fs.mkdirSync(box, { recursive: true });
+        await js(`fetch('api/library/folder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ folder: '${server.imports.offerFolder(box)}' }) }).then((r) => r.status)`);
+        const pv = (await server.imports.folder(true)).dir;
+        const outside = path.join(path.dirname(folder.dataDir), 'Self test outside');
+        fs.mkdirSync(path.join(pv, 'Added to memories', '2021', '06'), { recursive: true });
+        fs.mkdirSync(outside, { recursive: true });
+        fs.writeFileSync(path.join(pv, 'Added to memories', '2021', '06', 'Été 1.jpg'), 'copy-me-too');
+        fs.writeFileSync(path.join(outside, 'secret.jpg'), 'not-this');
+        fs.symlinkSync(outside, path.join(pv, 'linked'), 'junction');
+        report.checks.pvCopies = await js(`window.allmylifeDesktop.photos.saveCopies([
+          { file: 'pv/Added to memories/2021/06/Été 1.jpg', name: '2021-06-05 Lisbon.jpg' }, { file: 'pv/linked/secret.jpg', name: 'Linked.jpg' },
+          { file: 'pv/../Self test outside/secret.jpg', name: 'Up.jpg' }, { file: 'pv/.allmylife/folder.json', name: 'Own.json' }])`);
+        report.checks.pvFolderSet = pv;
       }
       if (process.env.ALLMYLIFE_TEST_PICK) {
         const st = {};
@@ -1358,7 +1837,7 @@ function runSelfTest(port) {
           document.querySelector('#modal [data-close]') && document.querySelector('#modal [data-close]').click();
           document.querySelector('#menu [data-act="settings"]').click();
           for (let i = 0; i < 20 && document.querySelector('#modal [data-storage-path]')?.textContent === '…'; i++) await new Promise(r => setTimeout(r, 100));
-          return { path: document.querySelector('#modal [data-storage-path]')?.title, buttons: [...document.querySelectorAll('#modal [data-storage-act]:not([hidden])')].map(b => b.textContent) };
+          return { path: document.querySelector('#modal [data-storage-path]')?.textContent, buttons: [...document.querySelectorAll('#modal [data-storage-act]:not([hidden])')].map(b => b.textContent) };
         })()`);
         await shotEarly('settings-folder');
         st.confirm = await js(`(async () => {

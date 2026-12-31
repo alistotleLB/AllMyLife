@@ -6,10 +6,13 @@
 // file must come back byte for byte; the page's own reader (readZip in app.js, the browser
 // version's way) must find every file in it too. The server's memory stays low throughout. Older
 // backups still restore: a plain LifeLine zip (lifeline.json inside) and a bare .json timeline.
-// Needs about 17 GB free in the temp folder; everything made here is removed at the end.
+// The sizes are real, the disk space is not: the videos are nearly all zeros, and the folder has Windows' own
+// compression on, so the four copies (made, saved twice, restored) cost about 2 GB of SSD writes per run instead
+// of 23 (27 Dec 2026; most of it is the 70,000 small files). Where that can't be switched on, the check stops before it writes them.
+// Everything made here is removed at the end; what a stopped run left is removed by the next one.
 // Run alone with: npm test -- --only bigbackup
 
-const { spawn } = require('child_process');
+const { spawn, execFileSync } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
@@ -26,6 +29,8 @@ const PHOTO_PAIRS = 35000; // a photo and its thumbnail each: 70,000 files
 const VIDEOS = 3;
 const VIDEO_SIZE = Math.round(1.77 * GiB); // under the 2 GB a video may be; 3 of them pass 5 GB
 const CHUNK = 8 * 1024 * 1024;
+const PIECE = 1024 * 1024;
+const PREFIX = 'allmylife-test-bigzip-';
 
 function request(port, method, url, body) {
   return new Promise((resolve, reject) => {
@@ -54,8 +59,8 @@ function download(port, url, file) {
   });
 }
 
-// The made-up photos: small, each different. The videos: 8 MB pieces that each carry their own
-// number, so a piece in the wrong place can't pass for the right one.
+// The made-up photos: small, each different. The videos: zeros, except that every 1 MB carries the video's
+// number, its own number and 48 bytes made from both, so a piece in the wrong place can't pass for the right one.
 const photoBytes = (name, i) => {
   const b = Buffer.alloc(300 + ((i * 7919) % 1700));
   const tag = Buffer.from(`${name}:${i}:`);
@@ -63,16 +68,60 @@ const photoBytes = (name, i) => {
   return b;
 };
 function writeVideo(file, v) {
-  const piece = crypto.randomBytes(CHUNK);
+  const piece = Buffer.alloc(PIECE);
   const fd = fs.openSync(file, 'w');
   try {
-    for (let at = 0, n = 0; at < VIDEO_SIZE; at += CHUNK, n++) {
-      piece.writeUInt32LE(v, 0);
-      piece.writeUInt32LE(n, 4);
-      fs.writeSync(fd, piece, 0, Math.min(CHUNK, VIDEO_SIZE - at));
+    for (let at = 0, n = 0; at < VIDEO_SIZE; at += PIECE, n++) {
+      piece.writeUInt32LE(v + 1, 0);
+      piece.writeUInt32LE(n + 1, 4);
+      crypto.createHash('sha384').update(`${v}:${n}`).digest().copy(piece, 8);
+      fs.writeSync(fd, piece, 0, Math.min(PIECE, VIDEO_SIZE - at));
     }
   } finally {
     fs.closeSync(fd);
+  }
+}
+
+// The space a file really takes on the disk, in bytes. Windows knows it only once the file is flushed: until then
+// it gives the full size.
+const onDisk = (file) => {
+  const fd = fs.openSync(file, 'r+');
+  try {
+    fs.fsyncSync(fd);
+    return fs.fstatSync(fd).blocks * 512;
+  } finally {
+    fs.closeSync(fd);
+  }
+};
+// Turns on Windows' compression for a new, empty folder (everything made in it inherits it), and tries it.
+function squeeze(dir) {
+  try {
+    execFileSync('compact.exe', ['/c', dir], { stdio: 'pipe', windowsHide: true });
+    const probe = path.join(dir, 'probe');
+    fs.writeFileSync(probe, Buffer.alloc(CHUNK));
+    const ok = onDisk(probe) < CHUNK / 8;
+    fs.rmSync(probe);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+// A run that was stopped halfway leaves its folder behind. Each folder names the process that made it, so
+// only folders whose process is gone are removed, never those of a run in another session.
+function clearStopped() {
+  for (const n of fs.readdirSync(os.tmpdir()).filter((x) => x.startsWith(PREFIX))) {
+    const dir = path.join(os.tmpdir(), n);
+    try {
+      const pid = Number(fs.readFileSync(path.join(dir, 'pid.txt'), 'utf8'));
+      if (!Number.isInteger(pid) || pid <= 0) continue;
+      try {
+        process.kill(pid, 0); // only asks whether it is running
+        continue;
+      } catch (err) {
+        if (err.code !== 'ESRCH') continue;
+      }
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+    } catch {} // no name in it, or in use: left alone
   }
 }
 
@@ -182,15 +231,18 @@ function plainZip(files) {
 }
 
 // The server, started in a child process with its own data folder. It offers the given files as
-// the desktop's Open window would (offerFile), and says how much memory it has used at most.
-function startServer(dataDir, port, offer = []) {
+// the desktop's Open window would (offerFile), and says how much memory it has held at most: what is in use, not what Windows
+// counts as the program's (rss). Freed memory stays in that for a while, so it came to 314 to 486 MB with the same code (28 Dec
+// 2026), while never more than about 210 MB was in use.
+function startServer(dataDir, port, offer = [], { args = [], env = {} } = {}) {
   const script = `
     const s = require(${JSON.stringify(path.join(ROOT, 'server.js'))});
     let max = 0;
-    setInterval(() => (max = Math.max(max, process.memoryUsage().rss)), 100);
-    process.stdin.on('data', (d) => String(d).includes('rss') && console.log('RSS ' + Math.max(max, process.memoryUsage().rss)));
+    const look = () => { const m = process.memoryUsage(); return (max = Math.max(max, m.heapUsed + m.external)); };
+    setInterval(look, 50);
+    process.stdin.on('data', (d) => String(d).includes('held') && console.log('HELD ' + look()));
     s.start(${port}, 1).then(() => console.log('READY ' + JSON.stringify(${JSON.stringify(offer)}.map((f) => s.offerFile(f)))));`;
-  const child = spawn(process.execPath, ['-e', script], { env: { ...process.env, ALLMYLIFE_DATA_DIR: dataDir }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  const child = spawn(process.execPath, [...args, '-e', script], { env: { ...process.env, ALLMYLIFE_DATA_DIR: dataDir, ...env }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
   let out = '';
   const ready = new Promise((resolve, reject) => {
     child.stdout.on('data', (d) => {
@@ -198,19 +250,21 @@ function startServer(dataDir, port, offer = []) {
       const m = /READY (.*)\n/.exec(out);
       if (m) resolve(JSON.parse(m[1]));
     });
-    child.on('exit', () => reject(new Error(`the server stopped: ${out}`)));
+    let err = '';
+    child.stderr.on('data', (d) => (err = (err + d).slice(-2000)));
+    child.on('exit', (code) => setTimeout(() => reject(new Error(`the server stopped (${code}): ${out} ${err}`)), 100));
     setTimeout(() => reject(new Error('the server did not start')), 15000);
   });
-  const rss = () =>
+  const held = () =>
     new Promise((resolve) => {
       const from = out.length;
       const look = setInterval(() => {
-        const m = /RSS (\d+)/.exec(out.slice(from));
+        const m = /HELD (\d+)/.exec(out.slice(from));
         if (m) clearInterval(look), resolve(Number(m[1]));
       }, 20);
-      child.stdin.write('rss\n');
+      child.stdin.write('held\n');
     });
-  return { child, ready, rss };
+  return { child, ready, held };
 }
 
 // The desktop's restore: the timeline, then the photos and videos as one line of JSON per step.
@@ -269,12 +323,15 @@ async function pageReadZip() {
 }
 
 async function check() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'allmylife-test-bigbackup-'));
+  clearStopped();
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), PREFIX));
+  fs.writeFileSync(path.join(root, 'pid.txt'), String(process.pid));
   const servers = [];
   const took = {};
   let t = Date.now();
   const lap = (k) => ((took[k] = Math.round((Date.now() - t) / 1000)), (t = Date.now()));
   try {
+    expect(squeeze(root), `Windows can't compress ${root}, so this check would write 23 GB: nothing was tried`);
     // ---- the made-up timeline: 700 memories with 50 photos each, and 3 videos ----
     const data = path.join(root, 'life', 'data');
     const photos = path.join(data, 'photos');
@@ -317,13 +374,14 @@ async function check() {
     expect(fs.existsSync(exeZip) && !fs.existsSync(`${exeZip}.part`), '--backup-to did not leave a finished .zip');
     lap('exe');
     const z = zipIndex(exeZip);
-    expect(z.zip64 && z.count === files.length + 2 && z.eocdCount === 0xffff && z.eocdOff === 0xffffffff, `the backup is not a ZIP64 file of ${files.length + 2} entries: ${JSON.stringify({ zip64: z.zip64, count: z.count, eocdCount: z.eocdCount })}`);
+    expect(z.zip64 && z.count === files.length + 3 && z.eocdCount === 0xffff && z.eocdOff === 0xffffffff, `the backup is not a ZIP64 file of ${files.length + 3} entries (the timeline, README, library and files): ${JSON.stringify({ zip64: z.zip64, count: z.count, eocdCount: z.eocdCount })}`);
     const late = z.entries.find((e) => e.name === 'photos/p000000.jpg');
     expect(late && late.at > 4 * GiB, 'the first photo does not start past 4 GB in the backup, so ZIP64 places were not tried');
     expect(z.entries.filter((e) => e.name.startsWith('photos/')).map((e) => e.name.slice(7)).join('|') === files.join('|'), 'the backup does not hold exactly the timeline’s photos and videos');
 
     // ---- Back up now: the same file through GET /api/backup.zip, with the server's memory ----
-    const port = 4851;
+    const freePort = () => new Promise((done) => { const s = require('net').createServer().listen(0, '127.0.0.1', () => { const { port: n } = s.address(); s.close(() => done(n)); }); }); // (a fixed one can be another program's)
+    const port = await freePort();
     const own = startServer(data, port);
     servers.push(own.child);
     await own.ready;
@@ -331,11 +389,14 @@ async function check() {
     expect(chk.ok === true && chk.photos === PHOTO_PAIRS && chk.videos === VIDEOS && chk.bytes > 5 * GiB, `Back up now's check: ${JSON.stringify(chk)}`);
     const menuZip = path.join(root, 'From the menu.zip');
     expect((await download(port, '/api/backup.zip', menuZip)) === 200, 'Back up now did not answer 200');
-    const listing = (x) => x.entries.map((e) => `${e.name} ${e.crc} ${e.usize}`).join('\n');
+    const disk = [exeZip, menuZip, ...videoNames.map((n) => path.join(photos, n))].reduce((n, f) => n + onDisk(f), 0);
+    expect(disk < GiB, `the videos and both backups take ${(disk / GiB).toFixed(1)} GB on the disk instead of a fraction of one`);
+    // library.db is a live file (each opening logs its own start): compared by name only.
+    const listing = (x) => x.entries.map((e) => (e.name === 'library.db' ? e.name : `${e.name} ${e.crc} ${e.usize}`)).join('\n');
     const zm = zipIndex(menuZip);
     expect(listing(zm) === listing(z), 'Back up now and --backup-to saved different files');
-    const backupRss = await own.rss();
-    expect(backupRss < 400 * 1024 ** 2, `the server used ${Math.round(backupRss / 1024 ** 2)} MB making a 5 GB backup`);
+    const backupHeld = await own.held();
+    expect(backupHeld < 300 * 1024 ** 2, `the server held ${Math.round(backupHeld / 1024 ** 2)} MB making a 5 GB backup`);
     own.child.kill();
     fs.rmSync(menuZip, { force: true });
     lap('menu');
@@ -348,7 +409,7 @@ async function check() {
     fs.writeFileSync(bareJson, oldTimeline);
     const back = path.join(root, 'restored', 'data');
     fs.mkdirSync(back, { recursive: true });
-    const rport = 4852;
+    const rport = await freePort();
     const rs = startServer(back, rport, [exeZip, lifelineZip, bareJson, path.join(root, 'From the menu.zip')]);
     servers.push(rs.child);
     const [tBig, tOld, tJson, tGone] = await rs.ready;
@@ -356,17 +417,18 @@ async function check() {
     expect(big.info.photos === PHOTO_PAIRS && big.info.videos === VIDEOS && big.info.files === files.length, `the restore counted ${JSON.stringify({ photos: big.info.photos, videos: big.info.videos, files: big.info.files })}`);
     expect(JSON.stringify(big.info.timeline) === timeline, 'the restored timeline is not the one backed up');
     expect(big.last.end && big.last.failed === 0 && big.last.done === files.length && big.lines.length > 2, `putting the photos back ended with ${JSON.stringify(big.last)} after ${big.lines.length} lines`);
-    const restoreRss = await rs.rss();
-    expect(restoreRss < 400 * 1024 ** 2, `the server used ${Math.round(restoreRss / 1024 ** 2)} MB restoring a 5 GB backup`);
+    const restoreHeld = await rs.held();
+    expect(restoreHeld < 300 * 1024 ** 2, `the server held ${Math.round(restoreHeld / 1024 ** 2)} MB restoring a 5 GB backup`);
     lap('restore');
     const got = fs.readdirSync(path.join(back, 'photos')).sort();
     expect(got.join('|') === files.join('|'), `restored ${got.length} files instead of ${files.length}`);
     for (const f of files) expect(sameFile(path.join(photos, f), path.join(back, 'photos', f)), `${f} did not come back byte for byte`);
     // Again: everything is already there, so nothing is written and nothing fails.
-    const again = startServer(back, 4853, [exeZip]);
+    const aport = await freePort();
+    const again = startServer(back, aport, [exeZip]);
     servers.push(again.child);
     const [tAgain] = await again.ready;
-    const a2 = await restore(4853, tAgain);
+    const a2 = await restore(aport, tAgain);
     expect(a2.last.end && a2.last.failed === 0, `restoring the same backup again: ${JSON.stringify(a2.last)}`);
     again.child.kill();
     // A plain LifeLine zip and a bare timeline still restore; a token works for one restore only.
@@ -384,7 +446,7 @@ async function check() {
     // ---- the browser version's reader (readZip in app.js) on the same file ----
     const readZip = await pageReadZip();
     const zip = await readZip(new FileRange(exeZip, 0, fs.statSync(exeZip).size));
-    expect(zip.entries.length === files.length + 2, `the page's reader found ${zip.entries.length} entries`);
+    expect(zip.entries.length === files.length + 3, `the page's reader found ${zip.entries.length} entries`);
     const je = zip.entries.find((e) => e.name === 'allmylife.json');
     expect(je && (await new Response((await zip.blobOf(je)).stream()).text()) === timeline, 'the page’s reader did not read the timeline back');
     const byName = new Map(zip.entries.map((e) => [e.name, e]));
@@ -405,7 +467,7 @@ async function check() {
       expect((await hash(await zip.blobOf(byName.get(`photos/${f}`)))) === fileHash(path.join(photos, f)), `the page's reader did not read ${f} back`);
     }
     lap('page');
-    const r = { gb: +(total / GiB).toFixed(2), files: files.length, seconds: took, backupMB: Math.round(backupRss / 1024 ** 2), restoreMB: Math.round(restoreRss / 1024 ** 2) };
+    const r = { gb: +(total / GiB).toFixed(2), files: files.length, seconds: took, diskMB: Math.round(disk / 1024 ** 2), backupMB: Math.round(backupHeld / 1024 ** 2), restoreMB: Math.round(restoreHeld / 1024 ** 2) };
     console.log(`    bigbackup: ${JSON.stringify(r)}`);
     return r;
   } finally {
@@ -415,5 +477,5 @@ async function check() {
   }
 }
 
-module.exports = { check };
+module.exports = { check, plainZip, startServer, restore };
 if (require.main === module) check().then(() => console.log('ok'), (err) => (console.error(err), process.exit(1)));

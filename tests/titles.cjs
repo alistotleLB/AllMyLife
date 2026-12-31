@@ -256,7 +256,7 @@ async function app(api, shots) {
   // A record a newer AllMyLife wrote, with a field this one doesn't know: it must survive a save.
   const kept = demo.events.find((e) => e.start && !e.end);
   kept.titles = ['t_quiz'];
-  demo.titles = [{ id: 't_quiz', kind: 'series', title: 'Quiz Night', year: '1996', ids: {}, byHand: true, rating: 5 }];
+  demo.titles = [{ id: 't_quiz', kind: 'series', title: 'Quiz Night', year: '1996', ids: {}, byHand: true, shelf: 5 }];
   fs.writeFileSync(path.join(dir, 'allmylife.json'), JSON.stringify(demo));
   const saved = () => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'allmylife.json'), 'utf8')); } catch { return null; } };
   async function waitSaved(test, what, ms = 8000) {
@@ -284,6 +284,7 @@ async function app(api, shots) {
       await b.waitFor(`document.querySelector('#popover [data-edit]')`, 4000).catch(() => { throw new Error('clicking the memory did not open its card'); });
       await b.click('#popover [data-edit]');
       await b.waitFor(`document.querySelector('#popover form.ev-form [data-media-q]')`, 4000).catch(() => { throw new Error('the memory form has no search box'); });
+      await b.ev(`(() => { const c = document.querySelector('#popover [data-reveal="media"]'); if (c) c.click(); return 1; })()`); // (behind + More while there are none)
     };
     const tap = async (sel) => {
       await b.ev(`(document.querySelector(${JSON.stringify(sel)}).scrollIntoView({ block: 'center' }), 1)`);
@@ -312,7 +313,7 @@ async function app(api, shots) {
     await b.waitFor(`document.querySelectorAll('[data-media-results] .song-row').length === 4`, 4000).catch(async () => { throw new Error(`with no keys the songs did not show (status: ${await status()})`); });
     expect(!api.state.titleCalls().length, 'a search with no keys reached TMDB or RAWG');
     // All is open by default; a kind with no key shows no count.
-    expect(await tabState() === 'songs*=4' && (await b.ev(`document.querySelector('[data-media-tabs]').hidden && document.querySelector('[data-media-q]').placeholder === 'Add a song'`)), `with no keys the tabs read ${await tabState()} (only songs, no tab row)`);
+    expect(await tabState() === 'songs*=4' && (await b.ev(`document.querySelector('[data-media-tabs]').hidden && document.querySelector('[data-media-q]').placeholder === 'Find a song, movie, series or game'`)), `with no keys the tabs read ${await tabState()} (only songs, no tab row)`);
     expect(/^4 results\. Press Enter to add the first, or ↓ to choose\.$/.test(await status()), `with no keys the status reads "${await status()}"`);
 
     // 2. The keys live in Settings: the form's button opens it at the keys and the form closes, keeping
@@ -324,7 +325,7 @@ async function app(api, shots) {
     expect(await b.ev(`document.querySelectorAll('.settings [data-tk] ol').length === 2`), 'Settings does not show how to get each key');
     if (shots) await b.shot(path.join(shots, 'titles-1-keys.png'));
     const putKey = async (s, key) => {
-      await b.ev(`(() => { const i = document.querySelector('.settings [data-tk="${s}"] [data-tk-key]'); i.value = ${JSON.stringify(key)}; i.focus(); return 1; })()`);
+      await b.ev(`(() => { const o = document.querySelector('.settings [data-tk-open="${s}"]'); if (o.getAttribute('aria-expanded') !== 'true') o.click(); const i = document.querySelector('.settings [data-tk="${s}"] [data-tk-key]'); i.value = ${JSON.stringify(key)}; i.focus(); return 1; })()`);
       await b.key('Enter');
     };
     await putKey('tmdb', 'wrongwrongwrongwrongwrong');
@@ -449,7 +450,7 @@ async function app(api, shots) {
     await b.click('#toast button');
     await b.waitFor(`document.querySelector('#popover form.ev-form') && document.querySelectorAll('[data-media-list] .song').length === 3`, 3000).catch(() => { throw new Error('Undo did not put the game back in the open form'); });
     d = await waitSaved((x) => (x.events.find((e) => e.id === target.id).titles || []).length === 3 && x.titles.length === 4, 'three on the memory and four records');
-    expect(d.titles.find((t) => t.id === 't_quiz').rating === 5, 'a field this AllMyLife does not know was lost on saving');
+    expect(d.titles.find((t) => t.id === 't_quiz').shelf === 5, 'a field this AllMyLife does not know was lost on saving');
     await b.ev(`document.querySelector('#popover [data-close]').click()`);
     await sleep(200);
 
@@ -464,79 +465,75 @@ async function app(api, shots) {
     }
     await b.key('Escape');
 
-    // 9. Your library: ⋯ → Your library, grouped by chapter, rows light up their memories.
-    // Everything added to the memory is listed under the name of the chapter it falls in (the demo's
-    // latest-starting chapter that covers the memory's start).
+    // 9. Entertainment Library: a window over the timeline, its titles by year.
+    // Everything added to the memory is under the year the memory starts in.
     const span = await b.ev(`(() => { const e = __allmylifeUndo.data().events.find((x) => x.id === ${JSON.stringify(target.id)}); return { start: e.start, end: e.end }; })()`);
-    const covers = (c) => c.start <= span.start && (c.ongoing || span.start.slice(0, c.end.length) <= c.end);
-    const chapter = demo.chapters.filter(covers).sort((a, z) => (a.start < z.start ? 1 : -1))[0];
-    expect(chapter, `no demo chapter covers the memory (${span.start})`);
-    await b.click('#menuBtn');
-    await b.click('[data-act="library"]');
-    await b.waitFor(`!document.querySelector('#libPanel').hidden && document.querySelectorAll('#libPanel .lib-item').length > 3`, 3000).catch(() => { throw new Error('Your library did not open'); });
-    const counts = await b.ev(`[...document.querySelectorAll('#libPanel [data-lib-kind]')].map((x) => x.textContent).join('|')`);
-    expect(counts === 'All 4|Movies 1|Series 2|Games 1|Music', `the kinds read ${counts}`);
-    const inChapter = await b.ev(`(() => { const g = [...document.querySelectorAll('#libPanel .lib-group')].find((x) => x.querySelector('h3 span').textContent === ${JSON.stringify(chapter.name)}); return g ? [...g.querySelectorAll('.lib-item b')].map((x) => x.textContent).sort().join('|') : null; })()`);
-    expect(inChapter && ['Grandma’s quiz show', 'Paddington', 'Paddington: Adventures in London'].every((t) => inChapter.split('|').includes(t)), `the group “${chapter.name}” holds ${inChapter}`);
-    expect(await b.ev(`document.activeElement === document.querySelector('#libPanel [data-lib-q]')`), 'the keyboard is not in the find box');
+    const openLib = async () => {
+      await b.click('#libraryBtn');
+      await b.waitFor(`!document.querySelector('#libPanel').hidden && document.querySelector('#libPanel .lib-row')`, 2000).catch(() => { throw new Error('Entertainment Library did not open'); });
+    };
+    const find = (q) => b.ev(`(() => { const i = document.querySelector('#libPanel [data-lib-q]'); i.value = ${JSON.stringify(q)}; i.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+    await openLib();
+    const counts = await b.ev(`[...document.querySelectorAll('#libPanel [data-lib-view]')].slice(0, 5).map((x) => [...x.querySelectorAll('span, small')].map((y) => y.textContent).join(' ')).join('|')`);
+    expect(counts === 'All 4|Movies 1|Series 2|Games 1|Music 0', `the kinds read ${counts}`);
+    const inYear = await b.ev(`(() => { const g = [...document.querySelectorAll('#libPanel .lib-group')].find((x) => x.querySelector('h3 b').textContent === ${JSON.stringify(span.start.slice(0, 4))}); return g ? [...g.querySelectorAll('.lib-item b')].map((x) => x.textContent).sort().join('|') : null; })()`);
+    expect(inYear && ['Grandma’s quiz show', 'Paddington', 'Paddington: Adventures in London'].every((t) => inYear.split('|').includes(t)), `the year ${span.start.slice(0, 4)} holds ${inYear}`);
+    await b.waitFor(`document.activeElement === document.querySelector('#libPanel .lib-row')`, 1000).catch(() => { throw new Error('the keyboard is not on the first title'); });
     const before = await b.ev(`__allmylifeUndo.labels().length`);
-    await b.click(`#libPanel .lib-item [data-lib-item^="t:"]`);
-    expect(await b.ev(`!!document.querySelector('#libPanel .lib-item.on [data-lib-item][aria-expanded="true"]')`), 'clicking a row did not open it');
-    // Its memories stay bright and the rest fade, on the next frame.
-    await b.waitFor(`(() => { const ids = [...document.querySelectorAll('#libPanel .lib-item.on .ml-mem')].map((m) => m.dataset.ev); const faded = document.querySelectorAll('#lanes [data-ev][opacity="0.16"]').length; const lit = ids.every((id) => { const g = document.querySelector('#lanes [data-ev="' + CSS.escape(id) + '"]'); return !!g && !g.hasAttribute('opacity'); }); return ids.length > 0 && faded > 3 && lit; })()`, 3000).catch(() => { throw new Error('picking a row did not light up its memories and fade the rest'); });
-    expect(await b.ev(`document.querySelector('#filterBar').hidden`), 'the library highlight showed the filter bar');
-    await b.click(`#libPanel .lib-item.on [data-lib-item]`);
-    await b.waitFor(`!document.querySelector('#libPanel .lib-item.on') && !document.querySelectorAll('#lanes [data-ev][opacity="0.16"]').length`, 3000).catch(() => { throw new Error('clicking the picked row again did not stop the highlight'); });
-    await b.click(`#libPanel .lib-item [data-lib-item^="t:"]`);
-    await b.click(`#libPanel [data-lib-kind="game"]`);
-    expect(await b.ev(`document.querySelectorAll('#libPanel .lib-item').length === 1 && /Adventures in London/.test(document.querySelector('#libPanel .lib-item').textContent)`), 'the Games choice does not show only the game');
-    await b.click(`#libPanel [data-lib-kind="all"]`);
-    await b.ev(`(() => { const i = document.querySelector('#libPanel [data-lib-q]'); i.value = 'quiz'; i.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+    const pickFirst = () => b.click(`#libPanel .lib-item [data-lib-item^="t:"]`);
+    await pickFirst();
+    expect(await b.ev(`!!document.querySelector('#libPanel .lib-item.open [data-lib-item][aria-expanded="true"]') && !document.querySelector('.lib-side').hidden && document.querySelector('#libAboutTitle').textContent === document.querySelector('.lib-item.open b').textContent`), 'clicking a title did not open its details');
+    expect(await b.ev(`document.querySelector('#filterBar').hidden && !document.querySelectorAll('#lanes [data-ev][opacity]').length`), 'open details changed the timeline');
+    await pickFirst();
+    expect(await b.ev(`!document.querySelector('#libPanel .lib-item.open') && document.querySelector('.lib-side').hidden`), 'clicking the open title again did not close its details');
+    await pickFirst();
+    await b.click(`#libPanel [data-lib-view="game"]`);
+    expect(await b.ev(`document.querySelectorAll('#libPanel .lib-item').length === 1 && /Adventures in London/.test(document.querySelector('#libPanel .lib-item').textContent)`), 'the Games view does not show only the game');
+    await b.click(`#libPanel [data-lib-view="music"]`);
+    expect(/No music yet/.test(await b.ev(`document.querySelector('#libPanel [data-lib-none]').textContent`)), 'a view with nothing in it does not say so');
+    await b.click(`#libPanel [data-lib-view="all"]`);
+    await find('quiz');
     expect(await b.ev(`document.querySelectorAll('#libPanel .lib-item').length === 2`), 'finding "quiz" does not show the two quiz shows');
-    await b.ev(`(() => { const i = document.querySelector('#libPanel [data-lib-q]'); i.value = 'zzzz'; i.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
-    expect(/Nothing matches “zzzz”/.test(await b.ev(`document.querySelector('#libPanel .lib-page').textContent`)), 'finding nothing does not say so');
-    await b.ev(`(() => { const i = document.querySelector('#libPanel [data-lib-q]'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+    await find('zzzz');
+    expect(/Nothing matches “zzzz”/.test(await b.ev(`document.querySelector('#libPanel [data-lib-none]').textContent`)), 'finding nothing does not say so');
+    await find('');
     if (shots) await b.shot(path.join(shots, 'titles-5-library.png'));
-    expect(await b.ev(`__allmylifeUndo.labels().length`) === before, 'Your library added an Undo step');
-    // A memory's pill brings it into view and closes nothing else; Esc closes the panel.
-    await b.ev(`[...document.querySelectorAll('#libPanel .lib-row')].find((r) => r.querySelector('b').textContent === 'Paddington').click()`);
+    expect(await b.ev(`__allmylifeUndo.labels().length`) === before, 'Entertainment Library added an Undo step');
+    // A memory in the details opens on the timeline, and the window closes. Esc: the details first, then the window.
+    const openPad = () => b.ev(`([...document.querySelectorAll('#libPanel .lib-row')].find((r) => r.querySelector('b').textContent === 'Paddington').click(), 1)`);
+    await openPad();
     await sleep(400);
     await b.click(`#libPanel .ml-mem[data-ev="${target.id}"]`);
+    await b.waitFor(`document.querySelector('#libPanel').hidden && !document.querySelector('#timeline').inert`, 2000).catch(() => { throw new Error('a memory opened from the details stays under the window'); });
     await sleep(400);
-    expect(await b.ev(`!document.querySelector('#libPanel').hidden`), 'a memory pill closed Your library');
     if (await b.ev(`!document.querySelector('#popover').hidden`)) await b.key('Escape'); // the memory's card, if it opened
-    await b.ev(`document.querySelector('#libPanel [data-lib-q]').focus()`);
-    await b.key('Escape');
-    await b.waitFor(`document.querySelector('#libPanel').hidden`, 2000).catch(() => { throw new Error('Esc did not close Your library'); });
-    await b.waitFor(`!document.querySelectorAll('#lanes [data-ev][opacity="0.16"]').length`, 2000).catch(() => { throw new Error('closing Your library left its highlight on'); });
-    // One slot on the right: opening On this day closes the library.
-    await b.click('#menuBtn');
-    await b.click('[data-act="library"]');
-    await b.waitFor(`!document.querySelector('#libPanel').hidden`, 2000);
-    await b.click('#menuBtn');
-    await b.click('[data-act="otd"]');
-    await b.waitFor(`document.querySelector('#libPanel').hidden && !document.querySelector('#otdPanel').hidden`, 2000).catch(() => { throw new Error('On this day and Your library were open together'); });
-    await b.key('Escape');
-    // A tag picked while a row is lit: the row lets go, and closing the panel keeps the tag's highlight.
-    const openLib = async () => {
-      await b.click('#menuBtn');
-      await b.click('[data-act="library"]');
-      await b.waitFor(`!document.querySelector('#libPanel').hidden && document.querySelector('#libPanel .lib-row')`, 2000);
-    };
     await openLib();
-    await b.click(`#libPanel .lib-item [data-lib-item^="t:"]`);
-    await b.waitFor(`document.querySelector('#libPanel .lib-item.on')`, 2000);
-    await b.click('#tagsBtn');
+    await openPad();
+    await b.key('Escape');
+    expect(await b.ev(`!document.querySelector('#libPanel').hidden && document.querySelector('.lib-side').hidden`), 'Esc did not close the details first');
+    await b.key('Escape');
+    await b.waitFor(`document.querySelector('#libPanel').hidden && !document.querySelector('#timeline').inert`, 2000).catch(() => { throw new Error('Esc did not close Entertainment Library'); });
+    // Opening On this day, or the Personal Media Library, closes it.
+    for (const [act, panel] of [['otd', '#otdPanel'], ['photos', '#photosWin']]) {
+      await openLib();
+      if (act === 'otd') await b.click('#exploreBtn');
+      await b.click(act === 'otd' ? '#ctxMenu [data-ctx="otd"]' : '#photosBtn');
+      await b.waitFor(`document.querySelector('#libPanel').hidden && !document.querySelector('${panel}').hidden`, 2000).catch(() => { throw new Error(`${panel} and Entertainment Library were open together`); });
+      await b.key('Escape');
+      await b.waitFor(`document.querySelector('${panel}').hidden && !document.querySelector('#timeline').inert`, 2000);
+    }
+    // A tag's highlight from before is still there once the window closes.
+    await b.click('#moreBtn');
+    await b.click('#ctxMenu [data-ctx="tags"]');
     await b.waitFor(`document.querySelector('#popover .tag-cloud [data-tag]')`, 2000).catch(() => { throw new Error('the Tags menu did not open'); });
     await b.click('#popover .tag-cloud [data-tag]');
-    expect(await b.ev(`!document.querySelector('#libPanel .lib-item.on') && !document.querySelector('#libPanel [data-lib-item][aria-expanded="true"]')`), 'picking a tag left the library row open');
-    await b.ev(`document.querySelector('#libPanel [data-lib-q]').focus()`);
-    await b.key('Escape');
+    await openLib();
+    await b.click('[data-lib-close]');
     await b.waitFor(`document.querySelector('#libPanel').hidden`, 2000);
-    expect(await b.ev(`!document.querySelector('#filterBar').hidden && document.querySelectorAll('#lanes [data-ev][opacity]').length > 0`), 'closing Your library dropped the tag picked while it was open');
+    expect(await b.ev(`!document.querySelector('#filterBar').hidden && document.querySelectorAll('#lanes [data-ev][opacity]').length > 0`), 'Entertainment Library dropped the tag that was picked before');
     await b.click('#filterBar [data-fb="clear"]');
     await b.waitFor(`document.querySelector('#filterBar').hidden`, 2000).catch(() => { throw new Error('the tag highlight did not clear'); });
-    // Delete and Backspace in Your library or on the scrubber never remove the memories picked on the timeline.
+    // Delete and Backspace in Entertainment Library or on the scrubber never remove the memories picked on the timeline.
     const others = await b.ev(`__allmylifeUndo.data().events.filter((e) => e.start && e.id !== ${JSON.stringify(target.id)}).slice(0, 2).map((e) => e.id)`);
     const nEv = () => b.ev(`__allmylifeUndo.data().events.length`);
     const n1 = await nEv();
@@ -546,14 +543,7 @@ async function app(api, shots) {
     await b.key('Backspace');
     expect(await nEv() === n1, 'Delete in Your library removed the memories picked on the timeline');
     await b.ev(`__allmylifeOnThisDay.multi([]); 1`);
-    await b.click(`#lanes [data-ev="${target.id}"] .shape`);
-    await b.waitFor(`document.querySelector('#popover .ev-card')`, 3000).catch(() => { throw new Error('clicking the memory did not open its card'); });
-    await b.ev(`document.querySelector('#libPanel .lib-row').focus(), 1`);
-    await b.key('Delete');
-    expect(await nEv() === n1, 'Delete in Your library removed the memory open in its card');
-    await b.ev(`(() => { const p = document.querySelector('#popover'); if (!p.hidden) document.querySelector('#popover [data-close]').click(); return 1; })()`);
-    await b.ev(`document.querySelector('#libPanel [data-lib-q]').focus()`);
-    await b.key('Escape');
+    await b.click('[data-lib-close]');
     await b.waitFor(`document.querySelector('#libPanel').hidden`, 2000);
     await b.ev(`__allmylifeScrub.open(${JSON.stringify(span.start.length === 4 ? `${span.start}-06-01` : span.start.length === 7 ? `${span.start}-15` : span.start)}); 1`);
     await b.waitFor(`__allmylifeScrub.state().open`, 2000).catch(() => { throw new Error('the scrubber did not open'); });
@@ -608,8 +598,7 @@ async function app(api, shots) {
       await sleep(300);
       if (await b.ev(`!document.querySelector('#modal').hidden`)) await b.key('Escape');
       await b.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
-      await b.click('#menuBtn');
-      await b.click('[data-act="library"]');
+      await b.click('#libraryBtn');
       await b.waitFor(`!document.querySelector('#libPanel').hidden`, 2000);
       await b.click(`#libPanel .lib-item [data-lib-item^="t:"]`);
       await sleep(400);
